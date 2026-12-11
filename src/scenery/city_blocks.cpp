@@ -153,7 +153,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         lots.insert({garage.at(0.f,(garage.apron-d)*.5f),garage.outward,garage.right,2.f*w+.6f,plotDepth});
         for (const bool detail:{false,true})
             place({garage.door,garage.outward,garage.right,2.f*w,d},
-                detail?SceneryLayer::ArchitectureDetail:SceneryLayer::Main,[&] { driveInGarage(a,city,garage,detail); });
+                detail?SceneryLayer::ArchitectureDetail:SceneryLayer::Buildings,[&] { driveInGarage(a,city,garage,detail); });
         mapBuilding({garage.at(0.f,-d*.5f),garage.outward,garage.right,2.f*w,d},true,garage.approach.street);
         a.art.mapBuildings.back().streetAccess=serviceAccess(garage.door,garage.approach,garage.streetSide);
         ++a.art.buildings;
@@ -164,7 +164,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         lots.insert({site.at(0.f,(site.apron-FuelSite::depth)*.5f),site.outward,site.right,
             2.f*FuelSite::halfWidth+.8f,plotDepth+.6f});
         place({site.forecourt,site.outward,site.right,2.f*FuelSite::halfWidth,FuelSite::depth},
-            SceneryLayer::Main,[&] { fuelStation(a,city,site); });
+            SceneryLayer::Buildings,[&] { fuelStation(a,city,site); });
         mapBuilding({site.at(0.f,FuelSite::shopZ),site.outward,site.right,FuelSite::shopWidth,FuelSite::shopDepth},true,
             site.approach.street);
         const auto entrance=site.at(.94f,FuelSite::shopZ+FuelSite::shopDepth*.5f+.09f)+V3{0,.267f,0};
@@ -183,7 +183,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         const auto access=accessFor(plot,paddock,pit?width/16.f:0.f,20.f);
         if (!access) continue;
         for (const bool detail:{false,true})
-            place(plot,detail?SceneryLayer::ArchitectureDetail:SceneryLayer::Main,[&] {
+            place(plot,detail?SceneryLayer::ArchitectureDetail:SceneryLayer::Buildings,[&] {
                 if (pit) orchardPitBuilding(a,width,depth,detail);
                 else orchardGrandstand(a,width,depth,detail);
             });
@@ -215,7 +215,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
             if (lot) break;
         }
         if (!lot) continue;
-        place(*lot,SceneryLayer::Main,[&]{ districtLandmark(a,site.width,site.depth,site.district,false); });
+        place(*lot,SceneryLayer::Buildings,[&]{ districtLandmark(a,site.width,site.depth,site.district,false); });
         place(*lot,SceneryLayer::ArchitectureDetail,[&]{ districtLandmark(a,site.width,site.depth,site.district,true); });
         lots.insert(*lot);
         mapBuilding(*lot,true,streetId(street));
@@ -241,7 +241,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         }
         if (!lot) continue;
         for (const bool details:{false,true}) {
-            place(*lot,details?SceneryLayer::ArchitectureDetail:SceneryLayer::Main,[&] {
+            place(*lot,details?SceneryLayer::ArchitectureDetail:SceneryLayer::Buildings,[&] {
                 if (landmark) clockHouse(a,lot->width,lot->depth,details);
                 else foundryStore(a,lot->width,lot->depth,index-1,details);
             });
@@ -301,7 +301,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         const auto access=accessFor(*plot,road,doorOffset(plot->width));
         if (!access) continue;
         design.towerStyle=std::array{TowerStyle::Finned,TowerStyle::OpenCrown,TowerStyle::Braced}[index%3u];
-        place(*plot,SceneryLayer::Main,[&] { building(a,plot->width,plot->depth,design,seed,true,false); });
+        place(*plot,SceneryLayer::Buildings,[&] { building(a,plot->width,plot->depth,design,seed,true,false); });
         place(*plot,SceneryLayer::ArchitectureDetail,[&] { building(a,plot->width,plot->depth,design,seed,true,true); });
         place(*plot,SceneryLayer::CloseDetail,[&] { streetElevationFront(a,plot->width,plot->depth,design,seed); });
         ++a.art.refinedFronts;
@@ -408,11 +408,11 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                             TowerStyle::OpenCrown,TowerStyle::Braced,TowerStyle::Standard}[seed/513u%6u];
                     const bool detail=!rural;
                     if (compact) neighborhoodModels.place(body,design,seed);
-                    else place(body,SceneryLayer::Main,[&] { building(a,width,depth,design,seed,detail,false); });
+                    else place(body,SceneryLayer::Buildings,[&] { building(a,width,depth,design,seed,detail,false); });
                     if (footprint.rearWing) {
                         const auto& wing=*footprint.rearWing;
                         if (compact) neighborhoodModels.place(wing,design,seed,true);
-                        else place(wing,SceneryLayer::Main,[&] { buildRearWing(a,wing.width,wing.depth,design,seed); });
+                        else place(wing,SceneryLayer::Buildings,[&] { buildRearWing(a,wing.width,wing.depth,design,seed); });
                     }
                     if (compact) {
                         ++a.art.refinedFronts;

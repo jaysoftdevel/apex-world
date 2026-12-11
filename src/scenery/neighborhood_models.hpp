@@ -84,10 +84,10 @@ public:
                 material.albedo.b*design.color.b,material.albedo.a};
             const bool fixture=material.emissive.r>0.f || material.emissive.g>0.f || material.emissive.b>0.f;
             art_.art.batches.push_back({part.mesh,material,rf::transformPoint(transform,part.center),
-                extents(part.halfExtent),{},0.f,SceneryLayer::Main,ReflectiveSurface::None,0.f,fixture,false,transform});
+                extents(part.halfExtent),{},0.f,SceneryLayer::Buildings,ReflectiveSurface::None,0.f,fixture,false,transform});
             art_.art.batches.back().facadeAtlas=cladding;
         }
-        if (compact) art_.flush();
+        if (compact) art_.flush(SceneryLayer::Buildings);
         for (const auto& face:model.facades)
             art_.art.opaqueFacades.push_back({rf::transformPoint(transform,face.corner),
                 rf::transformVector(transform,face.horizontal),rf::transformVector(transform,face.vertical),

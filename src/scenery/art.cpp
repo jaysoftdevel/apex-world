@@ -196,9 +196,10 @@ void Art::upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool i
     const bool fixture=m.emissive.r>0.f || m.emissive.g>0.f || m.emissive.b>0.f;
     const float fromStart=std::hypot(std::max({lo.x-startingDistrict.x,0.f,startingDistrict.x-hi.x}),
         std::max({lo.z-startingDistrict.z,0.f,startingDistrict.z-hi.z}));
-    const bool distantMain=deferred && type==SceneryLayer::Main && !indexTerrain &&
+    const bool structural=type==SceneryLayer::Main || type==SceneryLayer::Buildings;
+    const bool distantStructure=deferred && structural && !indexTerrain &&
         i!=CityAsphalt && fromStart>235.f;
-    const bool stream=clusterBatches && (distantMain || type!=SceneryLayer::Main) &&
+    const bool stream=clusterBatches && (distantStructure || !structural) &&
         i!=StandingWater && i!=HarborWater;
     constexpr std::size_t stagedVertices=(3u*1024u*1024u/sizeof(gfx::Vertex)/3u)*3u;
     if (stream && vertices.size()>stagedVertices) {

@@ -13,7 +13,7 @@
 namespace relay {
 
 enum class SceneryLayer {
-    Main, SurfaceDetail, Clutter, ArchitectureDetail, CloseDetail, Advertising, VegetationDetail, Billboard, PublicSpace
+    Main, SurfaceDetail, Clutter, ArchitectureDetail, CloseDetail, Advertising, VegetationDetail, Billboard, PublicSpace, Buildings
 };
 enum class ReflectiveSurface { None, StreetFilm, Asphalt, Pools, Waterway };
 struct StaticBatch {
@@ -68,7 +68,7 @@ struct RoadsideSignArt {
 struct StaticNode {
     V3 center, halfExtent;
     unsigned begin, end, left{}, right{};
-    bool casts{}, reflects{};
+    bool casts{}, reflects{}, hasBuildings{};
 };
 struct MapBuildingWing {
     V3 center;
