@@ -1,0 +1,323 @@
+#include "scenery/advertising.hpp"
+#include "scenery/art.hpp"
+#include "scenery/city_queue.hpp"
+#include "scenery/facilities.hpp"
+#include "scenery/furniture.hpp"
+#include "scenery/landmarks.hpp"
+#include "scenery/materials.hpp"
+#include "scenery/parcels.hpp"
+#include "scenery/roads.hpp"
+#include "scenery/sign_atlas.hpp"
+#include "scenery/signs.hpp"
+#include "scenery/storefronts.hpp"
+#include "scenery/terrain.hpp"
+#include "scenery/vegetation.hpp"
+#include "scenery/waterfront.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <frontier/platform.hpp>
+#include <jsd/assets.hpp>
+#include <limits>
+
+namespace relay {
+
+namespace {
+using namespace scenery;
+
+void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading) {
+    const auto& city=cityLayout();
+    const auto assets=rf::executableDirectory()/"assets"/"glassport";
+    const auto& caps=a.capabilities();
+    // Software rasterizers use system memory for all GPU resources as well as mesh staging.
+    if (rf::GraphicsDriver{caps.renderer,caps.version}.isSoftware()) a.textureSourceLimit=256;
+    a.elevatedRoads=&city.highway();
+    std::string_view stage;
+    float progress=0.f;
+    const auto setStage=[&](std::string_view name,float fraction) {
+        stage=name;
+        progress=fraction;
+        if (loading) loading(stage,progress);
+    };
+    if (loading) a.loadHeartbeat=[&] { loading(stage,progress); };
+    setStage("Preparing city materials",.04f);
+    a.art.environment=lighting();
+    const auto sky=jsd::loadHdr(assets/"daylight.hdr");
+    a.art.environment.image=a.uploadToRenderer([&](auto& renderer) {
+        return renderer.createEnvironment(sky.width,sky.height,sky.rgb,1.65f);
+    });
+    const auto sunset=jsd::loadHdr(assets/"sunset.hdr");
+    a.art.sunset=a.uploadToRenderer([&](auto& renderer) {
+        return renderer.createEnvironment(sunset.width,sunset.height,sunset.rgb,2.1f);
+    });
+    roadTextures(a,assets);
+    a.material(Ground,{.82f,.84f,.79f,1},.92f,false);
+    landscapeTexture(a,assets);
+    architectureFinishes(a,assets);
+    signMaterials(a,assets/"signs");
+    streetFinishes(a,assets);
+    foundryFinishes(a,assets);
+    workshopMaterials(a,assets,false);
+    districtFinishes(a,assets/"materials");
+    outdoorFinishProfiles(a);
+    a.finish[Roof].castShadow=true;
+    setStage("Shaping terrain and sidewalks",.15f);
+    terrain(a,city);
+
+    setStage("Building streets and bridges",.30f);
+    a.clusterBatches=true;
+    const auto lamps=streetLampMeshes(a);
+    for (unsigned i=0;i<city.streets().size();++i) {
+        progress=.30f+.16f*float(i)/city.streets().size();
+        streetMesh(a,city,city.streets()[i],i,lamps);
+        if (a.deferred && i%32u==31u) a.finishClusters();
+    }
+    for (unsigned i=0;i<city.junctions().size();++i) {
+        junctionMesh(a,city,i);
+        if (a.deferred && i%32u==31u) a.finishClusters();
+    }
+    highwayNetwork(a,city);
+    waterways(a,city);
+    // Release the expanded road batches before generating the building and vegetation geometry.
+    a.finishClusters();
+    setStage("Building Glassport's neighbourhoods",.50f);
+    const auto lots=cityBlocks(a,city);
+    a.indexStreetWalks();
+    neighborhoodStorefronts(a,city);
+    a.finishClusters();
+    // The reflection acceleration structure has a fixed proxy budget. Prefer the larger
+    // skyline and neighborhood buildings that remain visible from beyond screen space.
+    constexpr std::size_t reflectionBudget=4096;
+    auto& proxies=a.art.reflectionBoxes;
+    if (proxies.size()>reflectionBudget) {
+        const auto importance=[&](const gfx::ReflectionBox& box) {
+            return std::min(40.f,box.halfExtent.y)*1.4f+city.urbanDensity(box.center)*20.f;
+        };
+        std::ranges::nth_element(proxies,proxies.begin()+reflectionBudget,std::greater<>{},importance);
+        proxies.resize(reflectionBudget);
+    }
+    setStage("Adding street fixtures and landscaping",.77f);
+    const auto releaseClusterSource=[&] {
+        if (a.deferred) a.finishClusters();
+    };
+    orchardCircuit(a,city,world.track(Venue::Orchard));
+    orchardRows(a,city,lots);
+    countryTreeBelts(a,city,lots);
+    civicSquare(a,city);
+    releaseClusterSource();
+    streetAmenities(a,city);
+    releaseClusterSource();
+    riverPromenade(a,city,lots);
+    shorelineGuards(a,city);
+    downtownTrees(a,city);
+    releaseClusterSource();
+    sidewalkFurniture(a,city);
+    streetNameSigns(a,city);
+    streetTrafficSigns(a,city);
+    releaseClusterSource();
+    roadGuideGantry(a,city,4,5,65);
+    roadGuideGantry(a,city,12,277,21);
+    roadGuideGantry(a,city,83,279,85);
+    roadGuideGantry(a,city,89,280,90);
+    roadGuideGantry(a,city,282,285,286);
+    advanceDirectionSigns(a,city);
+    cityAdvertising(a,city,lots);
+    utilityCovers(a,city);
+    releaseClusterSource();
+    landscapeDetails(a,city,assets);
+    sidewalkWalks(a,city);
+    // Later visual recipes use stored placement parameters; the placement index is no longer needed.
+    a.streetWalks.clear();
+    setStage("Preparing scenery for rendering",.92f);
+    a.finishClusters();
+    for (unsigned i=0;i<city.junctions().size();++i) {
+        const auto& node=city.junctions()[i];
+        if (node.streets.size()<3 || i%2u!=0u) continue;
+        const auto pos=node.position+V3{0,2.9f,0};
+        a.art.probes.push_back({800u+i,pos,{108.f,34.f,108.f},0,180,27.f});
+    }
+    const auto& foundry=city.streetBetween(foundryWestJunction,65);
+    for (const float d:{27.f,83.f}) {
+        auto position=foundry.at(d,4.0f);
+        position.y=city.elevation(position.x,position.z)+3.f;
+        a.art.probes.push_back({1500u+unsigned(d),position,{98.f,28.f,98.f},1,160,38.f});
+    }
+    struct AvenueProbe { unsigned from,to; float part; };
+    constexpr std::array avenues{
+        AvenueProbe{12,277,.35f},AvenueProbe{12,277,.73f},
+        AvenueProbe{83,279,.51f},AvenueProbe{89,280,.53f},
+        AvenueProbe{282,285,.56f},AvenueProbe{58,102,.54f},
+        AvenueProbe{13,14,.41f},AvenueProbe{164,156,.57f}
+    };
+    for (unsigned i=0;i<avenues.size();++i) {
+        const auto [from,to,part]=avenues[i];
+        const auto& avenue=city.streetBetween(from,to);
+        auto position=avenue.at(avenue.length*part,-avenue.halfWidth*.29f);
+        position.y=city.elevation(position.x,position.z)+4.4f;
+        a.art.probes.push_back({1660u+i,position,{96.f,43.f,96.f},1,174,32.f});
+    }
+    for (const auto& event:world.events()) {
+        auto pos=world.track(event.venue).lane(4.f,0.f,2.9f);
+        a.art.probes.push_back({1200u+unsigned(event.venue),pos,{131.f,34.f,131.f},0,180,8.f});
+    }
+    a.loadHeartbeat={};
+}
+
+}
+
+using scenery::Art;
+using scenery::CityVisuals;
+
+struct CityBuild::Impl {
+    CityVisuals deferred;
+    Art art;
+    CityVisuals::Grid::iterator active=deferred.cells.end();
+
+    Impl(gfx::Renderer& renderer,const OpenWorld& world,V3 start,const LoadingProgress& loading,
+         CityRenderDispatch dispatch)
+        : art(renderer,{.76f,.86f,.67f,1}) {
+        art.renderDispatch=std::move(dispatch);
+        art.deferred=&deferred;
+        art.startingDistrict=start;
+        buildCityBase(art,world,loading);
+        for (auto& bucket:art.bucket) Mesh{}.swap(bucket.vertices);
+    }
+
+    using Cluster=CityVisuals::Grid::iterator;
+
+    void publishTerrain() {
+        for (const unsigned tile:art.builtTerrainTiles) {
+            art.art.fineTerrainTiles[tile]=1u;
+            auto& meshes=art.terrainFallbackMeshes[tile];
+            for (const auto mesh:meshes)
+                art.uploadToRenderer([&](auto& renderer) { renderer.destroyMesh(mesh); });
+            meshes.clear();
+        }
+        art.builtTerrainTiles.clear();
+    }
+
+    void finish(Cluster cluster) {
+        while (!cluster->second.jobs.empty()) {
+            if (cluster->second.jobs.front()()) cluster->second.jobs.pop_front();
+        }
+        art.finishClusters();
+        if (cluster==active) active=deferred.cells.end();
+        deferred.cells.erase(cluster);
+    }
+
+    void warm(V3 center,float radius,const LoadingProgress& loading) {
+        std::size_t total=0, finished=0;
+        if (loading) {
+            for (auto cluster=deferred.cells.begin();cluster!=deferred.cells.end();++cluster)
+                if (cluster==active || CityVisuals::distance(cluster->first,center)<=radius) ++total;
+            loading("Loading district",total?0.f:1.f);
+        }
+        const auto load=[&](Cluster cluster) {
+            finish(cluster);
+            if (loading) loading("Loading district",float(++finished)/float(total));
+        };
+        if (active!=deferred.cells.end()) load(active);
+        for (auto cluster=deferred.cells.begin();cluster!=deferred.cells.end();) {
+            const auto candidate=cluster++;
+            if (CityVisuals::distance(candidate->first,center)<=radius) load(candidate);
+        }
+    }
+
+};
+
+CityBuild::CityBuild(gfx::Renderer& renderer,const OpenWorld& world,V3 start,const LoadingProgress& loading,
+                     CityRenderDispatch dispatch)
+    : impl_(std::make_unique<Impl>(renderer,world,start,loading,std::move(dispatch))) {
+    if (loading) loading("Loading the starting district",.94f);
+    const LoadingProgress districtProgress=loading?LoadingProgress{[&](std::string_view phase,float completion) {
+        loading(phase,.94f+.05f*completion);
+    }}:LoadingProgress{};
+    impl_->warm(start,173.f,districtProgress);
+    impl_->art.art.indexBatches();
+    impl_->publishTerrain();
+    impl_->art.renderDispatch={};
+    if (loading) loading("Ready to drive",1.f);
+}
+
+CityBuild::~CityBuild()=default;
+
+WorldArt& CityBuild::world() { return impl_->art.art; }
+
+std::size_t CityBuild::pendingClusters() const { return impl_->deferred.cells.size(); }
+
+bool CityBuild::advance(V3 eye,std::span<const V3> ahead) {
+    auto& state=*impl_;
+    const auto end=state.deferred.cells.end();
+    const auto deadline=std::chrono::steady_clock::now()+std::chrono::microseconds(1250);
+    if (state.active==end) {
+        constexpr float viewReach=690.f,forecastReach=552.f,firstPenalty=22.f,stepPenalty=12.f;
+        V3 low{eye.x-viewReach,0.f,eye.z-viewReach},high{eye.x+viewReach,0.f,eye.z+viewReach};
+        float reach=forecastReach-firstPenalty;
+        for (const auto point:ahead) {
+            if (reach<0.f) break;
+            low={std::min(low.x,point.x-reach),0.f,std::min(low.z,point.z-reach)};
+            high={std::max(high.x,point.x+reach),0.f,std::max(high.z,point.z+reach)};
+            reach-=stepPenalty;
+        }
+        // Every eligible cell touches this envelope. Keep the extra cell on the
+        // lower edge so a cell ending exactly at the boundary can still qualify.
+        const auto cell=[](float metres) { return int(std::floor(metres/CityVisuals::cellSize)); };
+        const int firstX=cell(low.x)-1,lastX=cell(high.x);
+        const int firstZ=cell(low.z)-1,lastZ=cell(high.z);
+        float distance=std::numeric_limits<float>::max();
+        for (auto cluster=state.deferred.cells.lower_bound({firstX,firstZ});
+             cluster!=end && cluster->first.first<=lastX;++cluster) {
+            const auto z=cluster->first.second;
+            if (z<firstZ || z>lastZ) continue;
+            const float near=CityVisuals::distance(cluster->first,eye);
+            float approach=std::numeric_limits<float>::max(),leadPenalty=firstPenalty;
+            for (const auto point:ahead) {
+                approach=std::min(approach,CityVisuals::distance(cluster->first,point)+leadPenalty);
+                leadPenalty+=stepPenalty;
+            }
+            if (near>viewReach && approach>forecastReach) continue;
+            const float score=std::min(near,approach)-(cluster->second.critical?24.f:0.f);
+            if (score<distance) {
+                state.active=cluster;
+                distance=score;
+            }
+        }
+    }
+    if (state.active==end) return false;
+    const auto first=world().batches.size();
+    auto& jobs=state.active->second.jobs;
+    for (unsigned i=0;i<48u && !jobs.empty() && std::chrono::steady_clock::now()<deadline;++i) {
+        if (jobs.front()()) jobs.pop_front();
+    }
+    if (jobs.empty()) {
+        for (unsigned i=0;i<24u && !state.art.clusters.empty();++i) {
+            if (std::chrono::steady_clock::now()>=deadline) break;
+            state.art.finishClusterBatch();
+        }
+        if (state.art.clusters.empty()) state.finish(state.active);
+    }
+    if (world().batches.size()==first) return false;
+    world().indexNewBatches();
+    state.publishTerrain();
+    return true;
+}
+
+void CityBuild::warm(V3 center,float radius,const LoadingProgress& loading) {
+    const LoadingProgress districtProgress=loading?LoadingProgress{[&](std::string_view phase,float completion) {
+        loading(phase,.94f*completion);
+    }}:LoadingProgress{};
+    impl_->warm(center,radius,districtProgress);
+    world().indexNewBatches();
+    impl_->publishTerrain();
+    if (loading) loading("Ready to drive",1.f);
+}
+
+WorldArt buildCity(gfx::Renderer& renderer,const OpenWorld& world,const LoadingProgress& loading) {
+    Art a(renderer,{.76f,.86f,.67f,1});
+    buildCityBase(a,world,loading);
+    a.art.indexBatches();
+    if (loading) loading("Ready to drive",1.f);
+    return std::move(a.art);
+}
+
+} // namespace relay

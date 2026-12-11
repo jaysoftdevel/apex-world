@@ -1,0 +1,139 @@
+#include "materials.hpp"
+#include "art.hpp"
+#include "road_surface.hpp"
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <vector>
+#include <jsd/assets.hpp>
+#include <jsd/compiled_texture.hpp>
+
+namespace relay::scenery {
+
+void maskFacadeLighting(gfx::PreparedMipChain& levels,int edge,FacadeOccupancy layout) {
+    std::array<float,12u*18u> brightness{};
+    for (int row=0;row<layout.rows;++row) {
+        const unsigned floor=layout.seed+unsigned(row)*34871u;
+        const float usage=layout.probability+(random01(floor)*2.f-1.f)*layout.floorVariation;
+        const int offset=int(floor%3u);
+        for (int column=0;column<layout.columns;++column) {
+            const int bay=row*layout.columns+column;
+            const unsigned suite=floor+unsigned((column+offset)/3)*17539u;
+            const unsigned room=layout.seed+unsigned(bay)*11939u;
+            const float occupied=std::clamp(usage+(random01(suite+4999u)-.5f)*layout.floorVariation,.025f,.98f);
+            if (random01(room)<occupied)
+                brightness[std::size_t(bay)]=rf::mix(.54f,1.f,random01(room+9413u));
+        }
+    }
+    auto& top=levels.front();
+    for (int y=0;y<edge;++y) {
+        const int row=((2*y+1)*layout.rows)/(edge*2);
+        for (int x=0;x<edge;++x) {
+            const int column=((2*x+1)*layout.columns)/(edge*2);
+            const float light=brightness[std::size_t(row*layout.columns+column)];
+            const auto offset=(std::size_t(y)*edge+x)*4u;
+            for (std::size_t ch=0;ch<3u;++ch)
+                top[offset+ch]=static_cast<unsigned char>(float(top[offset+ch])*light+.5f);
+        }
+    }
+    // Keep exact linear sums between levels. Rounding each level into the next
+    // otherwise builds up an artificial night glow across a distant facade.
+    std::vector<std::array<unsigned,3>> energy(std::size_t(edge/2)*(edge/2));
+    unsigned sampleCount=1;
+    for (std::size_t level=1;level<levels.size();++level) {
+        auto& target=levels[level];
+        const int next=edge/2;
+        const auto lightAt=[&](std::size_t pixel,std::size_t channel) -> unsigned {
+            return level==1u?top[pixel*4u+channel]:energy[pixel][channel];
+        };
+        sampleCount*=4u;
+        for (int y=0;y<next;++y) {
+            for (int x=0;x<next;++x) {
+                const auto base=std::size_t(y*2)*edge+x*2;
+                const auto below=base+edge;
+                const auto pixel=std::size_t(y)*next+x;
+                for (std::size_t ch=0;ch<3u;++ch) {
+                    const auto sum=lightAt(base,ch)+lightAt(base+1u,ch)+lightAt(below,ch)+lightAt(below+1u,ch);
+                    energy[pixel][ch]=sum;
+                    target[pixel*4u+ch]=static_cast<unsigned char>((sum+sampleCount/2u)/sampleCount);
+                }
+            }
+        }
+        edge=next;
+    }
+}
+
+PreparedFinish preparedFinish(Art& art,const std::filesystem::path& materials,std::string_view name,
+                              bool virtualize,bool emissive,int coarseEdge,bool compressColor,
+                              FacadeOccupancy occupancy) {
+    if (art.loadHeartbeat) art.loadHeartbeat();
+    auto prepared=jsd::loadMaterialMipmaps(materials/(std::string(name)+".png"),emissive?4u:3u,art.textureSourceLimit);
+    const int size=prepared.edge;
+    const auto upload=[&](int edge,gfx::PreparedMipChain levels,unsigned channel,gfx::PreparedMipChain blocks={}) {
+        auto format=gfx::TextureBlocks::None;
+        if (channel==0 && compressColor) format=blocks.empty()?gfx::TextureBlocks::BC1:prepared.albedoBlocks;
+        if (channel==1 && !blocks.empty()) format=gfx::TextureBlocks::BC5Normal;
+        if (format==gfx::TextureBlocks::None) blocks.clear();
+        const auto texture=art.uploadToRenderer([&](auto& renderer) {
+            return renderer.stageTextureMips(edge,edge,std::move(levels),channel==0,format,
+                coarseEdge,std::move(blocks));
+        });
+        art.art.preparedTextures.push_back(texture);
+        return texture;
+    };
+    auto& levels=prepared.maps;
+    PreparedFinish result;
+    if (virtualize && std::has_single_bit(unsigned(size)) && art.capabilities().gpuVirtualTexturing) {
+        const int fallback=std::min(size,64);
+        const auto count=std::bit_width(unsigned(fallback));
+        const auto tail=[count](const gfx::PreparedMipChain& map) {
+            return map.empty()?gfx::PreparedMipChain{}:gfx::PreparedMipChain(map.end()-count,map.end());
+        };
+        result.surface={upload(fallback,tail(levels[0]),0,tail(prepared.compressedAlbedo)),
+            upload(fallback,tail(levels[1]),1,tail(prepared.compressedNormal)),upload(fallback,tail(levels[2]),2)};
+        result.surface.virtualTexture=art.uploadToRenderer([&](auto& renderer) {
+            return renderer.stageVirtualTexture(size,
+                std::array{std::move(levels[0]),std::move(levels[1]),std::move(levels[2])});
+        });
+        art.art.virtualMaterials.push_back(result.surface.virtualTexture);
+    } else {
+        result.surface={upload(size,std::move(levels[0]),0,std::move(prepared.compressedAlbedo)),
+            upload(size,std::move(levels[1]),1,std::move(prepared.compressedNormal)),upload(size,std::move(levels[2]),2)};
+    }
+    if (emissive) {
+        if (occupancy.columns) maskFacadeLighting(levels[3],size,occupancy);
+        result.emission=upload(size,std::move(levels[3]),3);
+    }
+    return result;
+}
+
+void bindFinish(Art& a,Finish slot,const SurfaceMaps& maps,float tileMetres,float normalScale,gfx::MaterialDetail detail) {
+    auto& finish=a.finish[slot];
+    maps.bind(finish);
+    finish.surface=gfx::SurfaceKind::Textured;
+    finish.projection=gfx::TextureProjection::Triplanar;
+    finish.textureScale=1.f/tileMetres;
+    finish.normalScale=normalScale;
+    finish.detail=detail;
+}
+
+SurfaceMaps textureSet(Art& a,const std::filesystem::path& color,const std::filesystem::path& normal,
+                       const std::filesystem::path& orm) {
+    const auto upload=[&](const std::filesystem::path& file,SurfaceMapChannel channel) {
+        auto image=jsd::loadImage(file);
+        const auto texture=a.uploadToRenderer([&](auto& renderer) {
+            return stageSurfaceMap(renderer,std::move(image),channel);
+        });
+        a.art.preparedTextures.push_back(texture);
+        return texture;
+    };
+    return {upload(color,SurfaceMapChannel::Albedo),upload(normal,SurfaceMapChannel::Normal),
+            upload(orm,SurfaceMapChannel::Orm)};
+}
+
+SurfaceMaps scannedFinish(Art& a,const std::filesystem::path& directory,const char* orm) {
+    return textureSet(a,directory/"diff.jpg",directory/"nor_gl.jpg",directory/orm);
+}
+
+} // namespace relay::scenery

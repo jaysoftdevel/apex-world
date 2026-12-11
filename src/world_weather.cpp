@@ -1,0 +1,194 @@
+#include "world_weather.hpp"
+#include <istream>
+#include <ostream>
+
+namespace relay {
+namespace {
+struct Forecast {
+    std::string_view name;
+    float cloud,rain,fog,wind,shortest,longest;
+};
+constexpr std::array<Forecast,unsigned(Weather::Count)> forecasts{{
+    {"Clear",.09f,0.f,.024f,2.8f,90.f,210.f},
+    {"Overcast",.66f,0.f,.12f,4.2f,70.f,135.f},
+    {"Showers",.79f,.48f,.24f,5.6f,54.f,124.f},
+    {"Heavy rain",.95f,1.f,.56f,8.3f,42.f,102.f},
+    {"Sea fog",.47f,0.f,.93f,1.1f,56.f,116.f}
+}};
+constexpr double transition=11.;
+
+Weather selectNextWeather(Weather current,std::mt19937& random) {
+    // Fair weather is the most probable outcome after unsettled conditions.
+    auto weights=std::array{32u,6u,4u,2u,2u};
+    static_assert(weights.size()==forecasts.size());
+    const unsigned index=unsigned(current);
+    unsigned total=0;
+    weights[index]=0;
+    for (const auto weight:weights) total+=weight;
+    unsigned choice=std::uniform_int_distribution<unsigned>(0,total-1u)(random);
+    for (unsigned candidate=0;candidate<weights.size();++candidate) {
+        if (choice<weights[candidate]) return Weather(candidate);
+        choice-=weights[candidate];
+    }
+    return Weather::Clear;
+}
+
+float smooth(float x) {
+    const float p=rf::clamp(x);
+    return p*p*(3.f-2.f*p);
+}
+}
+
+std::string_view weatherName(Weather weather) { return forecasts[unsigned(weather)].name; }
+V3 WeatherFrame::sunDirection() const {
+    const float orbit=(hours-6.f)*(rf::pi/12.f);
+    const float y=std::sin(orbit)*.86f;
+    const float horizontal=std::sqrt(1.f-y*y);
+    const float azimuth=orbit+.54f;
+    return {std::cos(azimuth)*horizontal,y,std::sin(azimuth)*horizontal};
+}
+
+WorldWeather::WorldWeather(uint32_t seed,double startHour)
+    : random_(seed),offset_(std::fmod(startHour,24.)*dayDuration/24.),
+      length_(std::uniform_real_distribution<double>(forecasts[0].shortest,forecasts[0].longest)(random_)) {
+    updateForecast();
+}
+
+void WorldWeather::updateForecast() {
+    // Keep the generator state before the next draw so existing saves reconstruct the same forecast.
+    auto preview=random_;
+    next_=selectNextWeather(current_,preview);
+}
+
+WeatherFrame WorldWeather::sample() const {
+    const auto& a=forecasts[unsigned(previous_)];
+    const auto& b=forecasts[unsigned(current_)];
+    const float t=smooth(float(age_/transition));
+    const float wind=rf::mix(a.wind,b.wind,t);
+    const float heading=-.68f+.27f*std::sin(float(seconds_*.0107))+.18f*std::sin(float(seconds_*.061));
+    return {current_,seconds_,float(std::fmod(seconds_+offset_+dayDuration,dayDuration)*(24./dayDuration)),
+        rf::mix(a.cloud,b.cloud,t),rf::mix(a.rain,b.rain,t),rf::mix(a.fog,b.fog,t),wetness_,
+        {wind*std::cos(heading),0,wind*std::sin(heading)},next_,float(length_-age_)};
+}
+
+void WorldWeather::nextEvent() {
+    previous_=current_;
+    current_=selectNextWeather(previous_,random_);
+    const auto& event=forecasts[unsigned(current_)];
+    length_=std::uniform_real_distribution<double>(event.shortest,event.longest)(random_);
+    age_=0.;
+    updateForecast();
+}
+void WorldWeather::advance(double seconds) {
+    if (!std::isfinite(seconds) || seconds<=0.) return;
+    while (seconds>0.) {
+        const double untilEvent=std::min(seconds,length_-age_);
+        // Once the blend is complete, the wetness target and rate stay constant until the next event.
+        const double dt=age_<transition?std::min({untilEvent,transition-age_,1.0}):untilEvent;
+        const auto& a=forecasts[unsigned(previous_)];
+        const auto& b=forecasts[unsigned(current_)];
+        const float t=smooth(float((age_+dt*.5)/transition));
+        const float rain=rf::mix(a.rain,b.rain,t);
+        const float cloud=rf::mix(a.cloud,b.cloud,t);
+        const float target=rain>.001f?rf::clamp(.26f+.98f*rain):0.f;
+        const float rate=rain>.001f?.029f+.079f*rain:.010f+.018f*(1.f-cloud);
+        wetness_=rf::mix(target,wetness_,float(std::exp(-dt*rate)));
+        seconds_+=dt;
+        age_+=dt;
+        seconds-=dt;
+        if (length_-age_<1.e-8) nextEvent();
+    }
+}
+void WorldWeather::write(std::ostream& out) const {
+    out<<offset_<<' '<<seconds_<<' '<<age_<<' '<<length_<<' '<<unsigned(previous_)<<' '
+        <<unsigned(current_)<<' '<<wetness_<<' '<<random_<<'\n';
+}
+bool WorldWeather::read(std::istream& in) {
+    WorldWeather next(0);
+    unsigned previous{},current{};
+    if (!(in>>next.offset_>>next.seconds_>>next.age_>>next.length_>>previous>>current>>next.wetness_>>next.random_) ||
+        !std::isfinite(next.offset_) || std::abs(next.offset_)>dayDuration ||
+        !std::isfinite(next.seconds_) || next.seconds_<0. || next.seconds_>1e10 ||
+        !std::isfinite(next.length_) || next.length_<=0. || next.length_>dayDuration ||
+        !std::isfinite(next.age_) || next.age_<0. || next.age_>=next.length_ ||
+        previous>=unsigned(Weather::Count) || current>=unsigned(Weather::Count) ||
+        !std::isfinite(next.wetness_) || next.wetness_<0.f || next.wetness_>1.f) return false;
+    next.previous_=Weather(previous);
+    next.current_=Weather(current);
+    next.updateForecast();
+    *this=std::move(next);
+    return true;
+}
+SignalAspect signalAspect(double seconds,unsigned junction,bool alternate) {
+    constexpr double cycle=48.;
+    const double phase=std::fmod(seconds+double((junction*7u)%16u)*1.75+(alternate?cycle*.5:0.),cycle);
+    return phase<19.5?SignalAspect::Green:phase<22.5?SignalAspect::Amber:SignalAspect::Red;
+}
+
+WeatherSurface::WeatherSurface(const Track& track,const OpenWorld* openWorld)
+    : base_(openWorld?static_cast<const TerrainSurface*>(openWorld):&track),highway_(&cityLayout().highway()) {}
+float WeatherSurface::elevation(float x,float z) const {
+    const float base=base_->elevation(x,z);
+    const auto deck=promenade_?promenade_->top(x,z):std::nullopt;
+    return deck?std::max(deck->height,base):base;
+}
+float WeatherSurface::elevationAt(V3 p) const {
+    const auto deck=highway_?highway_->contact(p):std::nullopt;
+    return deck?std::max(deck->height,elevation(p.x,p.z)):elevation(p.x,p.z);
+}
+void WeatherSurface::applyPromenade(float x,float z,GroundSample& sample) const {
+    const auto top=promenade_?promenade_->top(x,z):std::nullopt;
+    if (top && top->height>sample.height) {
+        const auto& material=surfaceSpec(Surface::Concrete);
+        sample={top->height,top->normal,{Surface::Concrete,material.grip,material.rolling,material.loose,
+            material.peakRatio,material.peakAngle,material.slidingGrip,0.f,.16f}};
+    }
+}
+GroundSample WeatherSurface::ground(float x,float z,bool withNormal) const {
+    auto sample=base_->ground(x,z,withNormal);
+    applyPromenade(x,z,sample);
+    if (!withNormal) sample.normal={0,1,0};
+    if (liveWeather_) applyWeather(sample.material);
+    return sample;
+}
+GroundSample WeatherSurface::tirePatch(V3 position,V3 forward,float radius,float tread) const {
+    auto sample=base_->tirePatch(position,forward,radius,tread);
+    applyPromenade(position.x,position.z,sample);
+    if (const auto deck=highway_?highway_->contact(position):std::nullopt; deck && deck->height>=sample.height-.03f) {
+        const auto& material=surfaceSpec(Surface::Asphalt);
+        sample={deck->height,deck->normal,{Surface::Asphalt,material.grip,material.rolling,material.loose,
+            material.peakRatio,material.peakAngle,material.slidingGrip,0.f,.09f}};
+    }
+    if (liveWeather_) applyWeather(sample.material);
+    return sample;
+}
+void WeatherSurface::applyWeather(SurfaceContact& m) const {
+    const float wet=weather_.wetness;
+    if (m.loose>.35f) {
+        m.compaction=rf::clamp(m.compaction+wet*.16f);
+        m.grip*=1.f-.13f*wet*wet;
+        m.rolling*=1.f+.12f*wet;
+        m.waterDepth+=.00028f*wet*weather_.rain;
+        return;
+    }
+    const bool paved=m.surface==Surface::Asphalt || m.surface==Surface::Wet;
+    const bool concrete=m.surface==Surface::Concrete || m.surface==Surface::WetConcrete;
+    if (!paved && !concrete) {
+        m.grip*=1.f-.15f*wet;
+        return;
+    }
+    const auto dry=paved?Surface::Asphalt:Surface::Concrete;
+    const auto wetSurface=paved?Surface::Wet:Surface::WetConcrete;
+    const auto& old=surfaceSpec(m.surface);
+    const auto& low=surfaceSpec(dry);
+    const auto& high=surfaceSpec(wetSurface);
+    const float film=smooth(wet*1.15f);
+    m.grip*=rf::mix(low.grip,high.grip,film)/old.grip;
+    m.rolling*=rf::mix(low.rolling,high.rolling,film)/old.rolling;
+    m.peakRatio*=rf::mix(low.peakRatio,high.peakRatio,film)/old.peakRatio;
+    m.peakAngle*=rf::mix(low.peakAngle,high.peakAngle,film)/old.peakAngle;
+    m.slidingGrip*=rf::mix(low.slidingGrip,high.slidingGrip,film)/old.slidingGrip;
+    m.waterDepth=m.waterDepth*wet*wet+(.00022f+.0015f*weather_.rain)*film;
+    m.surface=wet>.33f?wetSurface:dry;
+}
+}

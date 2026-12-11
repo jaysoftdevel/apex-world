@@ -1,0 +1,5 @@
+{
+  "component": "apex-world",
+  "version": "0.0.1",
+  "description": "Glassport playfield, track data and world generation"
+}

@@ -1,0 +1,316 @@
+#include "materials.hpp"
+#include "art.hpp"
+#include "road_surface.hpp"
+
+#include <jsd/assets.hpp>
+
+namespace relay::scenery {
+
+void architectureFinishes(Art& a,const std::filesystem::path& assets) {
+    const auto brick=scannedFinish(a,assets/"scans"/"masonry","arm.jpg");
+    a.material(Brick,{.89f,.85f,.81f,1},1.f);
+    bindFinish(a,Brick,brick,2.f,.68f,{39.f,.15f,.19f,.23f});
+    a.finish[Brick].macroVariation=.49f;
+
+    const auto concrete=scannedFinish(a,assets/"scans"/"concrete");
+    a.material(Cement,{.68f,.667f,.647f,1},1.f);
+    bindFinish(a,Cement,concrete,2.8f,.56f,{38.f,.16f,.18f,.24f});
+    a.finish[Cement].macroVariation=.52f;
+    auto& apron=a.finish[CircuitApron];
+    apron=a.finish[Cement];
+    apron.albedo={.61f,.635f,.650f,1};
+    apron.castShadow=false;
+    apron.wetness=.43f;
+    apron.clearcoatRoughness=.38f;
+
+    const auto plaster=preparedFinish(a,assets/"materials","roughcast").surface;
+    a.material(Stucco,{.79f,.762f,.716f,1},.97f);
+    bindFinish(a,Stucco,plaster,2.40f,.53f,{48.f,.18f,.22f,.23f});
+    a.finish[Stucco].macroVariation=.40f;
+
+    const auto siding=preparedFinish(a,assets/"materials","timber-siding").surface;
+    a.material(Siding,{.75f,.73f,.70f,1},.91f);
+    bindFinish(a,Siding,siding,2.16f,.58f,{45.f,.11f,.14f,.22f});
+    // Horizontal siding courses align on both exterior wall axes.
+    a.finish[Siding].projection=gfx::TextureProjection::UV;
+    a.finish[Siding].macroVariation=.30f;
+
+    const auto lawn=preparedFinish(a,assets/"materials","cut-lawn").surface;
+    a.material(Lawn,{.43f,.55f,.34f,1},.97f,false);
+    bindFinish(a,Lawn,lawn,1.63f,.49f,{31.f,.19f,.16f,.24f});
+    a.finish[Lawn].macroVariation=.57f;
+
+    const auto sheet=preparedFinish(a,assets/"materials","corrugated-zinc").surface;
+    a.material(CorrugatedMetal,{.59f,.61f,.61f,1},.83f);
+    bindFinish(a,CorrugatedMetal,sheet,3.65f,.69f,{31.f,.12f,.12f,.24f});
+    a.finish[CorrugatedMetal].metallic=.68f;
+    a.finish[CorrugatedMetal].macroVariation=.34f;
+    a.finish[CorrugatedMetal].clearcoat=.06f;
+    a.finish[CorrugatedMetal].clearcoatRoughness=.36f;
+
+    const auto slate=preparedFinish(a,assets/"materials","slate-roof").surface;
+    a.material(RoofTile,{.52f,.49f,.48f,1},.95f);
+    bindFinish(a,RoofTile,slate,2.88f,.62f,{34.f,.17f,.21f,.23f});
+    a.finish[RoofTile].macroVariation=.43f;
+
+    const auto roof=preparedFinish(a,assets/"materials","felt-roof").surface;
+    a.material(Roof,{.31f,.325f,.338f,1},.96f,false);
+    bindFinish(a,Roof,roof,3.6f,.48f,{42.f,.14f,.19f,.16f});
+    a.finish[Roof].macroVariation=.47f;
+
+    const auto glazing=preparedFinish(a,assets/"materials","clear-glass",false,false,32,false).surface;
+    for (const auto slot:{Glass,DisplayGlass,ArchitecturalGlass,CurtainGlass}) {
+        const bool curtain=slot==CurtainGlass;
+        bindFinish(a,slot,glazing,curtain?3.2f:2.55f,curtain?.024f:.041f);
+        auto& pane=a.finish[slot];
+        pane.clearcoatRoughness=std::max(pane.clearcoatRoughness,curtain?.123f:.100f);
+        pane.occlusionStrength=.30f;
+    }
+
+    const auto wood=preparedFinish(a,assets/"materials","weathered-timber").surface;
+    a.material(Timber,{.55f,.48f,.39f,1},.91f);
+    bindFinish(a,Timber,wood,2.45f,.66f,{38.f,.19f,.19f,.27f});
+    a.finish[Timber].macroVariation=.45f;
+
+    const auto bark=preparedFinish(a,assets/"materials","oak-bark").surface;
+    a.material(Bark,{.48f,.42f,.34f,1},.95f);
+    bindFinish(a,Bark,bark,1.70f,.68f,{32.f,.19f,.24f,.22f});
+    a.finish[Bark].macroVariation=.37f;
+
+    const auto leaf=preparedFinish(a,assets/"materials","broadleaf").surface;
+    a.material(Foliage,{.34f,.44f,.24f,1},.94f);
+    a.material(FoliageDark,{.25f,.34f,.18f,1},.96f);
+    for (const auto slot:{Foliage,FoliageDark}) {
+        bindFinish(a,slot,leaf,1.12f,.34f);
+        a.finish[slot].macroVariation=.41f;
+        a.finish[slot].sheen=.09f;
+        a.finish[slot].diffuseWrap=.32f;
+        a.finish[slot].subsurface=.19f;
+        a.finish[slot].subsurfaceRadius=.022f;
+        a.finish[slot].subsurfaceColor={.46f,.65f,.24f,1};
+    }
+}
+void districtFinishes(Art& a,const std::filesystem::path& root) {
+    struct Variant {
+        Finish finish, base;
+        const char* name;
+        float scale=0;
+    };
+    constexpr std::array variants{
+        Variant{PromenadeFlags,Paving,"quay-flags",.56f},
+        Variant{ParkGravel,Paving,"crushed-shell-path",.68f}, Variant{RibbedTactile,TactilePaving,"tactile-ribs",1.4f},
+        Variant{MeadowSoil,Ground,"sandy-loam",.24f}, Variant{OrchardSoil,Ground,"orchard-soil",.21f},
+        Variant{ShoreSoil,Ground,"riparian-silt",.23f}, Variant{BankGrass,Lawn,"bank-grass",.65f},
+        Variant{OrchardLawn,Lawn,"orchard-grass",.69f}, Variant{GravelShoulder,Shoulder,"gravel-edge",.62f},
+        Variant{PlaneBark,Bark,"plane-bark",.62f}, Variant{BirchBark,Bark,"silver-birch",.87f},
+        Variant{OrchardBark,Bark,"fruit-bark",.92f}, Variant{HedgeLeaves,FoliageDark,"hedge-leaves",1.39f},
+        Variant{RedBrick,Brick,"red-brick",.55f}, Variant{CreamBrick,Brick,"cream-brick",.58f},
+        Variant{BlueBrick,Brick,"glazed-brick",.64f}, Variant{SootBrick,Brick,"soot-brick",.54f},
+        Variant{RusticatedStone,FoundryStone,"rusticated-stone",.31f},
+        Variant{RibbedConcrete,Cement,"ribbed-precast",.60f}, Variant{BoardConcrete,Cement,"board-concrete",.46f},
+        Variant{LimeRender,Stucco,"lime-render",.58f}, Variant{PaintedCladding,Siding,"painted-clapboard",.41f},
+        Variant{BattenCladding,Siding,"board-and-batten",.53f},
+        Variant{PressedSteel,CorrugatedMetal,"pressed-steel",.44f}, Variant{OxidizedZinc,CorrugatedMetal,"oxidized-zinc",.35f},
+        Variant{CopperPanel,CorrugatedMetal,"copper-panel",.51f}, Variant{TerracottaRoof,RoofTile,"terracotta-roof",.39f},
+        Variant{StandingSeamRoof,RoofTile,"standing-seam-roof",.49f}, Variant{GravelRoof,Roof,"gravel-roof",.39f},
+        Variant{MarineSteel,BridgeSteel,"marine-steel",.83f}, Variant{Galvanized,WeatheredMetal,"pitted-galvanized",.76f},
+        Variant{Boardwalk,Timber,"boardwalk",.44f}, Variant{SatinGlass,ArchitecturalGlass,"satin-glass",.55f},
+        Variant{SpandrelGlass,CurtainGlass,"spandrel-glass",.58f},
+        Variant{InteriorPlaster,InteriorPlaster,"painted-room",1.23f},
+        Variant{InteriorTile,InteriorPlaster,"kitchen-tile",1.48f}, Variant{InteriorOak,InteriorPlaster,"parquet",1.18f},
+        Variant{InteriorLinen,InteriorPlaster,"curtain-linen",2.7f}, Variant{InteriorBlind,InteriorPlaster,"woven-blinds",2.2f},
+        Variant{InteriorWallpaper,InteriorPlaster,"wallpaper",.97f},
+        Variant{InteriorAcoustic,InteriorCool,"acoustic-panels",1.15f}, Variant{InteriorStock,InteriorWarm,"stock-room",.94f},
+        Variant{RetailPrint,InteriorPlaster,"retail-packaging",9.1f}, Variant{OfficeFiles,InteriorPlaster,"filing-board",6.2f},
+        Variant{MeadowGrass,Foliage,"grass-blades",1.71f}, Variant{Stone,FoundryStone,"quay-stone",.37f},
+        Variant{Cliff,FoundryStone,"stratified-rock",.25f}, Variant{Rubber,Rubber,"weathered-rubber",1.3f},
+    };
+    for (const auto& v:variants) {
+        a.finish[v.finish]=a.finish[v.base];
+        auto& finish=a.finish[v.finish];
+        const bool glass=v.finish==SatinGlass || v.finish==SpandrelGlass;
+        preparedFinish(a,root,v.name,finish.alphaMode==gfx::AlphaMode::Opaque &&
+            v.finish!=BoardConcrete,false,32,!glass).surface.bind(finish);
+        finish.surface=gfx::SurfaceKind::Textured;
+        if (v.scale>0.f) finish.textureScale=v.scale;
+    }
+    a.finish[PromenadeFlags].projection=gfx::TextureProjection::UV;
+    a.finish[PromenadeFlags].textureScale=1.f;
+    a.finish[PromenadeFlags].roughness=.92f;
+    a.finish[ParkGravel].roughness=1.f;
+    a.finish[ParkGravel].wetness=.13f;
+    a.finish[BankGrass].albedo={.37f,.50f,.31f,1};
+    a.finish[OrchardLawn].albedo={.49f,.55f,.34f,1};
+    a.finish[OrchardSoil].macroVariation=.73f;
+    a.finish[ShoreSoil].macroVariation=.40f;
+    a.finish[BirchBark].albedo={.70f,.66f,.55f,1};
+    a.finish[PlaneBark].albedo={.58f,.52f,.40f,1};
+    a.finish[CityWalk]=a.finish[Paving];
+    a.finish[CityWalk].albedo={.66f,.644f,.614f,1};
+    a.finish[CityWalk].projection=gfx::TextureProjection::UV;
+    a.finish[CityWalk].textureScale=1.f;
+    preparedFinish(a,root,"curbside-pavers").surface.bind(a.finish[CityWalk]);
+    a.material(TreeSprays,{.94f,.99f,.94f,1},.82f);
+    auto& leaves=a.finish[TreeSprays];
+    leaves.alphaMode=gfx::AlphaMode::Mask;
+    leaves.alphaCutoff=.28f;
+    auto image=jsd::loadImage(root/"tree-sprays.png");
+    leaves.albedoTexture=a.uploadToRenderer([&](auto& renderer) {
+        return stageSurfaceMap(renderer,std::move(image),SurfaceMapChannel::Cutout,64,leaves.alphaCutoff);
+    });
+    a.art.preparedTextures.push_back(leaves.albedoTexture);
+    leaves.doubleSided=true;
+    leaves.diffuseWrap=.23f;
+    leaves.subsurface=.15f;
+    leaves.subsurfaceRadius=.012f;
+    leaves.subsurfaceColor={.37f,.59f,.18f,1};
+    leaves.thinTransmission=.22f;
+    leaves.sheen=.076f;
+    leaves.windStrength=.049f;
+    leaves.windWeightFromAlpha=true;
+    leaves.temporalReactive=true;
+    a.finish[FineCanopy]=leaves;
+    a.finish[FineCanopy].castLocalShadow=false;
+    a.finish[FineBark]=a.finish[Bark];
+    for (const auto slot:{PlaneBark,BirchBark,OrchardBark,FineBark}) {
+        auto& branches=a.finish[slot];
+        branches.windStrength=leaves.windStrength;
+        branches.windWeightFromAlpha=true;
+        branches.castLocalShadow=false;
+    }
+    for (const auto slot:{FineGrass,FlowerPetals}) {
+        a.material(slot,{.86f,.91f,.80f,1},.87f,false);
+        auto& plant=a.finish[slot];
+        plant.doubleSided=true;
+        plant.diffuseWrap=.26f;
+        plant.sheen=.087f;
+        plant.windStrength=.037f;
+        plant.temporalReactive=true;
+    }
+    a.finish[BlueBrick].clearcoat=.20f;
+    a.finish[BlueBrick].roughness=1.f;
+    a.finish[BlueBrick].clearcoatRoughness=.39f;
+    a.finish[BattenCladding].metallic=0.f;
+    a.finish[PressedSteel].metallic=.73f;
+    a.finish[OxidizedZinc].metallic=.62f;
+    a.finish[OxidizedZinc].roughness=.92f;
+    a.finish[CopperPanel].metallic=.68f;
+    a.finish[CopperPanel].roughness=.86f;
+    a.finish[TerracottaRoof].metallic=0.f;
+    a.finish[StandingSeamRoof].metallic=.72f;
+    a.finish[StandingSeamRoof].roughness=.76f;
+    a.finish[Boardwalk].castShadow=false;
+    a.finish[Boardwalk].wetness=.33f;
+    a.finish[SatinGlass].roughness=.27f;
+    a.finish[SatinGlass].albedo.a=.41f;
+    a.finish[SpandrelGlass].albedo.a=.56f;
+    a.finish[SpandrelGlass].glassReflectance=.198f;
+    a.finish[SatinGlass].clearcoatRoughness=.22f;
+    a.finish[SpandrelGlass].clearcoatRoughness=.145f;
+    a.finish[InteriorBlind].projection=gfx::TextureProjection::Triplanar;
+    a.finish[InteriorLinen].projection=gfx::TextureProjection::Triplanar;
+    a.finish[InteriorTile].projection=gfx::TextureProjection::Triplanar;
+    a.finish[InteriorOak].projection=gfx::TextureProjection::Triplanar;
+    a.finish[InteriorWallpaper].projection=gfx::TextureProjection::Triplanar;
+    a.finish[InteriorAcoustic].projection=gfx::TextureProjection::Triplanar;
+    a.finish[InteriorStock].projection=gfx::TextureProjection::Triplanar;
+    a.finish[InteriorPlaster].projection=gfx::TextureProjection::Triplanar;
+    a.finish[MeadowGrass].castShadow=false;
+    a.finish[MeadowGrass].doubleSided=true;
+    a.finish[MeadowGrass].projection=gfx::TextureProjection::UV;
+    // Let mullions, cornices and sign frames share the same pitted metal maps
+    // while keeping the finish and tint of each architectural detail.
+    const auto& galvanized=a.finish[Galvanized];
+    const SurfaceMaps frameSkin{galvanized.albedoTexture,galvanized.normalTexture,
+        galvanized.ormTexture,galvanized.virtualTexture};
+    bindFinish(a,TowerBand,frameSkin,1.52f,.18f);
+    bindFinish(a,AnodizedTrim,frameSkin,.68f,.10f);
+    bindFinish(a,SignHousing,frameSkin,.83f,.20f);
+
+    // Keep the baked joints and grain at their authored scale. World-space variation breaks
+    // up repeated tiles over whole blocks while the existing detail layer filters with distance.
+    struct FinishResponse {
+        Finish finish;
+        float variation,normal;
+    };
+    constexpr std::array responses{
+        FinishResponse{RedBrick,.53f,.74f}, FinishResponse{CreamBrick,.42f,.66f},
+        FinishResponse{BlueBrick,.25f,.53f}, FinishResponse{SootBrick,.63f,.66f},
+        FinishResponse{RusticatedStone,.48f,.78f}, FinishResponse{RibbedConcrete,.44f,.67f},
+        FinishResponse{BoardConcrete,.56f,.63f}, FinishResponse{LimeRender,.43f,.47f},
+        FinishResponse{PaintedCladding,.32f,.54f}, FinishResponse{BattenCladding,.36f,.61f},
+        FinishResponse{PressedSteel,.35f,.60f}, FinishResponse{OxidizedZinc,.52f,.54f},
+        FinishResponse{CopperPanel,.55f,.50f}, FinishResponse{TerracottaRoof,.52f,.68f},
+        FinishResponse{StandingSeamRoof,.35f,.56f}, FinishResponse{GravelRoof,.58f,.59f},
+        FinishResponse{MarineSteel,.43f,.26f}, FinishResponse{Galvanized,.31f,.41f},
+        FinishResponse{InteriorPlaster,0.f,.31f}, FinishResponse{InteriorTile,0.f,.52f},
+        FinishResponse{InteriorLinen,0.f,.44f}, FinishResponse{InteriorBlind,0.f,.42f},
+    };
+    for (const auto& response:responses) {
+        auto& surface=a.finish[response.finish];
+        surface.macroVariation=response.variation;
+        surface.normalScale=response.normal;
+    }
+    for (const auto f:{InteriorWarm,InteriorCool}) {
+        const auto& plaster=a.finish[InteriorPlaster];
+        auto& m=a.finish[f];
+        SurfaceMaps{plaster.albedoTexture,plaster.normalTexture,plaster.ormTexture,plaster.virtualTexture}.bind(m);
+        m.projection=plaster.projection;
+        m.textureScale=plaster.textureScale;
+        m.normalScale=plaster.normalScale;
+        m.detail=plaster.detail;
+    }
+
+    struct FacadeResponse {
+        Color tint;
+        float normal,variation,occlusion,occupied,floorVariation,nightRadiance;
+    };
+    constexpr std::array facadeResponses{
+        FacadeResponse{{.95f,.97f,.99f,1},.26f,.13f,.61f,.39f,.32f,2.1f},
+        FacadeResponse{{.97f,.96f,.94f,1},.59f,.34f,.78f,.53f,.19f,1.66f},
+        FacadeResponse{{.98f,.97f,.94f,1},.50f,.32f,.74f,.60f,.10f,1.4f},
+        FacadeResponse{{.95f,.96f,.96f,1},.39f,.27f,.67f,.26f,.24f,1.82f},
+    };
+    for (unsigned group=0;group<facadeMaterials.size();++group) {
+        const auto& response=facadeResponses[group];
+        for (const auto& [finish,texture]:facadeMaterials[group]) {
+            const FacadeOccupancy occupancy{facadeColumns(finish),facadeRows(finish),response.occupied,
+                response.floorVariation,281u+unsigned(finish)*31469u};
+            const auto maps=preparedFinish(a,root,texture,false,true,64,true,occupancy);
+            a.material(finish,response.tint,1.f);
+            auto& m=a.finish[finish];
+            maps.surface.bind(m);
+            m.emissiveTexture=maps.emission;
+            m.normalScale=response.normal;
+            m.macroVariation=response.variation;
+            m.occlusionStrength=response.occlusion;
+            m.emissive={response.nightRadiance,response.nightRadiance,response.nightRadiance,1};
+            // The packed map separates dielectric panes and masonry from exposed metal.
+            m.metallic=1.f;
+        }
+    }
+    struct Atlas { Finish finish; const char* name; };
+    constexpr std::array rooms{
+        Atlas{LoungeRoom,"room-lounge"},Atlas{KitchenRoom,"room-kitchen"},Atlas{ReadingRoom,"room-reading"},
+        Atlas{StudioRoom,"room-studio"},Atlas{WorkRoom,"room-workroom"},Atlas{StairRoom,"room-stairs"},
+        Atlas{ConferenceRoom,"room-conference"},Atlas{ServerRoom,"room-server"},Atlas{CafeRoom,"room-cafe"},
+        Atlas{ConservatoryRoom,"room-conservatory"},Atlas{MusicRoom,"room-music"},Atlas{LaundryRoom,"room-laundry"}
+    };
+    for (const auto& room:rooms) {
+        const auto maps=preparedFinish(a,root,room.name,false,true,64);
+        a.material(room.finish,{.74f,.73f,.70f,1},.91f,false);
+        auto& m=a.finish[room.finish];
+        maps.surface.bind(m);
+        m.emissiveTexture=maps.emission;
+        m.emissive={1.96f,1.52f,1.19f,1};
+        m.normalScale=.20f;
+        m.occlusionStrength=.72f;
+        m.interiorDepthMetres=.80f;
+        auto& dark=a.finish[unsigned(DarkLoungeRoom)+unsigned(room.finish-LoungeRoom)];
+        dark=m;
+        dark.emissive={0,0,0,1};
+        dark.emissiveTexture={};
+    }
+}
+
+} // namespace relay::scenery

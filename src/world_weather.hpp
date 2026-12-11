@@ -1,0 +1,67 @@
+#pragma once
+
+#include "open_world.hpp"
+#include <random>
+
+namespace relay {
+enum class Weather { Clear, Overcast, Showers, HeavyRain, SeaFog, Count };
+std::string_view weatherName(Weather weather);
+
+struct WeatherFrame {
+    Weather kind=Weather::Clear;
+    double seconds{};
+    float hours=15.2f, cloud=.09f, rain{}, fog=.024f, wetness{};
+    V3 wind{-2.4f,0,1.3f};
+    Weather nextKind=Weather::Clear;
+    // A negative countdown means the conditions were set manually.
+    float secondsUntilChange=-1.f;
+    V3 sunDirection() const;
+};
+
+class WorldWeather {
+public:
+    static constexpr double dayDuration=1800.;
+    explicit WorldWeather(uint32_t seed,double startHour=15.2);
+    WeatherFrame sample() const;
+    void advance(double seconds);
+    void write(std::ostream&) const;
+    bool read(std::istream&);
+
+private:
+    void nextEvent();
+    void updateForecast();
+    std::mt19937 random_;
+    double offset_,seconds_{},age_{},length_{};
+    Weather previous_=Weather::Clear,current_=Weather::Clear,next_=Weather::Clear;
+    float wetness_{};
+};
+
+enum class SignalAspect { Red, Amber, Green };
+SignalAspect signalAspect(double seconds,unsigned junction,bool alternate);
+
+class Highway;
+class WeatherSurface final : public TerrainSurface {
+public:
+    explicit WeatherSurface(const TerrainSurface& base):base_(&base) {}
+    WeatherSurface(const Track& track,const OpenWorld* openWorld);
+    void setWeather(const WeatherFrame& frame) { weather_=frame; liveWeather_=true; }
+    void setPromenade(const PromenadeGround& promenade) { promenade_=&promenade; }
+    const WeatherFrame& weather() const { return weather_; }
+    SurfaceContact outdoorContact(SurfaceContact material) const {
+        if (liveWeather_) applyWeather(material);
+        return material;
+    }
+    float elevation(float x,float z) const override;
+    float elevationAt(V3) const override;
+    GroundSample ground(float x,float z,bool withNormal=false) const override;
+    GroundSample tirePatch(V3 position,V3 forward,float radius,float tread) const override;
+private:
+    void applyWeather(SurfaceContact&) const;
+    void applyPromenade(float x,float z,GroundSample&) const;
+    const TerrainSurface* base_;
+    const PromenadeGround* promenade_{};
+    const Highway* highway_{};
+    WeatherFrame weather_;
+    bool liveWeather_{};
+};
+}

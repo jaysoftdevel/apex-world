@@ -1,0 +1,414 @@
+#include <iterator>
+#include <string>
+#include "city_layout.hpp"
+#include "city_survey.hpp"
+
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+#include "city/layout_math.hpp"
+
+namespace relay {
+
+using namespace city_detail;
+
+bool CityLayout::insideBeltway(V3 point) const {
+    if (point.x<metropolitanBounds_.lo.x || point.x>metropolitanBounds_.hi.x ||
+        point.z<metropolitanBounds_.lo.z || point.z>metropolitanBounds_.hi.z) return false;
+    const auto ring=Highway::beltwayPlan();
+    const auto row=std::size_t((point.z-bounds_.lo.z)/cellSize);
+    bool inside=false;
+    for (const auto edge:beltwayEdges_[row]) {
+        const auto a=ring[edge-1u].center,b=ring[edge].center;
+        if ((a.z>point.z)!=(b.z>point.z) && point.x<(b.x-a.x)*(point.z-a.z)/(b.z-a.z)+a.x)
+            inside=!inside;
+    }
+    return inside;
+}
+
+LandUse CityLayout::landUse(V3 p) const {
+    if (civicSquare_.contains(p)) return LandUse::Civic;
+    if (orchards_.contains(p)) return LandUse::Orchard;
+    if (insideBeltway(p)) return LandUse::City;
+    return eastFields_.contains(p)?LandUse::Orchard:LandUse::Meadow;
+}
+
+float CityLayout::urbanDensity(V3 p) const {
+    if (!insideBeltway(p)) return 0.f;
+    const float neighborhoods=std::max({districtDensity(p,{525,48},360.f,620.f)*.43f,
+        districtDensity(p,{906,317},416.f,414.f)*.38f,districtDensity(p,{565,824},350.f,380.f)*.33f,
+        districtDensity(p,{132,405},415.f,381.f)*.37f,districtDensity(p,{569,102},247.f,226.f)*.76f,
+        districtDensity(p,{121,355},250.f,230.f)*.50f,districtDensity(p,{841,193},331.f,272.f)*.42f,
+        districtDensity(p,{901,504},278.f,254.f)*.27f});
+    return std::max({centralDensity(p),neighborhoods,.34f});
+}
+
+float CityLayout::streetElevation(const CityStreet& street,float along,float offset) const {
+    const float junctionDistance=std::min(along-junctions_[street.junctions[0]].radius,
+        street.length-along-junctions_[street.junctions[1]].radius);
+    const float fade=smooth(junctionDistance/8.f);
+    const float u=rf::clamp(std::abs(offset)/street.halfWidth);
+    float curb=smooth((std::abs(offset)-street.halfWidth)/.60f);
+    if (curb>0.f) {
+        if (const auto* cell=serviceCell(street.at(along,offset))) {
+            for (const unsigned id:cell->garages) {
+                const auto& garage=garages_[id];
+                if (&street==&streets_[garage.approach.street] && offset*garage.streetSide>0.f)
+                    curb*=smooth((std::abs(along-garage.approach.along)-GarageSite::doorHalfWidth)/1.1f);
+            }
+            for (const unsigned id:cell->fuel) {
+                const auto& site=fuelSites_[id];
+                if (&street!=&streets_[site.approach.street] || offset*site.streetSide<=0.f) continue;
+                const float distance=std::min(std::abs(along-site.approach.along),std::abs(along-site.departure.along));
+                curb*=smooth((distance-site.throatHalfWidth(site.apron))/1.05f);
+            }
+        }
+    }
+    const float arch=std::sin(rf::pi*rf::clamp(along/street.length));
+    const auto& first=junctions_[street.junctions[0]];
+    const auto& last=junctions_[street.junctions[1]];
+    const float usable=street.length-first.radius-last.radius;
+    const float grade=usable>2.f?smooth((along-first.radius)/usable):smooth(along/street.length);
+    const float circuit=street.circuitWeight(along);
+    float verge=.107f*curb,crossfall=0.f;
+    if (circuit>0.f) {
+        const float edge=std::abs(offset)-street.halfWidth;
+        const float kerb=street.circuit==CircuitSection::BankedBend?
+            .064f*smooth(edge/.34f)*smooth((CityStreet::circuitKerbWidth-edge)/.41f):0.f;
+        verge=rf::mix(verge,kerb-.013f*std::clamp(edge-CityStreet::circuitKerbWidth,0.f,12.1f),circuit);
+        if (street.circuit==CircuitSection::BankedBend) {
+            const float fraction=along/street.length;
+            const float banking=.043f*smooth((fraction-.25f)/.17f)*smooth((.79f-fraction)/.20f);
+            crossfall=std::clamp(offset,-street.halfWidth-3.f,street.halfWidth+3.f)*banking;
+        }
+    }
+    return rf::mix(first.position.y,last.position.y,grade)+
+        fade*.058f*(1.f-u*u)+verge+crossfall+
+        (street.kind==StreetKind::Bridge?.58f*arch*arch*fade:0.f);
+}
+
+float CityLayout::waterDistance(float x,float z) const {
+    const V3 p{x,0.f,z};
+    float distance=80.f;
+    const int cell=cellIndex(x,z);
+    if (cell>=0) {
+        for (const unsigned i:cells_[std::size_t(cell)].riverSpans) {
+            const auto& a=river_[i];
+            const auto& b=river_[i+1];
+            distance=std::min(distance,segmentDistance(p,a.position,b.position)-(a.halfWidth+b.halfWidth)*.5f);
+        }
+    }
+    if (x>335.f && x<760.f && z>-59.f && z<373.f) {
+        float gap=80.f;
+        for (std::size_t i=0,j=lake_.size()-1;i<lake_.size();j=i++) {
+            V3 a=lake_[j],b=lake_[i];
+            a.y=b.y=0.f;
+            gap=std::min(gap,segmentDistance(p,a,b));
+        }
+        distance=std::min(distance,inside(p,lake_)?-gap:gap);
+    }
+    return distance;
+}
+
+bool CityLayout::waterAt(float x,float z) const {
+    const V3 p{x,0.f,z};
+    const int cell=cellIndex(x,z);
+    const auto contains=[&](V3 a,V3 b,V3 c) {
+        const float ab=rf::cross(b-a,p-a).y,bc=rf::cross(c-b,p-b).y,ca=rf::cross(a-c,p-c).y;
+        return (ab>=0.f && bc>=0.f && ca>=0.f) || (ab<=0.f && bc<=0.f && ca<=0.f);
+    };
+    if (cell>=0) {
+        for (const unsigned i:cells_[std::size_t(cell)].riverSpans) {
+            const auto a=riverBank(i,-1.f),b=riverBank(i+1,-1.f),c=riverBank(i+1,1.f),d=riverBank(i,1.f);
+            if (x<std::min({a.x,b.x,c.x,d.x}) || x>std::max({a.x,b.x,c.x,d.x}) ||
+                z<std::min({a.z,b.z,c.z,d.z}) || z>std::max({a.z,b.z,c.z,d.z})) continue;
+            if (contains(a,b,c) || contains(a,c,d)) return true;
+        }
+    }
+    return x>335.f && x<760.f && z>-59.f && z<373.f && inside(p,lake_);
+}
+
+std::optional<float> CityLayout::waterCrossing(float x,float z) const {
+    const auto road=locate(x,z);
+    if (road.edge>road.sidewalk()+.12f) return {};
+    const float height=sampleHeight(road,x,z);
+    return height>waterLevel+.48f?std::optional<float>{height}:std::nullopt;
+}
+
+bool CityLayout::markingFits(unsigned street,V3 p) const {
+    const int cell=cellIndex(p.x,p.z);
+    if (cell<0) return false;
+    const auto& local=cells_[std::size_t(cell)];
+    const auto& road=streets_[street];
+    for (const unsigned id:local.junctions) {
+        if (road.rampDirection && id==road.junctions[1]) continue;
+        const auto& junction=junctions_[id];
+        if (rf::flatDistance(p,junction.position)<junction.radius+.12f) return false;
+    }
+    for (const unsigned id:local.roads) {
+        if (id==street) continue;
+        const auto& other=streets_[id];
+        const auto [along,offset]=other.project(p);
+        if (along>=0.f && along<=other.length && std::abs(offset)<other.halfWidth+.22f) return false;
+    }
+    return true;
+}
+
+CityLayout::GroundLocation CityLayout::locate(float x,float z,bool includeSidewalk,float* pavedEdge) const {
+    const int cell=cellIndex(x,z);
+    GroundLocation best;
+    if (cell<0) return best;
+    const auto& local=cells_[std::size_t(cell)];
+    const V3 p{x,0.f,z};
+    for (const unsigned id:local.junctions) {
+        const auto& junction=junctions_[id];
+        const float radial=rf::flatDistance(p,junction.position);
+        const float roadEdge=radial-junction.radius;
+        const float edge=roadEdge-(includeSidewalk?junction.sidewalk:0.f);
+        if (pavedEdge) *pavedEdge=std::min(*pavedEdge,roadEdge-junction.sidewalk);
+        if (edge<best.edge) best={nullptr,&junction,0.f,radial,edge};
+    }
+    for (const unsigned id:local.roads) {
+        const auto& street=streets_[id];
+        const auto [along,offset]=street.project(p);
+        if (along<0.f || along>street.length) continue;
+        const float roadEdge=std::abs(offset)-street.halfWidth;
+        const float sidewalk=includeSidewalk || pavedEdge?street.vergeWidth(along,offset):0.f;
+        const float edge=roadEdge-(includeSidewalk?sidewalk:0.f);
+        if (pavedEdge) *pavedEdge=std::min(*pavedEdge,roadEdge-sidewalk);
+        if (edge<best.edge) best={&street,nullptr,along,offset,edge};
+    }
+    return best;
+}
+
+float CityLayout::roadClearance(V3 position) const {
+    return locate(position.x,position.z).edge;
+}
+
+CityPaving CityLayout::paving(float x,float z) const {
+    const V3 p{x,0.f,z};
+    float verge=100.f;
+    const auto location=locate(x,z,false,&verge);
+    const auto* road=location.street;
+    const float apron=drivewayWeight(p);
+    if (apron>0.f) verge=std::min(verge,(.5f-apron)*2.f);
+    const float drivingLane=fuelLaneEdge(p);
+    verge=std::min(verge,drivingLane);
+    const auto& square=civicSquare_;
+    if (x>=square.bounds.lo.x-9.f && x<=square.bounds.hi.x+9.f &&
+        z>=square.bounds.lo.z-9.f && z<=square.bounds.hi.z+9.f) {
+        float distance=100.f;
+        for (unsigned i=0;i<square.points.size();++i)
+            distance=std::min(distance,segmentDistance(p,square.points[i],square.points[(i+1u)%square.points.size()]));
+        verge=std::min(verge,square.contains(p)?-distance:distance);
+    }
+    // The curb band fades across an apron while its outer pavement stays part of the same mesh.
+    const float kerb=std::max({location.edge-.57f,(apron-.34f)*1.3f,.23f-drivingLane});
+    return {std::min(location.edge,drivingLane),verge,kerb,sampleHeight(location,x,z),road?road->kind:StreetKind::Local,
+        apron>.5f,road && road->circuitWeight(location.along)>.32f,road,location.junction};
+}
+
+V3 CityPaving::sidewalkUV(V3 position,V3 reference) const {
+    // One texture repeat covers four .65 m pavers along the curb and four .40 m rows across it.
+    constexpr float alongRepeat=2.60f, acrossRepeat=1.60f, turn=2.f*rf::pi;
+    if (street) {
+        const auto [along,offset]=street->project(position);
+        return {along/alongRepeat,0,(std::abs(offset)-street->halfWidth-.57f)/acrossRepeat};
+    }
+    if (junction) {
+        const auto delta=position-junction->position;
+        const auto anchor=reference-junction->position;
+        const float at=std::atan2(anchor.z,anchor.x);
+        const float angle=at+std::remainder(std::atan2(delta.z,delta.x)-at,turn);
+        const float rings=std::max(1.f,std::round(turn*(junction->radius+.57f)/alongRepeat));
+        return {angle*rings/turn,0,(std::hypot(delta.x,delta.z)-junction->radius-.57f)/acrossRepeat};
+    }
+    return {position.x/alongRepeat,0,position.z/acrossRepeat};
+}
+
+RoadPoint CityLayout::nearestRoad(V3 position) const {
+    RoadPoint best{};
+    float nearest=std::numeric_limits<float>::infinity();
+    const auto consider=[&](unsigned i) {
+        const auto& road=streets_[i];
+        const float along=rf::clamp(road.project(position).along,0.f,road.length);
+        const auto planar=road.at(along)-position;
+        const float distance=planar.x*planar.x+planar.z*planar.z;
+        if (distance<nearest || (distance==nearest && i<best.street)) {
+            nearest=distance;
+            best={i,along};
+        }
+    };
+    const int cell=cellIndex(position.x,position.z);
+    if (cell>=0) {
+        for (const auto i:cells_[std::size_t(cell)].roads) consider(i);
+        // The road cell index includes at least 30 metres of padding on every side.
+        if (nearest<=30.f*30.f) return best;
+    }
+    for (unsigned i=0;i<streets_.size();++i) consider(i);
+    return best;
+}
+
+V3 CityLayout::roadPosition(RoadPoint point) const {
+    auto p=streets_[point.street].at(point.along);
+    p.y=elevation(p.x,p.z);
+    return p;
+}
+
+float CityLayout::landElevation(float x,float z) const {
+    const float water=waterDistance(x,z);
+    const float hills=terrainProfile(x,z);
+    return water<0.f?waterLevel-.11f-3.7f*smooth(-water/19.f):
+        rf::mix(waterLevel-.11f,hills,smooth(water/13.f));
+}
+
+float CityLayout::sampleHeight(const GroundLocation& location,float x,float z) const {
+    float height;
+    const float sidewalk=location.sidewalk();
+    const float blendEnd=std::max(8.f,sidewalk+3.6f);
+    if (location.edge>blendEnd) {
+        height=landElevation(x,z);
+    } else {
+        const float street=location.junction?location.junction->position.y+.107f*smooth(location.edge/.60f):
+            streetElevation(*location.street,location.along,location.offset);
+        height=location.edge<=sidewalk?street:
+            rf::mix(street,landElevation(x,z),smooth((location.edge-sidewalk)/(blendEnd-sidewalk)));
+    }
+    const V3 position{x,0.f,z};
+    if (const auto* cell=serviceCell(position)) {
+        for (const unsigned id:cell->garages) {
+            const auto& site=garages_[id];
+            height=rf::mix(height,site.door.y,site.pavingWeight(position));
+        }
+        for (const unsigned id:cell->fuel) {
+            const auto& site=fuelSites_[id];
+            const float paving=site.pavingWeight(position);
+            if (paving<=0.f) continue;
+            const float ramp=rf::dot(position-site.forecourt,site.outward)/site.apron;
+            height=rf::mix(height,site.forecourt.y,paving*(1.f-smooth(ramp)));
+        }
+    }
+    return height;
+}
+
+float CityLayout::elevation(float x,float z) const {
+    return sampleHeight(locate(x,z),x,z);
+}
+
+float CityLayout::poolDepth(const GroundLocation& g,float x,float z) const {
+    if (!g.street || g.edge>0.f) return 0.f;
+    float depth=0.f;
+    for (unsigned i=g.street->poolBegin;i<g.street->poolEnd;++i) {
+        const auto& pool=pools_[i];
+        const V3 d{x-pool.position.x,0.f,z-pool.position.z};
+        const float along=rf::dot(d,pool.forward)/pool.length;
+        if (std::abs(along)>=1.f) continue;
+        const float across=rf::dot(d,pool.side)/pool.width;
+        const float filled=rf::clamp(1.f-along*along-across*across);
+        depth=std::max(depth,pool.depth*filled*filled);
+    }
+    return depth;
+}
+
+SurfaceContact CityLayout::contact(const GroundLocation& g,float x,float z) const {
+    const V3 position{x,0.f,z};
+    if (drivewayWeight(position)>.50f) {
+        if (fuelLaneEdge(position)<=0.f) return baseContact(Surface::Asphalt);
+        return baseContact(Surface::Concrete);
+    }
+    auto asphalt=baseContact(Surface::Asphalt);
+    asphalt.roughness=.16f;
+    asphalt.waterDepth=poolDepth(g,x,z);
+    if (g.edge<=0.f) return asphalt;
+    if (civicSquare_.contains({x,0.f,z})) return baseContact(Surface::Concrete);
+    auto apron=baseContact(g.street && g.street->kind==StreetKind::Orchard?Surface::Gravel:Surface::Concrete);
+    apron.roughness=.45f;
+    auto grass=baseContact(Surface::Grass);
+    grass.roughness=.78f;
+    grass.compaction=.40f;
+    const float sidewalk=g.sidewalk();
+    if (g.edge>sidewalk+.83f) return grass;
+    const float circuit=g.street?g.street->circuitWeight(g.along):0.f;
+    if (circuit>0.f) {
+        const bool kerb=g.street->circuit==CircuitSection::BankedBend && g.edge<CityStreet::circuitKerbWidth;
+        auto raceSurface=baseContact(kerb?Surface::Kerb:Surface::Concrete);
+        raceSurface.roughness=kerb?.36f:.23f;
+        apron=blend(apron,raceSurface,circuit);
+    }
+    return blend(blend(asphalt,apron,smooth(g.edge/rf::mix(.60f,.48f,circuit))),grass,smooth((g.edge-sidewalk)/.83f));
+}
+
+GroundSample CityLayout::ground(float x,float z,bool withNormal) const {
+    const auto location=locate(x,z);
+    constexpr float step=.15f;
+    const V3 normal=withNormal?rf::normalized(V3{elevation(x-step,z)-elevation(x+step,z),2.f*step,
+        elevation(x,z-step)-elevation(x,z+step)}):V3{0,1,0};
+    return {sampleHeight(location,x,z),normal,contact(location,x,z)};
+}
+
+GroundSample CityLayout::tirePatch(V3 p,V3 direction,float radius,float tread) const {
+    V3 forward=rf::normalized({direction.x,0.f,direction.z});
+    if (rf::dot(forward,forward)<.5f) forward={0,0,1};
+    const V3 side=rf::cross({0,1,0},forward);
+    const float lateral=std::max(.02f,tread*.40f),longitudinal=std::max(.02f,radius*.38f);
+    const auto sample=[&](V3 offset) { return ground(p.x+offset.x,p.z+offset.z); };
+    const auto center=sample({});
+    const auto a=sample(side*(-lateral)),b=sample(side*lateral);
+    const auto c=sample(forward*(-longitudinal)),d=sample(forward*longitudinal);
+    const V3 normal=rf::normalized(V3{0,1,0}-side*((b.height-a.height)/(2.f*lateral))-
+        forward*((d.height-c.height)/(2.f*longitudinal)));
+    auto material=blend(center.material,blend(blend(a.material,b.material,.5f),blend(c.material,d.material,.5f),.375f),.60f);
+    material.surface=center.material.surface;
+    return {std::max({center.height,(a.height+b.height)*.5f-.008f,(c.height+d.height)*.5f-radius*.075f}),normal,material};
+}
+
+std::pair<V3,V3> CityLayout::recoveryPoint(V3 position,V3 preferredHeading) const {
+    if (const auto deck=highway_.recovery(position,preferredHeading)) return *deck;
+    float best=std::numeric_limits<float>::max();
+    V3 destination{},heading{};
+    const V3 preferred=rf::normalized({preferredHeading.x,0.f,preferredHeading.z});
+    const bool hasHeading=rf::dot(preferred,preferred)>.5f;
+    for (const auto& road:streets_) {
+        const auto projection=road.project(position);
+        const float near=std::min(junctions_[road.junctions[0]].radius+2.4f,road.length*.42f);
+        const float far=std::min(junctions_[road.junctions[1]].radius+2.4f,road.length*.42f);
+        const float s=std::clamp(projection.along,near,road.length-far);
+        const float facing=rf::dot(road.heading(s,true),preferred);
+        const bool forward=road.rampDirection?road.rampDirection>0:
+            hasHeading?facing>=0.f:projection.offset>=0.f;
+        auto p=road.at(s,road.laneCenter(forward,0));
+        const float distance=rf::flatDistance(position,road.at(s))+(hasHeading?4.5f*(1.f-std::abs(facing)):0.f);
+        if (distance>=best) continue;
+        best=distance;
+        p.y=elevation(p.x,p.z);
+        destination=p;
+        heading=road.heading(s,forward);
+    }
+    return {destination,heading};
+}
+
+std::pair<V3,V3> CityLayout::closestStreetRecovery(V3 position,V3 preferredHeading) const {
+    float best=std::numeric_limits<float>::max();
+    std::pair<V3,V3> result{};
+    const V3 preferred=rf::normalized({preferredHeading.x,0.f,preferredHeading.z});
+    for (const auto& road:streets_) {
+        const float endMargin=std::min(2.f,road.length*.35f);
+        const float s=std::clamp(road.project(position).along,endMargin,road.length-endMargin);
+        for (const bool forward:{true,false}) {
+            if (road.rampDirection && forward!=(road.rampDirection>0)) continue;
+            const V3 heading=road.heading(s,forward);
+            for (unsigned lane=0;lane<road.lanesPerDirection();++lane) {
+                const auto p=road.at(s,road.laneCenter(forward,lane));
+                const float gap=rf::flatDistance(position,p)+.002f*(1.f-rf::dot(heading,preferred));
+                if (gap>=best) continue;
+                const float height=elevation(p.x,p.z);
+                if (height<=waterLevel+.48f && waterAt(p.x,p.z)) continue;
+                best=gap;
+                result={{p.x,height,p.z},heading};
+            }
+        }
+    }
+    return best<std::numeric_limits<float>::max()?result:recoveryPoint(position,preferredHeading);
+}
+
+} // namespace relay

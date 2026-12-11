@@ -1,0 +1,365 @@
+#include "art.hpp"
+#include "mesh_lettering.hpp"
+
+#include <algorithm>
+
+namespace relay::scenery {
+
+Art::Art(gfx::Renderer& g,Color highlight) : renderer_(g),accent(highlight) {
+    material(White,{.79f,.83f,.77f,1},.68f,false);
+    material(RoadPaint,{.90f,.90f,.85f,1},.72f,false);
+    finish[RoadPaint].depthBias=2.f;
+    material(Vermilion,{.58f,.065f,.036f,1},.61f,false);
+    material(Accent,highlight,.56f,false);
+    material(Charcoal,{.075f,.090f,.106f,1},.62f);
+    material(Steel,{.29f,.33f,.34f,1},.53f);
+    finish[Steel].metallic=.47f;
+    material(Cement,{.34f,.374f,.39f,1},.77f);
+    material(Glass,{.092f,.156f,.188f,1},.155f);
+    finish[Glass].clearcoat=.47f;
+    finish[Glass].clearcoatRoughness=.113f;
+    finish[Glass].castShadow=false;
+    material(DisplayGlass,{.25f,.36f,.41f,.23f},.114f,false);
+    finish[DisplayGlass].alphaMode=gfx::AlphaMode::Blend;
+    finish[DisplayGlass].doubleSided=true;
+    finish[DisplayGlass].clearcoat=.61f;
+    finish[DisplayGlass].glassIOR=1.51f;
+    finish[DisplayGlass].glassThickness=.012f;
+    finish[DisplayGlass].glassReflectance=.086f;
+    material(ArchitecturalGlass,{.12f,.20f,.25f,.15f},.113f,false);
+    auto& pane=finish[ArchitecturalGlass];
+    pane.alphaMode=gfx::AlphaMode::Blend;
+    pane.clearcoat=.92f;
+    pane.clearcoatRoughness=.092f;
+    pane.glassIOR=1.51f;
+    pane.glassThickness=0.f;
+    pane.glassReflectance=.084f;
+    pane.receiveShadow=false;
+    auto& curtain=finish[CurtainGlass];
+    curtain=pane;
+    curtain.albedo={.14f,.24f,.29f,.24f};
+    curtain.roughness=.095f;
+    curtain.glassReflectance=.178f;
+    material(InteriorPlaster,{.48f,.455f,.415f,1},.93f,false);
+    material(InteriorWarm,{.58f,.52f,.42f,1},.87f,false);
+    finish[InteriorWarm].emissive={.39f,.245f,.118f,1};
+    material(InteriorCool,{.50f,.57f,.61f,1},.79f,false);
+    finish[InteriorCool].emissive={.23f,.34f,.44f,1};
+    material(Glow,{.82f,.91f,.86f,1},.23f,false);
+    finish[Glow].emissive={1.85f,1.78f,1.84f,1};
+    material(FuelDiffuser,{.80f,.88f,.87f,1},.38f,false);
+    finish[FuelDiffuser].emissive={2.34f,2.25f,2.03f,1};
+    material(Foliage,{.29f,.42f,.17f,1},.97f);
+    material(Stone,{.59f,.42f,.28f,1},.86f);
+    material(Roof,{.25f,.29f,.31f,1},.64f,false);
+    finish[Stone].surface=gfx::SurfaceKind::Rock;
+    finish[Stone].textureScale=2.3f;
+    finish[Cement].surface=gfx::SurfaceKind::Concrete;
+    finish[Cement].textureScale=.73f;
+    material(Paving,{.37f,.39f,.39f,1},.87f,false);
+    finish[Paving].surface=gfx::SurfaceKind::Concrete;
+    finish[Paving].textureScale=2.2f;
+    material(Tar,{.073f,.077f,.079f,1},.81f,false);
+    finish[Tar].depthBias=1.f;
+    material(StandingWater,{.078f,.090f,.101f,1},.14f,false);
+    finish[StandingWater].wetness=.93f;
+    finish[StandingWater].clearcoat=.79f;
+    finish[StandingWater].clearcoatRoughness=.08f;
+    finish[StandingWater].temporalReactive=true;
+    material(HarborWater,{.042f,.111f,.133f,1},.17f,false);
+    finish[HarborWater].wetness=.88f;
+    finish[HarborWater].clearcoat=.64f;
+    finish[HarborWater].clearcoatRoughness=.115f;
+    finish[HarborWater].temporalReactive=true;
+    material(Fence,{.28f,.32f,.33f,1},.51f,false);
+    finish[Fence].metallic=.34f;
+    finish[Fence].doubleSided=true;
+    material(WeatheredMetal,{.33f,.34f,.33f,1},.69f);
+    finish[WeatheredMetal].surface=gfx::SurfaceKind::BareMetal;
+    finish[WeatheredMetal].metallic=.27f;
+    finish[WeatheredMetal].textureScale=2.1f;
+    material(BridgeSteel,{.184f,.337f,.373f,1},.42f);
+    finish[BridgeSteel].surface=gfx::SurfaceKind::BareMetal;
+    finish[BridgeSteel].textureScale=1.30f;
+    finish[BridgeSteel].metallic=.43f;
+    finish[BridgeSteel].clearcoat=.24f;
+    finish[BridgeSteel].clearcoatRoughness=.31f;
+    material(GuideBoard,{.028f,.249f,.116f,1},.49f);
+    material(SignWhite,{.92f,.943f,.900f,1},.55f,false);
+    material(SignBlack,{.019f,.021f,.020f,1},.65f,false);
+    material(SignYellow,{.95f,.67f,.085f,1},.58f,false);
+    material(RouteBlue,{.042f,.142f,.29f,1},.51f,false);
+    finish[SignWhite].emissive={.025f,.025f,.022f,1};
+    material(Brick,{.32f,.163f,.099f,1},.91f);
+    material(Rubber,{.044f,.054f,.062f,1},.89f);
+    finish[Rubber].surface=gfx::SurfaceKind::Rubber;
+    finish[Rubber].textureScale=2.2f;
+    material(FoliageDark,{.19f,.29f,.117f,1},.96f);
+    finish[FoliageDark].doubleSided=true;
+    material(WarmWindow,{.40f,.34f,.25f,1},.37f,false);
+    finish[WarmWindow].emissive={.64f,.44f,.26f,1};
+    material(CoolWindow,{.33f,.43f,.51f,1},.34f,false);
+    finish[CoolWindow].emissive={.25f,.36f,.51f,1};
+    material(AmberLamp,{.91f,.65f,.38f,1},.25f,false);
+    finish[AmberLamp].emissive={2.05f,1.26f,.53f,1};
+    material(BlueLamp,{.49f,.65f,.89f,1},.25f,false);
+    finish[BlueLamp].emissive={.71f,1.33f,1.86f,1};
+    material(MagentaLamp,{.84f,.40f,.62f,1},.26f,false);
+    finish[MagentaLamp].emissive={2.11f,.42f,1.20f,1};
+    material(WarmDiffuser,{.88f,.76f,.56f,1},.40f,false);
+    finish[WarmDiffuser].emissive={2.04f,1.38f,.72f,1};
+    material(NeutralDiffuser,{.84f,.85f,.81f,1},.39f,false);
+    finish[NeutralDiffuser].emissive={1.94f,1.77f,1.48f,1};
+    material(CoolDiffuser,{.75f,.84f,.91f,1},.37f,false);
+    finish[CoolDiffuser].emissive={1.70f,1.81f,1.99f,1};
+    material(TowerBand,{.58f,.665f,.71f,1},.33f,false);
+    finish[TowerBand].metallic=.61f;
+    material(AnodizedTrim,{.60f,.64f,.67f,1},.252f,false);
+    finish[AnodizedTrim].metallic=.82f;
+    finish[AnodizedTrim].clearcoat=.26f;
+    finish[AnodizedTrim].clearcoatRoughness=.28f;
+    material(SignHousing,{.106f,.124f,.135f,1},.40f,false);
+    finish[SignHousing].metallic=.46f;
+    finish[SignHousing].clearcoat=.16f;
+    material(Bark,{.45f,.31f,.21f,1},.92f);
+    material(Cliff,{.86f,.62f,.44f,1},.94f);
+}
+
+void Art::repeatedBevel(Finish s,V3 position,V3 size,Color tint,float yaw) {
+    if (!repeatedBevels.value) {
+        const auto indexed=gfx::indexTriangleSoup(bevel);
+        repeatedBevels=uploadToRenderer([&](auto& device) {
+            return device.createIndexedMesh(indexed.vertices,indexed.indices);
+        });
+    }
+    auto material=finish[s];
+    material.albedo={material.albedo.r*tint.r,material.albedo.g*tint.g,
+        material.albedo.b*tint.b,material.albedo.a*tint.a};
+    const auto half=size*.5f;
+    const float cosine=std::abs(std::cos(yaw)),sine=std::abs(std::sin(yaw));
+    const V3 extent{half.x*cosine+half.z*sine,half.y,half.x*sine+half.z*cosine};
+    const bool fixture=material.emissive.r>0.f || material.emissive.g>0.f || material.emissive.b>0.f;
+    art.batches.push_back({repeatedBevels,material,position,extent,{},0.f,SceneryLayer::Main,
+        ReflectiveSurface::None,0.f,fixture,false,objectBasis(position,yaw)*rf::compose({}, {}, size)});
+}
+
+unsigned Art::roadsideProp(V3 position,V3 size,float yaw,RoadsideKind kind) {
+    const unsigned appearance=unsigned(art.roadsideSigns.size());
+    art.roadsideSigns.push_back({position,yaw});
+    art.obstacles.push_back({position,size*.5f,yaw,appearance,kind});
+    return appearance;
+}
+
+void Art::registerRoadsideSign() {
+    // The sign helpers have already created the collision proxy.
+    const auto post=art.obstacles.back();
+    art.obstacles.pop_back();
+    flushRoadside(roadsideProp(post.position,post.halfExtent*2.f,post.yaw,RoadsideKind::Sign));
+}
+
+void Art::flushRoadside(unsigned appearance,SceneryLayer layer) {
+    for (unsigned i=0;i<bucket.size();++i) {
+        auto& vertices=bucket[i].vertices;
+        if (vertices.empty()) continue;
+        const auto [low,high]=limits(vertices);
+        const auto first=art.batches.size();
+        upload(vertices,i,layer,low,high);
+        for (auto batch=first;batch<art.batches.size();++batch)
+            art.batches[batch].roadsideSign=appearance;
+    }
+}
+
+void Art::roadsideLight(gfx::Light light,unsigned appearance,bool streetLamp) {
+    const unsigned index=unsigned(art.lights.size());
+    art.roadsideLightOwners.resize(index+1u,~0u);
+    art.roadsideLightOwners[index]=appearance;
+    if (streetLamp) art.streetLights.push_back(index);
+    art.lights.push_back(light);
+}
+
+void Art::upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool indexTerrain) {
+    const auto type=i==Tar && layer==SceneryLayer::Main?SceneryLayer::SurfaceDetail:layer;
+    const float detailRange=layer==SceneryLayer::Billboard?425.f:layer==SceneryLayer::Advertising?237.f:
+        layer==SceneryLayer::PublicSpace?235.f:
+        layer==SceneryLayer::VegetationDetail?(i==FineBark || i==FineCanopy?122.f:52.f):
+        i==ArchitecturalGlass || i==CurtainGlass || i==SatinGlass || i==SpandrelGlass?179.f:
+        i==Fence?84.f:type==SceneryLayer::SurfaceDetail?118.f:
+        i==StandingWater?153.f:layer==SceneryLayer::ArchitectureDetail?145.f:0.f;
+    const auto reflection=i==StandingWater?ReflectiveSurface::Pools:i==HarborWater?ReflectiveSurface::Waterway:
+        roadFinish(i)?ReflectiveSurface::Asphalt:pavingFinish(i)?ReflectiveSurface::StreetFilm:ReflectiveSurface::None;
+    auto m=finish[i];
+    if (type==SceneryLayer::SurfaceDetail && (i==CastIron || i==Charcoal)) {
+        m.castShadow=false;
+        m.depthBias=i==CastIron?2.f:3.f;
+    }
+    if (type==SceneryLayer::CloseDetail || type==SceneryLayer::PublicSpace) m.castShadow=false;
+    const bool fixture=m.emissive.r>0.f || m.emissive.g>0.f || m.emissive.b>0.f;
+    const float fromStart=std::hypot(std::max({lo.x-startingDistrict.x,0.f,startingDistrict.x-hi.x}),
+        std::max({lo.z-startingDistrict.z,0.f,startingDistrict.z-hi.z}));
+    const bool distantMain=deferred && type==SceneryLayer::Main && !indexTerrain &&
+        i!=CityAsphalt && fromStart>235.f;
+    const bool stream=clusterBatches && (distantMain || type!=SceneryLayer::Main) &&
+        i!=StandingWater && i!=HarborWater;
+    constexpr std::size_t stagedVertices=(3u*1024u*1024u/sizeof(gfx::Vertex)/3u)*3u;
+    if (stream && vertices.size()>stagedVertices) {
+        for (std::size_t offset=0;offset<vertices.size();offset+=stagedVertices) {
+            const auto first=vertices.begin()+offset;
+            Mesh slice(first,first+std::min(stagedVertices,vertices.size()-offset));
+            const auto [a,b]=limits(slice);
+            upload(slice,i,layer,a,b);
+        }
+        vertices.clear();
+        return;
+    }
+    const auto handle=[&] {
+        if ((clusterBatches || indexTerrain) && vertices.size()>=96) {
+            auto indexed=gfx::indexTriangleSoup(vertices);
+            const auto indexedBytes=indexed.vertices.size()*sizeof(gfx::Vertex)+indexed.indices.size()*sizeof(unsigned);
+            if (indexedBytes<vertices.size()*sizeof(gfx::Vertex)*.90f) {
+                return uploadToRenderer([&](auto& device) {
+                    return stream?device.stageIndexedMesh(std::move(indexed.vertices),std::move(indexed.indices)):
+                        device.createIndexedMesh(indexed.vertices,indexed.indices);
+                });
+            }
+        }
+        return uploadToRenderer([&](auto& device) {
+            return stream?device.stageMesh(std::move(vertices)):device.createMesh(vertices);
+        });
+    }();
+    if (i==StandingWater || i==HarborWater) {
+        m.waterMotion=i==HarborWater?gfx::WaterMotion::Swell:gfx::WaterMotion::Ripple;
+        ++art.waterBatches;
+        hi.y+=.20f;
+        lo.y-=.20f;
+    }
+    art.batches.push_back({handle,m,(lo+hi)*.5f,(hi-lo)*.5f,{},detailRange,type,reflection,0.f,fixture,stream});
+    art.batches.back().lampDiffuser=i==WarmDiffuser || i==NeutralDiffuser || i==CoolDiffuser;
+    art.batches.back().ledDisplay=(i>=ShopLed && i<=AdLedQuay) ||
+        (i>=BillboardLed && i<=BillboardLedQuay) || i==FuelDiffuser;
+    art.batches.back().facadeAtlas=facadeAtlas(i);
+    vertices.clear();
+}
+
+std::pair<V3,V3> Art::limits(const Mesh& vertices) {
+    V3 lo=vertices.front().p,hi=lo;
+    for (const auto& vert:vertices) {
+        const V3 p=vert.p;
+        lo={std::min(lo.x,p.x),std::min(lo.y,p.y),std::min(lo.z,p.z)};
+        hi={std::max(hi.x,p.x),std::max(hi.y,p.y),std::max(hi.z,p.z)};
+    }
+    return {lo,hi};
+}
+
+void Art::flush(SceneryLayer layer,bool terrainTile) {
+    if (loadHeartbeat) loadHeartbeat();
+    for (unsigned i=0;i<bucket.size();++i) {
+        auto& v=bucket[i].vertices;
+        if (v.empty())
+            continue;
+        const auto [lo,hi]=limits(v);
+        const auto center=(lo+hi)*.5f,span=hi-lo;
+        const auto group=i>=FineBark && i<=FlowerPetals?SceneryLayer::VegetationDetail:layer;
+        if (terrainTile || !clusterBatches || span.x>75.f || span.z>75.f || v.size()>36500) {
+            upload(v,i,group,lo,hi,terrainTile);
+            continue;
+        }
+        auto& batch=clusters[{int(std::floor(center.x/53.f)),int(std::floor(center.z/53.f)),group,i}];
+        batch.insert(batch.end(),v.begin(),v.end());
+        v.clear();
+    }
+}
+
+void Art::finishClusterBatch() {
+    if (loadHeartbeat) loadHeartbeat();
+    auto batch=clusters.extract(clusters.begin());
+    auto& mesh=batch.mapped();
+    const auto& key=batch.key();
+    const auto [lo,hi]=limits(mesh);
+    upload(mesh,std::get<3>(key),std::get<2>(key),lo,hi);
+}
+
+void Art::finishClusters() {
+    while (!clusters.empty()) finishClusterBatch();
+}
+
+void Art::indexStreetWalks() {
+    const auto add=[&](const MapStreetAccess& walk) {
+        for (int x=walkCell(std::min(walk.door.x,walk.sidewalk.x));x<=walkCell(std::max(walk.door.x,walk.sidewalk.x));++x) {
+            for (int z=walkCell(std::min(walk.door.z,walk.sidewalk.z));z<=walkCell(std::max(walk.door.z,walk.sidewalk.z));++z)
+                streetWalks[{x,z}].push_back(walk);
+        }
+    };
+    for (const auto& building:art.mapBuildings)
+        if (building.streetAccess) add(*building.streetAccess);
+    for (const auto& recreation:art.mapRecreation) add(recreation.streetAccess);
+}
+
+bool Art::clearOfStreetWalks(V3 point,float radius) const {
+    const float reach=radius+.76f;
+    const V3 query{point.x,0.f,point.z};
+    for (int x=walkCell(point.x-reach);x<=walkCell(point.x+reach);++x) {
+        for (int z=walkCell(point.z-reach);z<=walkCell(point.z+reach);++z) {
+            const auto cell=streetWalks.find({x,z});
+            if (cell==streetWalks.end()) continue;
+            for (const auto& walk:cell->second) {
+                const V3 door{walk.door.x,0,walk.door.z};
+                const V3 direction{walk.sidewalk.x-door.x,0,walk.sidewalk.z-door.z};
+                const auto fraction=rf::clamp(rf::dot(query-door,direction)/std::max(.001f,rf::dot(direction,direction)));
+                const auto delta=query-door-direction*fraction;
+                if (rf::dot(delta,delta)<reach*reach) return false;
+            }
+        }
+    }
+    return true;
+}
+
+District districtAt(const CityLayout& city,V3 p) {
+    if (city.landUse(p)==LandUse::Orchard) return District::Orchard;
+    if (p.x>325.f) return District::Eastbank;
+    if (p.x>-335.f) return District::Civic;
+    if (p.z<7.f || city.waterDistance(p.x,p.z)<58.f) return District::Foundry;
+    return District::Westbank;
+}
+
+Finish facadeVariant(FacadeGroup group,unsigned seed) {
+    const auto& choices=facadeMaterials[unsigned(group)];
+    return choices[std::size_t(random01(seed)*float(choices.size()))].finish;
+}
+
+void lettering(Art& a,Finish slot,std::string_view text,V3 center,V3 right,V3 up,float size,Color col) {
+    right=rf::normalized(right)*size;
+    up=rf::normalized(up)*size;
+    const V3 normal=rf::normalized(rf::cross(right,up));
+    const auto at=[&](float x,float y) { return center+right*x+up*y; };
+    art::stencilRuns(text,[&](float left,float right,float top,float bottom) {
+        a.bucket[slot].quad(at(left,top),at(right,top),at(right,bottom),at(left,bottom),col,normal);
+    });
+}
+
+float pattern(float x,float y,int frequency,uint32_t seed) {
+    return tileNoise(x,y,frequency,frequency,seed);
+}
+
+gfx::Light stripLight(V3 center,V3 direction,V3 halfSpan,float thickness,float lumens,float range,
+                      float inner,float outer,Color color) {
+    auto light=gfx::spotLightLumens(center,direction,lumens,range,inner,outer,color);
+    light.sourceSpan=halfSpan;
+    light.sourceCrossSpan=rf::normalized(rf::cross(direction,halfSpan))*thickness;
+    light.sourceRadiusMetres=thickness;
+    return light;
+}
+
+gfx::Environment lighting() {
+    gfx::Environment env;
+    env.sunDirection={-.48f,.56f,-.65f};
+    env.sunColor={1.f,.91f,.77f,1};
+    env.skyColor={.33f,.48f,.63f,1};
+    env.groundColor={.19f,.20f,.17f,1};
+    env.sunIntensity=2.4f;
+    env.ambientIntensity=.73f;
+    env.fogDensity=.21f;
+    env.shadowDistance=93.f;
+    return env;
+}
+
+} // namespace relay::scenery

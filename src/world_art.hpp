@@ -1,0 +1,195 @@
+#pragma once
+
+#include "geometry.hpp"
+#include "loading_progress.hpp"
+#include "occlusion_grid.hpp"
+#include "open_world.hpp"
+#include "scene_visibility.hpp"
+
+#include <cstddef>
+#include <memory>
+#include <optional>
+
+namespace relay {
+
+enum class SceneryLayer {
+    Main, SurfaceDetail, Clutter, ArchitectureDetail, CloseDetail, Advertising, VegetationDetail, Billboard, PublicSpace
+};
+enum class ReflectiveSurface { None, StreetFilm, Asphalt, Pools, Waterway };
+struct StaticBatch {
+    gfx::MeshId mesh;
+    gfx::Material material;
+    V3 center, halfExtent;
+    gfx::MeshId coarse{};
+    float detailRange{};
+    SceneryLayer layer=SceneryLayer::Main;
+    ReflectiveSurface reflection=ReflectiveSurface::None;
+    float fineRange{};
+    bool fixture{};
+    bool streamed{};
+    std::optional<Mat4> model{};
+    bool lampDiffuser{};
+    bool fineSelected{};
+    bool ledDisplay{};
+    bool facadeAtlas{};
+    unsigned terrainFallbackTile{};
+    unsigned roadsideSign=~0u,nextRoadsideBatch=~0u;
+};
+struct SignalHead { V3 position; float yaw; unsigned junction; bool alternate; unsigned roadsideSign=~0u; };
+enum class CitySignType { Storefront, Blade, Rooftop, Shelter, StreetPoster, DistrictBoard, BeltwayBillboard, IlluminatedBillboard, Count };
+struct CitySign {
+    V3 center, normal;
+    float width, height;
+    CitySignType type;
+    unsigned design{};
+    std::optional<V3> approachView{};
+};
+struct AdvanceDirectionSign {
+    V3 position, normal;
+    float advanceMetres{};
+    unsigned approach{},junction{};
+    std::array<unsigned,2> branches{};
+    unsigned directions{};
+    bool service{};
+    unsigned entrance=~0u;
+};
+enum class HighwayGuideKind { Departure, Advance, Early, Confirmation };
+struct HighwayGuideSign {
+    V3 rightSupport, normal;
+    float station{}, clearance{};
+    unsigned exitRamp{};
+    HighwayGuideKind kind{};
+};
+struct RoadsideSignArt {
+    V3 position;
+    float yaw{};
+    unsigned firstBatch=~0u;
+};
+struct StaticNode {
+    V3 center, halfExtent;
+    unsigned begin, end, left{}, right{};
+    bool casts{}, reflects{};
+};
+struct MapBuildingWing {
+    V3 center;
+    float halfWidth,halfDepth;
+};
+struct MapStreetAccess {
+    V3 door,sidewalk;
+};
+struct MapBuilding {
+    V3 center, front, right;
+    float halfWidth, halfDepth;
+    bool landmark{};
+    std::optional<MapBuildingWing> rearWing;
+    std::optional<unsigned> sourceStreet{};
+    bool suburbanHouse{};
+    std::optional<MapStreetAccess> streetAccess{};
+    bool commercial{};
+};
+struct MapRecreation {
+    V3 center,front,right;
+    float halfWidth,halfDepth;
+    MapStreetAccess streetAccess;
+    unsigned sourceStreet;
+};
+struct SidewalkWalk {
+    V3 start, end;
+    unsigned seed;
+    bool elevated{};
+};
+struct PavingGrid {
+    float x0{},z0{},dx{},dz{};
+    int width{},height{};
+    std::vector<float> heights;
+
+    float& at(int x,int z) { return heights[std::size_t(z)*width+x]; }
+    float at(int x,int z) const { return heights[std::size_t(z)*width+x]; }
+    float elevation(const CityLayout& city,V3 p) const {
+        if (heights.empty()) return city.elevation(p.x,p.z);
+        const float x=(p.x-x0)/dx,z=(p.z-z0)/dz;
+        if (x<0.f || z<0.f || x>=float(width-1) || z>=float(height-1)) return city.elevation(p.x,p.z);
+        const int i=int(x),j=int(z);
+        const float u=x-i,v=z-j;
+        const float a=at(i,j),b=at(i+1,j+1),c=u<v?at(i,j+1):at(i+1,j);
+        if (!std::isfinite(a+b+c)) return city.elevation(p.x,p.z);
+        return a+(b-a)*std::min(u,v)+(c-a)*std::abs(u-v);
+    }
+};
+struct WorldArt {
+    PavingGrid pavingGrid;
+    std::vector<unsigned char> fineTerrainTiles;
+    std::vector<StaticBatch> batches;
+    std::vector<gfx::MeshId> preparedMeshes;
+    std::vector<gfx::TextureId> preparedTextures;
+    std::vector<gfx::VirtualTextureId> virtualMaterials;
+    std::vector<StaticNode> visibility;
+    std::vector<unsigned> visibilityRoots;
+    std::vector<unsigned> planarWaterBatches;
+    SceneVisibility facadeVisibility,lampVisibility,signalVisibility,fixtureVisibility;
+    std::vector<OpaqueFacade> opaqueFacades;
+    std::vector<gfx::Light> lights;
+    std::vector<unsigned> streetLights;
+    std::vector<unsigned> roadsideLightOwners;
+    std::vector<unsigned> fuelLights;
+    std::vector<unsigned> fixtureLights;
+    std::vector<gfx::Light> highwaySignLights;
+    std::vector<gfx::ReflectionProbe> probes;
+    std::vector<gfx::ReflectionBox> reflectionBoxes;
+    std::array<uint64_t,2> selectedProbes{};
+    std::vector<SignalHead> signalHeads;
+    std::vector<CitySign> signs;
+    std::vector<AdvanceDirectionSign> advanceSigns;
+    std::vector<HighwayGuideSign> highwayGuideSigns;
+    std::vector<RoadsideSignArt> roadsideSigns;
+    unsigned waterBatches{};
+    std::vector<gfx::FogVolume> plumes;
+    std::vector<WorldObstacle> obstacles;
+    PromenadeGround promenade;
+    std::vector<MapBuilding> mapBuildings;
+    std::vector<MapRecreation> mapRecreation;
+    std::vector<SidewalkWalk> sidewalkWalks;
+    gfx::Environment environment;
+    gfx::EnvironmentId sunset;
+    unsigned buildings{}, outerBuildings{}, towers{}, highRises{}, refinedFronts{};
+    std::array<unsigned,6> buildingRoofForms{};
+    unsigned steppedTowers{};
+    uint16_t roomBackdropStyles{};
+    unsigned downtownTrees{}, riverParkTrees{};
+    unsigned transitStops{}, wasteBins{}, streetFixtures{};
+    std::array<unsigned,6> streetBusinessCounts{};
+    unsigned streetSigns{}, highwaySigns{};
+    unsigned utilityCovers{};
+    float riverWalkMetres{};
+    float tallestBuilding{};
+    void indexBatches();
+    void indexNewBatches();
+
+private:
+    unsigned indexedBatches_{};
+};
+WorldArt buildCity(gfx::Renderer&,const OpenWorld&,const LoadingProgress& loading={});
+enum class WorkshopRoom { Performance, Body, Paint, Repair, Count };
+WorldArt buildGarage(gfx::Renderer&,WorkshopRoom=WorkshopRoom::Performance,const GarageSite* site=nullptr);
+WorldArt buildShowroom(gfx::Renderer&,Facility);
+
+// The dispatcher must finish the GPU operation before it returns. CPU scenery
+// construction can run on a worker while the caller owns the graphics context.
+using CityRenderDispatch=std::function<void(std::function<void()>)>;
+
+class CityBuild {
+public:
+    CityBuild(gfx::Renderer&,const OpenWorld&,V3 start,const LoadingProgress& loading={},
+              CityRenderDispatch dispatch={});
+    ~CityBuild();
+    WorldArt& world();
+    std::size_t pendingClusters() const;
+    bool advance(V3 eye,std::span<const V3> ahead);
+    void warm(V3 center,float radius,const LoadingProgress& loading={});
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace relay

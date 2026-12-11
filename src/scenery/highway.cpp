@@ -1,0 +1,459 @@
+#include "roads.hpp"
+#include "road_surface.hpp"
+#include "bridge_structure.hpp"
+#include "signs.hpp"
+#include "props.hpp"
+
+#include <cstdio>
+
+namespace relay::scenery {
+
+void highwayNetwork(Art& art,const CityLayout& city) {
+    const auto& road=city.highway();
+    const auto& sections=road.sections();
+    const Color asphalt{.70f,.72f,.75f,1}, shoulder{.60f,.62f,.65f,1},
+        concrete{.61f,.65f,.67f,1}, white{.91f,.93f,.90f,1},
+        amber{.94f,.66f,.30f,1};
+    constexpr float edgeInset=.096f,edgeHalfWidth=.085f;
+    const auto terminalBlend=[](const HighwaySection& section,const HighwayStation& station) {
+        if (!section.mainline() || section.ring()) return 1.f;
+        const float distance=std::min(station.distance,section.length()-station.distance);
+        return smooth(distance/Highway::terminalTaperLength);
+    };
+    const auto laneEdge=[&](const HighwaySection& section,const HighwayStation& station) {
+        return rf::mix(Highway::terminalLaneCenter+Highway::rampLaneWidth,section.laneHalfWidth(),
+            terminalBlend(section,station));
+    };
+    const auto outsideLane=[&](const HighwaySection& section,const HighwayStation& at,float side) {
+        const float width=at.auxiliary(side);
+        return side*(laneEdge(section,at)+(width+Highway::auxiliaryBuffer(width))*terminalBlend(section,at));
+    };
+    using PaintFootprint=std::array<V3,4>;
+    const auto lanes=[&](const HighwaySection& section,const HighwayStation& a,const HighwayStation& b) {
+        const auto edge=[&](const HighwayStation& at,float side) {
+            return at.at(outsideLane(section,at,side)-side*edgeInset);
+        };
+        return PaintFootprint{edge(a,-1.f),edge(b,-1.f),edge(b,1.f),edge(a,1.f)};
+    };
+    // At welded decks, only draw the outline of the combined driving lanes.
+    // Wall openings include shoulders, so their extents are too wide to clip paint.
+    struct PaintJoin {
+        float anchor,first,last;
+        std::vector<PaintFootprint> crossing;
+    };
+    std::vector<std::vector<PaintJoin>> paintJoins(sections.size());
+    const auto relative=[](const HighwaySection& section,float from,float to) {
+        return section.ring()?std::remainder(to-from,section.length()):to-from;
+    };
+    const auto collectJoin=[&](unsigned link,unsigned trunk,unsigned firstSpan,unsigned endSpan,
+                               float anchor,float start,float end) {
+        const auto& branch=sections[link];
+        const auto& host=sections[trunk];
+        const float first=std::min(start,0.f)-40.f,last=std::max(end,0.f)+40.f;
+        auto& hostJoin=paintJoins[trunk].emplace_back(PaintJoin{anchor,first,last,{}});
+        for (unsigned span=firstSpan;span<endSpan;++span)
+            hostJoin.crossing.push_back(lanes(branch,branch.stations[span],branch.stations[span+1u]));
+        auto& branchJoin=paintJoins[link].emplace_back(PaintJoin{0.f,branch.stations[firstSpan].distance,
+            branch.stations[endSpan].distance,{}});
+        for (std::size_t n=1;n<host.stations.size();++n) {
+            const auto& a=host.stations[n-1u];
+            const auto& b=host.stations[n];
+            const float distance=relative(host,anchor,(a.distance+b.distance)*.5f);
+            if (distance>=first-8.f && distance<=last+8.f) branchJoin.crossing.push_back(lanes(host,a,b));
+        }
+    };
+    for (unsigned index=0;index<sections.size();++index) {
+        const auto& section=sections[index];
+        if (section.mainline()) continue;
+        collectJoin(index,section.mergeHighway,section.levelStart,unsigned(section.stations.size()-1u),
+            section.mergeDistance,section.mergeGapStart,section.mergeGapEnd);
+        if (section.connector())
+            collectJoin(index,section.sourceHighway,0u,section.sourceLevelEnd,
+                section.sourceMergeDistance,section.sourceGapStart,section.sourceGapEnd);
+    }
+    const auto paintOnDeck=[](const HighwayStation& station,V3 p) {
+        const auto delta=p-station.center;
+        p.y=station.center.y-(delta.x*station.normal.x+delta.z*station.normal.z)/
+            std::max(.75f,station.normal.y)+.034f;
+        return p;
+    };
+    highwayGuideSigns(art,road);
+    for (unsigned index=0;index<sections.size();++index) {
+        const auto& section=sections[index];
+        const float laneWidth=section.mainline()?Highway::laneWidth:Highway::rampLaneWidth;
+        const float crown=section.laneHalfWidth();
+        const auto top=[&](V3 p,float distance) {
+            if (!section.mainline() && !section.connector() && distance<5.f) {
+                const float ground=art.pavingGrid.elevation(city,p)+.011f;
+                p.y=rf::mix(ground,p.y,smooth(distance/5.f));
+            }
+            return p;
+        };
+        const auto span=[&](Finish finish,const HighwayStation& a,const HighwayStation& b,
+                            std::array<float,2> from,std::array<float,2> to,float raise,Color color,
+                            bool underside=false,bool clip=true) {
+            std::ranges::sort(from);
+            std::ranges::sort(to);
+            const auto faces=clip?road.surface(index,a,b,from,to):std::vector<jsd::SurfacePolygon>{{
+                {a.at(from[0]),a.distance,from[0]},{b.at(to[0]),b.distance,to[0]},
+                {b.at(to[1]),b.distance,to[1]},{a.at(from[1]),a.distance,from[1]}}};
+            auto& out=art.bucket[finish].vertices;
+            const auto vertex=[&](const jsd::SurfacePoint& sample) {
+                const float along=(sample.u-a.distance)/(b.distance-a.distance);
+                const auto n=rf::normalized(rf::mix(a.normal,b.normal,along));
+                const auto p=top(sample.position,sample.u)+V3{0,raise,0};
+                if (finish==CityAsphalt) {
+                    const auto uv=asphaltUV(p);
+                    const float side=sample.v<0.f?-1.f:1.f;
+                    const float edge=std::abs(rf::mix(outsideLane(section,a,side),outsideLane(section,b,side),along));
+                    const float rim=1.f-smooth((edge-std::abs(sample.v))/2.1f);
+                    const float wheelOffset=section.mainline()?std::abs(sample.v)-Highway::laneCenter(0):
+                        sample.v+crown-laneWidth*.5f;
+                    const float blendToDeck=section.mainline() || section.connector()?1.f:smooth(sample.u/16.f);
+                    const float traveled=asphaltTireWear(wheelOffset,laneWidth)*(1.f-.8f*rim)*blendToDeck;
+                    auto shade=asphaltFinish(p,traveled,rim,.15f);
+                    shade={shade.r*rf::mix(1.f,color.r*1.10f,blendToDeck),
+                        shade.g*rf::mix(1.f,color.g*1.10f,blendToDeck),
+                        shade.b*rf::mix(1.f,color.b*1.10f,blendToDeck),1.f};
+                    return gfx::Vertex{p,n,shade,uv.x,uv.z};
+                }
+                return gfx::Vertex{p,underside?n*-1.f:n,color,sample.u/4.2f,sample.v/4.2f};
+            };
+            for (const auto& face:faces) {
+                const auto first=vertex(face.front());
+                auto previous=vertex(face[1]);
+                for (std::size_t corner=2;corner<face.size();++corner) {
+                    const auto next=vertex(face[corner]);
+                    if (rf::cross(previous.p-first.p,next.p-first.p).y>1.e-6f) {
+                        if (underside) out.insert(out.end(),{first,next,previous});
+                        else out.insert(out.end(),{first,previous,next});
+                    }
+                    previous=next;
+                }
+            }
+        };
+        const auto strip=[&](Finish finish,const HighwayStation& a,const HighwayStation& b,
+                             float left,float right,float raise,Color color) {
+            span(finish,a,b,{left,right},{left,right},raise,color);
+        };
+        const auto intersectJoin=[&](float distance,V3 from,V3 to,auto intersection) {
+            for (const auto& join:paintJoins[index]) {
+                const float along=relative(section,join.anchor,distance);
+                if (along<join.first || along>join.last) continue;
+                for (const auto& pavement:join.crossing)
+                    if (const auto cover=jsd::footprintInterval(from,to,pavement)) intersection(*cover);
+            }
+        };
+        const auto outline=[&](const HighwayStation& a,const HighwayStation& b,float side) {
+            const float start=outsideLane(section,a,side)-side*edgeInset;
+            const float finish=outsideLane(section,b,side)-side*edgeInset;
+            std::vector<std::pair<float,float>> covered;
+            intersectJoin((a.distance+b.distance)*.5f,a.at(start),b.at(finish),[&](auto interval) {
+                covered.push_back(interval);
+            });
+            std::ranges::sort(covered);
+            const auto paint=[&](float first,float last) {
+                if ((b.distance-a.distance)*(last-first)<.006f) return;
+                const auto from=section.at(rf::mix(a.distance,b.distance,first));
+                const auto to=last==1.f?b:section.at(rf::mix(a.distance,b.distance,last));
+                const float x=rf::mix(start,finish,first);
+                const float y=rf::mix(start,finish,last);
+                span(RoadPaint,from,to,{x-edgeHalfWidth,x+edgeHalfWidth},{y-edgeHalfWidth,y+edgeHalfWidth},
+                    .028f,white,false,false);
+            };
+            float first=0.f;
+            for (const auto& [in,out]:covered) {
+                paint(first,in);
+                first=std::max(first,out);
+            }
+            paint(first,1.f);
+        };
+        for (std::size_t i=1;i<section.stations.size();++i) {
+            const auto& a=section.stations[i-1];
+            const auto& b=section.stations[i];
+            span(CityAsphalt,a,b,{outsideLane(section,a,-1.f),outsideLane(section,a,1.f)},
+                {outsideLane(section,b,-1.f),outsideLane(section,b,1.f)},0.f,asphalt);
+            span(BoardConcrete,a,b,{section.edge(a,-1.f),section.edge(a,1.f)},
+                {section.edge(b,-1.f),section.edge(b,1.f)},-Highway::deckThickness,concrete,true);
+            for (float side:{-1.f,1.f}) {
+                const float aEdge=section.edge(a,side),bEdge=section.edge(b,side);
+                const float aLane=outsideLane(section,a,side),bLane=outsideLane(section,b,side);
+                span(CityAsphalt,a,b,{aLane,aEdge},{bLane,bEdge},0.f,shoulder);
+                const V3 from=a.at(aEdge),to=b.at(bEdge);
+                for (const auto& [first,last]:road.exposedEdge(index,unsigned(i-1),from,to)) {
+                    const auto start=top(rf::mix(from,to,first),rf::mix(a.distance,b.distance,first));
+                    const auto end=top(rf::mix(from,to,last),rf::mix(a.distance,b.distance,last));
+                    art.bucket[BoardConcrete].quad(start,end,end-V3{0,Highway::deckThickness,0},
+                        start-V3{0,Highway::deckThickness,0},
+                        concrete,rf::normalized(a.right+b.right)*side);
+                }
+                outline(a,b,side);
+                if (section.mainline()) {
+                    const float median=side*Highway::innerLaneEdge;
+                    strip(RoadPaint,a,b,median-.087f,median+.087f,.020f,amber);
+                }
+            }
+            if (i%16==0) art.flush();
+        }
+        if (section.mainline() && !section.ring()) {
+            for (const bool start:{true,false}) {
+                const auto& end=start?section.stations.front():section.stations.back();
+                const float side=start?-1.f:1.f;
+                const auto from=end.at(section.edge(end,side)),to=end.at(section.edge(end,-side));
+                const auto adjacent=start?0u:unsigned(section.stations.size()-2u);
+                const auto outward=rf::cross(end.right,V3{0,1,0})*side;
+                for (const auto& [first,last]:road.exposedEdge(index,adjacent,from,to)) {
+                    const auto a=rf::mix(from,to,first),b=rf::mix(from,to,last);
+                    const V3 thickness{0,Highway::deckThickness,0};
+                    art.bucket[BoardConcrete].quad(a,b,b-thickness,a-thickness,concrete,outward);
+                }
+            }
+        }
+        art.flush();
+        if (section.mainline()) {
+            for (float s=3.f;s<section.length()-4.8f;s+=13.f) {
+                const auto a=section.at(s),b=section.at(s+4.8f);
+                for (float side:{-1.f,1.f}) {
+                    for (unsigned lane=1;lane<Highway::lanesPerDirection;++lane) {
+                        const float mark=Highway::innerLaneEdge+float(lane)*Highway::laneWidth;
+                        if (std::min(laneEdge(section,a),laneEdge(section,b))>mark+.66f)
+                            strip(RoadPaint,a,b,side*mark-.078f,side*mark+.078f,.025f,white);
+                    }
+                    if (std::min(a.auxiliary(side)*terminalBlend(section,a),b.auxiliary(side)*terminalBlend(section,b))>
+                        Highway::auxiliaryLaneWidth*1.30f) {
+                        const auto divider=[&](const HighwayStation& at) {
+                            const float width=at.auxiliary(side);
+                            return side*(laneEdge(section,at)+(Highway::auxiliaryBuffer(width)+width*.5f)*
+                                terminalBlend(section,at));
+                        };
+                        const float from=divider(a),to=divider(b);
+                        span(RoadPaint,a,b,{from-.078f,from+.078f},{to-.078f,to+.078f},.025f,white);
+                    }
+                }
+                if (unsigned(s/13.f)%12==0) art.flush();
+            }
+            // Short, wide dots mark the traversable boundary of the speed-change lane.
+            for (float s=1.f;s<section.length()-1.25f;s+=4.5f) {
+                const auto a=section.at(s),b=section.at(s+1.25f);
+                for (float side:{-1.f,1.f}) {
+                    if (std::min(a.auxiliary(side)*terminalBlend(section,a),
+                        b.auxiliary(side)*terminalBlend(section,b))<.64f) continue;
+                    const auto divider=[&](const HighwayStation& at) {
+                        const float width=at.auxiliary(side);
+                        return side*(laneEdge(section,at)+Highway::auxiliaryBuffer(width)*.5f*
+                            terminalBlend(section,at));
+                    };
+                    const float from=divider(a),to=divider(b);
+                    span(RoadPaint,a,b,{from-.120f,from+.120f},{to-.120f,to+.120f},.026f,white);
+                }
+                if (unsigned(s/4.5f)%32u==0u) art.flush();
+            }
+            // Hatch only a paved gore that has opened up between the two solid outlines.
+            const auto gore=[&](const HighwayStation& at,float side) -> std::optional<std::pair<float,float>> {
+                const float inner=std::abs(outsideLane(section,at,side));
+                const float outer=std::abs(section.edge(at,side))-.16f;
+                if (outer-inner<.80f) return {};
+                float crossing=2.f;
+                intersectJoin(at.distance,at.at(side*inner),at.at(side*outer),[&](auto interval) {
+                    crossing=std::min(crossing,interval.first);
+                });
+                if (crossing>1.f) return {};
+                const float end=rf::mix(inner,outer,crossing)-.22f;
+                if (end-inner<.62f) return {};
+                return std::pair{side*(inner+.18f),side*end};
+            };
+            for (float s=3.f;s<section.length()-3.f;s+=5.5f) {
+                for (float side:{-1.f,1.f}) {
+                    const auto a=section.at(s-Highway::travelSign(side)*1.25f);
+                    const auto b=section.at(s+Highway::travelSign(side)*1.25f);
+                    const auto narrow=gore(a,side),wide=gore(b,side);
+                    if (!narrow || !wide) continue;
+                    const auto thick=section.at(b.distance+.19f);
+                    const auto shortSide=section.at(a.distance+.19f);
+                    art.bucket[RoadPaint].quad(a.at(narrow->first)+V3{0,.027f,0},
+                        b.at(wide->second)+V3{0,.027f,0},thick.at(wide->second)+V3{0,.027f,0},
+                        shortSide.at(narrow->first)+V3{0,.027f,0},white,a.normal);
+                }
+                if (unsigned(s/5.5f)%32u==0u) art.flush();
+            }
+        } else {
+            for (float s=3.f;section.lanes()>1u && s<section.length()-4.8f;s+=13.f) {
+                const auto a=section.at(s),b=section.at(s+4.8f);
+                for (unsigned lane=1;lane<section.lanes();++lane) {
+                    const float mark=float(lane)*laneWidth-crown;
+                    strip(RoadPaint,a,b,mark-.078f,mark+.078f,.025f,white);
+                }
+                if (unsigned(s/13.f)%12u==0u) art.flush();
+            }
+            for (float s:{.32f,.59f,.79f}) {
+                const auto here=section.at(s*section.length());
+                const auto next=section.at(s*section.length()+2.f);
+                const V3 forward=rf::normalized(next.center-here.center)*(section.entrance?1.f:-1.f);
+                for (unsigned lane=0;lane<section.lanes();++lane) {
+                    const auto center=here.at((float(lane)+.5f)*laneWidth-crown);
+                    const auto mark=[&](float along,float across) {
+                        return paintOnDeck(here,center+forward*along+here.right*across);
+                    };
+                    art.bucket[RoadPaint].triangle(mark(1.12f,0),mark(-.17f,-.42f),mark(-.17f,.42f),white,here.normal);
+                    art.bucket[RoadPaint].quad(mark(-.17f,-.14f),mark(-.17f,.14f),mark(-1.15f,.14f),
+                        mark(-1.15f,-.14f),white,here.normal);
+                }
+            }
+        }
+        art.flush();
+        // Reflectors sit beside the paint. Flush scuppers occupy the outer shoulder.
+        const float spacing=section.mainline()?52.f:20.f;
+        for (float s=27.f;s<section.length()-26.f;s+=spacing) {
+            const auto at=section.at(s);
+            const float yaw=std::atan2(-at.right.z,at.right.x);
+            for (float side:{-1.f,1.f}) {
+                if (!road.hasBarrier(index,s,side)) continue;
+                const auto stud=at.at(section.mainline()?section.edge(at,side)-side*1.10f:side*(crown-.13f));
+                art.cube(AnodizedTrim,stud+V3{0,.024f,0},{.119f,.043f,.15f},{.88f,.86f,.78f,1},yaw);
+                art.cube(White,stud+V3{0,.048f,0},{.081f,.012f,.114f},white,yaw);
+                if (unsigned(s/spacing)%2u==0) continue;
+                const auto drain=at.at(section.edge(at,side)-side*.39f);
+                art.cube(CastIron,drain+V3{0,.018f,0},{.38f,.019f,.61f},{.68f,.70f,.68f,1},yaw);
+                const V3 forward=rf::cross(at.right,{0,1,0});
+                for (int bar=-3;bar<=3;++bar)
+                    art.cube(Charcoal,drain+V3{0,.029f,0}+forward*(float(bar)*.077f),{.29f,.007f,.028f},{.53f,.52f,.49f,1},yaw);
+            }
+            art.flush(SceneryLayer::CloseDetail);
+        }
+        art.flush();
+    }
+    const auto structure=road.bridgePlan(city);
+    highwaySupports(art,road,structure,concrete);
+    highwayBridgeGirders(art,road,structure,concrete);
+
+    for (const auto& wall:road.walls()) {
+        const auto draw=[&](const HighwayWallFace& face,float shade,float length) {
+            const auto& [a,b,c,d]=face.corners;
+            art.bucket[BoardConcrete].quad(a,b,c,d,colored(concrete,shade),face.normal,length/2.9f,.22f);
+        };
+        constexpr std::array shade{.72f,.91f,.99f,1.f,.72f,.91f,.99f,1.f,1.08f};
+        for (std::size_t n=1;n<wall.joints.size();++n) {
+            const auto faces=wall.span(n-1);
+            const float length=rf::flatDistance(wall.joints[n-1].center,wall.joints[n].center);
+            for (unsigned face=0;face<faces.size();++face) draw(faces[face],shade[face],length);
+            if (n%16u==0u) art.flush();
+        }
+        if (!wall.closed)
+            for (const bool start:{true,false})
+                for (const auto& face:wall.cap(start)) draw(face,.88f,1.f);
+        art.flush();
+    }
+
+    // Repeat arrows over the full approach lane, aligned to the travel direction.
+    const auto paintMergeArrow=[&](const HighwayStation& at,float side,float offset,bool entrance) {
+        const auto forward=rf::cross(at.right,V3{0,1,0})*Highway::travelSign(side);
+        const auto lateral=at.right*side*(entrance?-1.f:1.f);
+        const auto center=at.at(side*offset);
+        const auto arrow=rf::normalized(forward+lateral*.42f);
+        const auto across=rf::cross(arrow,V3{0,1,0});
+        const auto root=center+arrow*.54f,tip=center+arrow*2.35f;
+        auto& paint=art.bucket[RoadPaint];
+        const auto mark=[&](V3 p){return paintOnDeck(at,p);};
+        paint.triangle(mark(tip),mark(root-across*.57f),mark(root+across*.57f),white,at.normal);
+        paint.quad(mark(root-across*.15f),mark(root+across*.15f),mark(center+across*.15f-forward*1.78f),
+            mark(center-across*.15f-forward*1.78f),white,at.normal);
+    };
+    const auto paintAuxiliary=[&](unsigned index,float merge,float side,bool entrance,unsigned lanes) {
+        const auto& section=road.sections()[index];
+        const float direction=Highway::travelSign(side);
+        for (const float fraction:{.22f,.56f,.90f}) {
+            const float relative=Highway::accelerationLength(index)*fraction*(entrance?1.f:-1.f);
+            const float s=section.station(merge+direction*relative);
+            if (s<=0.f || s>=section.length()) continue;
+            const auto at=section.at(s);
+            const float width=at.auxiliary(side);
+            if (width<Highway::auxiliaryLaneWidth*float(lanes)*.96f) continue;
+            const float offset=Highway::outerLaneEdge+Highway::auxiliaryBuffer(width);
+            for (unsigned lane=0;lane<lanes;++lane)
+                paintMergeArrow(at,side,offset+Highway::auxiliaryLaneWidth*(float(lane)+.5f),entrance);
+        }
+        art.flush();
+    };
+    for (const auto& ramp:road.sections()) {
+        if (ramp.mainline()) continue;
+        if (!ramp.mergeTerminal)
+            paintAuxiliary(ramp.mergeHighway,ramp.mergeDistance,ramp.mergeSide,ramp.entrance,ramp.lanes());
+        if (!ramp.connector()) continue;
+        if (!ramp.sourceTerminal) {
+            paintAuxiliary(ramp.sourceHighway,ramp.sourceMergeDistance,ramp.sourceMergeSide,false,ramp.lanes());
+            continue;
+        }
+        const auto& section=road.sections()[ramp.sourceHighway];
+        const float side=ramp.sourceMergeSide,travel=Highway::travelSign(side);
+        for (const float distance:{80.f,52.f}) {
+            const auto at=section.at(ramp.sourceMergeDistance-travel*distance);
+            paintMergeArrow(at,side,Highway::laneCenter(Highway::lanesPerDirection-1u),true);
+        }
+        art.flush();
+    }
+
+    const auto lampTint=gfx::lightColorTemperature(3050.f);
+    for (unsigned index=0;index<road.sections().size();++index) {
+        const auto& section=road.sections()[index];
+        if (!section.mainline()) continue;
+        // Drainage shoulders collect narrow streaks of rainwater.
+        for (float s=31.f;s<section.length()-31.f;s+=36.f) {
+            const unsigned seed=unsigned(s)*3109u+index*2683u;
+            for (const float side:{-1.f,1.f}) {
+                if (!road.hasBarrier(index,s,side) || random01(seed+unsigned(side>0.f))<.32f) continue;
+                const float length=rf::mix(5.f,15.f,random01(seed+61u));
+                const float spread=rf::mix(.29f,.80f,random01(seed+91u));
+                const auto vertex=[&](unsigned row,float across) {
+                    const float t=float(row)/6.f;
+                    const auto station=section.at(s+length*(t-.5f));
+                    const float width=station.auxiliary(side);
+                    const float edge=std::min(Highway::outerLaneEdge+width+Highway::auxiliaryBuffer(width)+.86f,
+                        std::abs(section.edge(station,side))-1.0f);
+                    const float taper=std::sin(rf::pi*t);
+                    const float offset=side*(edge+taper*(across*spread+.15f*std::sin(12.f*t)));
+                    const auto world=station.at(offset)+V3{0,.012f,0};
+                    return gfx::Vertex{world,station.normal,{.91f,.94f,.99f,1},world.x*.61f,world.z*.61f};
+                };
+                for (unsigned row=1;row<=6u;++row) {
+                    const float left=-side,right=side;
+                    art.bucket[StandingWater].smoothQuad(vertex(row-1,left),vertex(row,left),
+                        vertex(row,right),vertex(row-1,right));
+                }
+            }
+            art.flush(SceneryLayer::SurfaceDetail);
+        }
+
+        for (float s=33.f;s<section.length()-33.f;s+=59.f) {
+            if (std::ranges::any_of(road.medianOpenings(),[&](const HighwayMedianOpening& opening) {
+                return opening.section==index && s>opening.start-2.f && s<opening.end+2.f;
+            })) continue;
+            const auto station=section.at(s);
+            if (!clearAboveRoad(road,station.at(-3.3f),7.65f,index) ||
+                !clearAboveRoad(road,station.center,7.65f,index) ||
+                !clearAboveRoad(road,station.at(3.3f),7.65f,index)) continue;
+            const auto up=V3{0,1,0};
+            const auto forward=rf::cross(station.right,up);
+            const auto mast=station.center+up*7.10f;
+            const float yaw=std::atan2(forward.x,forward.z);
+            const Color galvanized{.64f,.69f,.73f,1};
+            const auto appearance=art.roadsideProp(station.center+up*4.235f,{.22f,6.83f,.22f},yaw,
+                RoadsideKind::StreetLight);
+            art.beam(Galvanized,station.center+up*.82f,mast,.155f,.175f,galvanized);
+            for (const float side:{-1.f,1.f}) {
+                const auto head=mast+station.right*(side*3.1f)+up*.37f;
+                const std::array arm{mast-up*.38f,mast+station.right*(side*.46f),
+                    head-station.right*(side*.52f),head};
+                art.pipe(Galvanized,arm,.066f,galvanized);
+                art.rounded(Charcoal,head,{.56f,.151f,1.22f},{.71f,.76f,.81f,1},yaw);
+                art.cube(WarmDiffuser,head-up*.088f,{.42f,.032f,1.03f},{.98f,.95f,.84f,1},yaw);
+                auto lamp=stripLight(head-up*.14f,station.right*(side*.63f)-up,forward*.43f,.16f,
+                    2920.f,49.f,.43f,1.14f,lampTint);
+                lamp.castShadow=false;
+                art.roadsideLight(lamp,appearance,true);
+            }
+            art.flushRoadside(appearance);
+        }
+    }
+}
+
+} // namespace relay::scenery

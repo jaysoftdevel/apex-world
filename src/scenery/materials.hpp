@@ -1,0 +1,38 @@
+#pragma once
+
+#include "finishes.hpp"
+#include "surface_maps.hpp"
+
+namespace relay::scenery {
+
+struct Art;
+
+struct PreparedFinish {
+    SurfaceMaps surface;
+    gfx::TextureId emission{};
+};
+
+struct FacadeOccupancy {
+    int columns{},rows{};
+    float probability{},floorVariation{};
+    unsigned seed{};
+};
+
+PreparedFinish preparedFinish(Art& art,const std::filesystem::path& materials,std::string_view name,
+                              bool virtualize=true,bool emissive=false,int coarseEdge=32,bool compressColor=true,
+                              FacadeOccupancy occupancy={});
+void bindFinish(Art& a,Finish slot,const SurfaceMaps& maps,float tileMetres,float normalScale,gfx::MaterialDetail detail={});
+SurfaceMaps scannedFinish(Art& a,const std::filesystem::path& directory,const char* orm="arm.png");
+void landscapeTexture(Art& a,const std::filesystem::path& assets);
+void workshopMaterials(Art& a,const std::filesystem::path& assets,bool indoors);
+void roadTextures(Art& a,const std::filesystem::path& assets);
+void streetFinishes(Art& a,const std::filesystem::path& assets);
+void foundryFinishes(Art& a,const std::filesystem::path& assets);
+void outdoorFinishProfiles(Art& a);
+void architectureFinishes(Art& a,const std::filesystem::path& assets);
+void districtFinishes(Art& a,const std::filesystem::path& root);
+
+SurfaceMaps textureSet(Art& a,const std::filesystem::path& color,const std::filesystem::path& normal,
+                       const std::filesystem::path& orm);
+
+} // namespace relay::scenery

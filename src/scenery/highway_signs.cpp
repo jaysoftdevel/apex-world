@@ -1,0 +1,282 @@
+#include "signs.hpp"
+#include "roads.hpp"
+
+#include <cstdio>
+
+namespace relay::scenery {
+
+void lightHighwaySign(Art& art,const RoadPanel& panel,bool overhead) {
+    const V3 up{0,1,0};
+    const auto fixture=[&](float x) {
+        const V3 back=panel.at(x,-panel.height*.52f);
+        const V3 head=back+panel.normal*(overhead?1.61f:1.04f)-up*.29f;
+        art.beam(Galvanized,back,head,.049f,.059f);
+        const auto target=panel.at(x,0);
+        const auto facing=rf::normalized(target-head);
+        const float yaw=std::atan2(facing.x,facing.z);
+        art.rounded(SignHousing,head,{.264f,.159f,.232f},{.68f,.71f,.72f,1},yaw);
+        auto light=gfx::spotLightLumens(head+facing*.16f,facing,overhead?28.f:9.f,
+            overhead?7.f:4.2f,.34f,.78f,gfx::lightColorTemperature(4050.f));
+        light.sourceRadiusMetres=.064f;
+        light.contactShadowReach=light.fogScattering=0.f;
+        art.art.highwaySignLights.push_back(light);
+    };
+    if (overhead) {
+        fixture(-panel.width*.24f);
+        fixture(panel.width*.24f);
+    } else fixture(0.f);
+    ++art.art.highwaySigns;
+    art.flush();
+}
+
+void highwayGuideSigns(Art& art,const Highway& highway) {
+    const auto& sections=highway.sections();
+    const V3 up{0,1,0};
+    constexpr Color zinc{.74f,.79f,.81f,1}, brace{.58f,.64f,.66f,1};
+    constexpr float mountingInset=.52f;
+    struct Exit {
+        unsigned ramp, interchange, highway;
+        std::string destination;
+        float side, opening;
+        bool terminal;
+    };
+    std::vector<Exit> exits;
+    for (unsigned index=0;index<sections.size();++index) {
+        const auto& ramp=sections[index];
+        if (ramp.mainline() || (ramp.entrance && !ramp.connector())) continue;
+        const bool connector=ramp.connector();
+        const unsigned host=connector?ramp.sourceHighway:ramp.mergeHighway;
+        const float side=connector?ramp.sourceMergeSide:ramp.mergeSide;
+        const float travel=Highway::travelSign(side);
+        const float merge=connector?ramp.sourceMergeDistance:ramp.mergeDistance;
+        const float first=connector?ramp.sourceGapStart:ramp.mergeGapStart;
+        const float last=connector?ramp.sourceGapEnd:ramp.mergeGapEnd;
+        std::string destination;
+        if (connector) destination=highwayDestination(sections[ramp.mergeHighway],ramp.mergeDistance,ramp.mergeSide);
+        else {
+            auto district=ramp.name;
+            for (std::string_view suffix:{" Inner Exit"," Outer Exit"," Exit"})
+                if (district.ends_with(suffix)) {
+                    district.remove_suffix(suffix.size());
+                    break;
+                }
+            destination=district;
+        }
+        const float opening=ramp.sourceTerminal?merge:merge+(travel>0.f?first:last);
+        exits.push_back({index,ramp.interchange,host,std::move(destination),side,opening,ramp.sourceTerminal});
+    }
+
+    std::vector<std::array<std::vector<float>,2>> mounted(sections.size());
+    const auto support=[&](const HighwaySection& road,const HighwayStation& station,float side) {
+        return station.at(road.edge(station,side)-side*mountingInset);
+    };
+    const auto shoulderFits=[&](unsigned index,float station,float side) {
+        const auto& road=sections[index];
+        if (!road.ring() && (station<4.f || station>road.length()-4.f)) return false;
+        for (float step:{-4.f,0.f,4.f})
+            if (!highway.hasBarrier(index,road.station(station+step),side)) return false;
+        if (!clearAboveRoad(highway,support(road,road.at(station),side),4.4f,index)) return false;
+        return std::ranges::none_of(mounted[index][side>0.f],[&](float previous) {
+            const float distance=station-previous;
+            return std::abs(road.ring()?std::remainder(distance,road.length()):distance)<31.f;
+        });
+    };
+    const auto gantryFits=[&](unsigned index,const HighwayStation& at,V3 normal) {
+        const auto& road=sections[index];
+        const auto a=support(road,at,-1.f),b=support(road,at,1.f);
+        const unsigned steps=unsigned(std::ceil(rf::flatDistance(a,b)/1.20f));
+        for (unsigned i=0;i<=steps;++i) {
+            const auto foot=rf::mix(a,b,float(i)/float(steps));
+            for (float depth:{-2.f,0.f,2.f})
+                if (!clearAboveRoad(highway,foot+normal*depth,8.35f,index)) return false;
+        }
+        return true;
+    };
+    const auto foundation=[&](V3 foot,V3 normal,float height) {
+        const float yaw=std::atan2(normal.x,normal.z);
+        art.cube(BoardConcrete,foot+up*.115f,{.60f,.23f,.58f},zinc,yaw);
+        art.cube(WeatheredMetal,foot+up*.251f,{.46f,.055f,.45f},zinc,yaw);
+        for (float x:{-.16f,.16f}) for (float z:{-.16f,.16f})
+            art.cyl(CastIron,foot+rf::cross(up,normal)*x+normal*z+up*.287f,{.051f,.042f,.051f},brace);
+        art.beam(Galvanized,foot+up*.24f,foot+up*height,.257f,.249f,zinc);
+        art.obstacle(foot+up*height*.5f,{.60f,height,.58f},yaw);
+    };
+    const auto exitPanel=[&](const Exit& exit,V3 center,V3 normal,float width,bool overhead,float advance) {
+        const auto panel=roadPanel(art,center,normal,width,overhead?1.67f:1.46f,GuideBoard,SignWhite);
+        const auto badge=roadPanel(art,panel.at(width*.5f-.76f,panel.height*.5f+.176f)-normal*.064f,
+            normal,1.52f,.34f,GuideBoard,SignWhite);
+        signText(art,badge,(exit.terminal?"JCT ":"EXIT ")+std::to_string(exit.interchange),0.f,0.f,.18f);
+        signText(art,panel,exit.destination,0,.196f,overhead?.43f:.365f);
+        if (overhead) {
+            if (exit.terminal) {
+                signRectangle(art,panel,SignYellow,-width*.09f,-.457f,2.08f,.365f);
+                signText(art,panel,"TWO LANES",-width*.09f,-.45f,.229f,SignBlack);
+            } else {
+                signText(art,panel,"EXIT RIGHT",-width*.09f,-.40f,.249f);
+            }
+            signArrow(art,panel,width*.36f,-.41f,exit.terminal?up:rf::normalized(panel.right+up*.78f),.49f);
+        } else {
+            const auto feet=int(std::lround(advance*3.28084f/25.f))*25;
+            signText(art,panel,std::to_string(feet)+" FT AHEAD",0.f,-.403f,.282f);
+        }
+        lightHighwaySign(art,panel,overhead);
+    };
+    for (unsigned style=0;style<3u;++style) for (const auto& exit:exits) {
+        const bool overhead=style==0;
+        const auto& road=sections[exit.highway];
+        const float side=exit.side,travel=Highway::travelSign(side);
+        const float early=Highway::accelerationLength(exit.highway)+Highway::taperLength(exit.highway)+66.f;
+        const std::array placements{road.ring()?36.f:24.f,road.ring()?182.f:78.f,early};
+        const float nominal=placements[style];
+        const float furthest=style==1u?335.f:nominal+120.f;
+        for (float advance=nominal;advance<=furthest;advance+=6.f) {
+            const float distance=exit.opening-travel*advance;
+            if (!road.ring() && (distance<4.f || distance>road.length()-4.f)) continue;
+            const float station=road.station(distance);
+            if (!shoulderFits(exit.highway,station,side) ||
+                (overhead && !shoulderFits(exit.highway,station,-side))) continue;
+            const auto at=road.at(station);
+            const auto normal=rf::cross(up,at.right)*travel;
+            if (overhead && !gantryFits(exit.highway,at,normal)) continue;
+            const auto foot=support(road,at,side);
+            mounted[exit.highway][side>0.f].push_back(station);
+            if (!overhead) {
+                constexpr float boardHeight=3.33f;
+                const float width=std::clamp(float(exit.destination.size())*.238f+.91f,2.73f,4.25f);
+                foundation(foot,normal,boardHeight+.34f);
+                const auto center=foot+up*boardHeight+normal*.21f+at.right*(side*width*.38f);
+                for (float x:{-.27f,.27f}) {
+                    const auto back=center-normal*.105f+at.right*(x*width);
+                    art.beam(WeatheredMetal,back-up*.53f,back+up*.56f,.065f,.083f,brace);
+                }
+                for (float y:{-.37f,.37f}) {
+                    const auto back=center-normal*.147f+up*y;
+                    art.beam(WeatheredMetal,back-at.right*(width*.41f),back+at.right*(width*.41f),.091f,.074f,brace);
+                }
+                art.beam(WeatheredMetal,foot+up*(boardHeight-.79f),
+                    center-normal*.143f-up*.38f+at.right*(side*width*.26f),.072f,.071f,brace);
+                exitPanel(exit,center,normal,width,false,advance);
+                art.art.highwayGuideSigns.push_back({foot,normal,station,boardHeight-.52f*1.46f-.29f-.08f,
+                    exit.ramp,style==1u?HighwayGuideKind::Advance:HighwayGuideKind::Early});
+                break;
+            }
+
+            mounted[exit.highway][side<0.f].push_back(station);
+            float highest=at.center.y;
+            for (float step:{-3.5f,3.5f})
+                highest=std::max(highest,road.at(road.station(station+step)).center.y);
+            const float lowerChord=highest+7.13f,upperChord=highest+8.06f;
+            const auto opposite=support(road,at,-side);
+            const V3 a{opposite.x,lowerChord,opposite.z},b{foot.x,lowerChord,foot.z};
+            const V3 rise=up*(upperChord-lowerChord);
+            foundation(opposite,normal,upperChord-opposite.y+.15f);
+            foundation(foot,normal,upperChord-foot.y+.15f);
+            for (float depth:{-.22f,.22f}) {
+                const auto shift=normal*depth;
+                art.beam(Galvanized,a+shift,b+shift,.177f,.167f,zinc);
+                art.beam(Galvanized,a+rise+shift,b+rise+shift,.162f,.161f,zinc);
+            }
+            constexpr unsigned panels=16;
+            for (unsigned i=0;i<panels;++i) {
+                const auto left=rf::mix(a,b,float(i)/float(panels));
+                const auto right=rf::mix(a,b,float(i+1u)/float(panels));
+                for (float depth:{-.22f,.22f}) {
+                    const auto shift=normal*depth;
+                    art.beam(WeatheredMetal,left+shift+(i%2u?rise:V3{}),
+                        right+shift+(i%2u?V3{}:rise),.072f,.084f,brace);
+                }
+                art.beam(WeatheredMetal,left+rise-normal*.22f,left+rise+normal*.22f,.067f,.061f,brace);
+            }
+            art.beam(WeatheredMetal,b+rise-normal*.22f,b+rise+normal*.22f,.067f,.061f,brace);
+            const auto braceBoard=[&](V3 center,float width) {
+                for (float offset:{-.36f,.36f}) {
+                    const auto anchor=center+at.right*(offset*width);
+                    art.beam(WeatheredMetal,anchor-up*.59f-normal*.09f,
+                        anchor+up*(upperChord-center.y)-normal*.21f,.083f,.097f,brace);
+                }
+            };
+            const float width=std::clamp(float(exit.destination.size())*.32f+1.32f,4.66f,6.62f);
+            const float across=exit.terminal?Highway::terminalLaneCenter:Highway::outerLaneEdge-.72f+at.auxiliary(side)*.30f;
+            auto branch=at.at(side*across)+normal*.36f;
+            branch.y=highest+6.92f;
+            braceBoard(branch,width);
+            exitPanel(exit,branch,normal,width,true,advance);
+            if (!exit.terminal) {
+                constexpr float thruWidth=4.18f;
+                auto thru=at.at(side*Highway::laneCenter(0))+normal*.36f;
+                thru.y=branch.y;
+                braceBoard(thru,thruWidth);
+                const auto keepStraight=roadPanel(art,thru,normal,thruWidth,1.67f,GuideBoard,SignWhite);
+                signText(art,keepStraight,highwayRouteNumber(road),-.34f,.235f,.31f);
+                signText(art,keepStraight,"THRU LANES",-.34f,-.284f,.258f);
+                signArrow(art,keepStraight,1.36f,.015f,up,.71f);
+                lightHighwaySign(art,keepStraight,true);
+            }
+            // Include the spotlight housing when measuring the lowest item over the lanes.
+            art.art.highwayGuideSigns.push_back({foot,normal,station,branch.y-highest-.52f*1.67f-.29f-.08f,
+                exit.ramp,HighwayGuideKind::Departure});
+            break;
+        }
+    }
+    for (const auto& exit:exits) {
+        const auto& ramp=sections[exit.ramp];
+        const float travel=ramp.connector()?1.f:-1.f;
+        const float outerSide=-travel;
+        const float split=ramp.stations[ramp.connector()?ramp.sourceLevelEnd:ramp.levelStart].distance;
+        float confirmation=split;
+        for (float after:{13.f,21.f,33.f,46.f,62.f}) {
+            const float distance=split+after*travel;
+            if (distance<25.f || distance>ramp.length()-25.f) continue;
+            if (!highway.hasBarrier(exit.ramp,distance,outerSide)) continue;
+            const auto at=ramp.at(distance);
+            const auto forward=rf::cross(at.right,up)*travel;
+            const auto foot=support(ramp,at,outerSide);
+            if (!clearAboveRoad(highway,foot,3.10f,exit.ramp)) continue;
+            signPost(art,foot,2.43f);
+            const auto panel=roadPanel(art,foot+up*2.43f+at.right*(outerSide*.26f),forward*-1.f,
+                1.06f,.89f,GuideBoard,SignWhite);
+            signText(art,panel,exit.terminal?"JCT":"EXIT",0.f,.255f,.142f);
+            signText(art,panel,std::to_string(exit.interchange),-.15f,-.115f,.259f);
+            signArrow(art,panel,.286f,-.105f,up,.30f);
+            lightHighwaySign(art,panel,false);
+            art.art.highwayGuideSigns.push_back({foot,forward*-1.f,distance,1.7f,exit.ramp,
+                HighwayGuideKind::Confirmation});
+            confirmation=distance;
+            break;
+        }
+        for (float after:{36.f,48.f,62.f}) {
+            const float distance=confirmation+after*travel;
+            if (distance<25.f || distance>ramp.length()-25.f) continue;
+            if (!highway.hasBarrier(exit.ramp,distance,outerSide)) continue;
+            const auto at=ramp.at(distance);
+            const auto foot=support(ramp,at,outerSide);
+            if (!clearAboveRoad(highway,foot,3.10f,exit.ramp)) continue;
+            float maximumCurvature=.001f;
+            for (float look=0.f;look<96.f;look+=8.f) {
+                const float along=distance+travel*look;
+                if (along<8.f || along>ramp.length()-8.f) break;
+                const auto before=ramp.at(along-4.f),after=ramp.at(along+4.f);
+                maximumCurvature=std::max(maximumCurvature,rf::length(after.right-before.right)/8.f);
+            }
+            constexpr float mphPerMetrePerSecond=2.23694f;
+            const unsigned speed=unsigned(std::clamp(mphPerMetrePerSecond*std::sqrt(2.4f/maximumCurvature),
+                20.f,45.f)/5.f)*5u;
+            lightHighwaySign(art,speedSign(art,foot,rf::cross(at.right,up)*travel,speed,true),false);
+            break;
+        }
+    }
+    for (unsigned index=0;index<sections.size();++index) {
+        const auto& road=sections[index];
+        if (!road.mainline()) continue;
+        for (float distance=208.f;distance<road.length()-82.f;distance+=740.f) {
+            const auto at=road.at(distance);
+            for (const float side:{-1.f,1.f}) {
+                if (!shoulderFits(index,distance,side)) continue;
+                const auto direction=rf::cross(at.right,up)*Highway::travelSign(side);
+                lightHighwaySign(art,speedSign(art,support(road,at,side),direction,60u),false);
+            }
+        }
+    }
+}
+
+} // namespace relay::scenery

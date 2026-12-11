@@ -1,0 +1,332 @@
+#include "furniture.hpp"
+#include "roads.hpp"
+#include "props.hpp"
+#include "vegetation.hpp"
+#include "city_queue.hpp"
+#include "sign_atlas.hpp"
+#include "signs.hpp"
+
+#include <cstdio>
+#include <memory>
+
+namespace relay::scenery {
+
+void bicycle(Art& a,V3 base,V3 forward,Color paint) {
+    const V3 right=rf::cross({0,1,0},forward);
+    const auto at=[&](float x,float y,float z) { return base+right*x+V3{0,y,0}+forward*z; };
+    for (float axle:{-.53f,.53f}) {
+        std::array<V3,17> points;
+        for (std::size_t i=0;i<points.size();++i) {
+            const float turn=float(i)*rf::pi/8.f;
+            points[i]=at(0,.343f+std::sin(turn)*.326f,axle+std::cos(turn)*.326f);
+        }
+        a.pipe(Rubber,points,.017f);
+        for (unsigned i=0;i<8;++i)
+            a.beam(Steel,at(0,.343f,axle),points[i*2u],.009f,.009f,{.75f,.75f,.73f,1});
+    }
+    const V3 rear=at(0,.343f,-.53f),front=at(0,.343f,.53f);
+    const V3 seat=at(0,.79f,-.22f),crank=at(0,.33f,-.04f),head=at(0,.75f,.35f);
+    for (const auto& [p,q]:std::array{std::pair{rear,seat},std::pair{rear,crank},std::pair{seat,crank},
+                                     std::pair{seat,head},std::pair{head,crank},std::pair{head,front}})
+        a.beam(WeatheredMetal,p,q,.035f,.035f,paint);
+    a.beam(Steel,seat,at(0,.94f,-.29f),.025f,.025f);
+    a.rounded(Charcoal,at(0,.948f,-.28f),{.141f,.046f,.251f},{.72f,.62f,.53f,1},std::atan2(forward.x,forward.z));
+    a.pipe(Steel,std::array{at(-.252f,.96f,.41f),at(0,.996f,.36f),at(.252f,.96f,.41f)},.014f);
+    a.beam(Steel,head,at(0,.996f,.36f),.029f,.030f);
+    a.rounded(Vermilion,at(0,.48f,-.78f),{.038f,.062f,.035f});
+}
+
+bool streetFixtureFits(const Art& a,const CityLayout& city,V3 center,float radius) {
+    return city.roadClearance(center)>1.25f && city.waterDistance(center.x,center.z)>3.4f &&
+        !city.highway().reserves(center,radius) &&
+        !city.occupiesService(center,radius+.85f) &&
+        a.clearOfStreetWalks(center,radius) &&
+        std::none_of(a.art.obstacles.begin(),a.art.obstacles.end(),[&](const WorldObstacle& obstacle) {
+            const V3 delta=center-obstacle.position;
+            const float extent=radius+std::max(obstacle.halfExtent.x,obstacle.halfExtent.z)*1.42f;
+            if (std::abs(delta.x)>extent || std::abs(delta.z)>extent) return false;
+            const V3 local=rf::rotate(delta,-obstacle.yaw);
+            return std::abs(local.x)<obstacle.halfExtent.x+radius && std::abs(local.z)<obstacle.halfExtent.z+radius;
+        });
+}
+
+void transitStopPost(Art& a,V3 base,V3 front,unsigned route) {
+    const auto right=rf::cross({0,1,0},front);
+    const float yaw=std::atan2(front.x,front.z);
+    const auto height=[&](float y,float z=0.f) { return base+V3{0,y,0}+front*z; };
+    const Color ink{.32f,.77f,.81f,1},cream{.94f,.95f,.87f,1};
+    const unsigned appearance=a.roadsideProp(height(1.30f),{.16f,2.60f,.16f},yaw,RoadsideKind::Sign);
+    a.cyl(Galvanized,height(1.27f),{.090f,2.54f,.090f});
+    a.rounded(SignHousing,height(2.38f,.042f),{.44f,.39f,.065f},ink,yaw);
+    a.cube(CoolWindow,height(2.38f,.085f),{.408f,.352f,.016f},ink,yaw);
+    a.cube(SignHousing,height(1.60f,.058f),{.251f,.34f,.047f},{.71f,.76f,.77f,1},yaw);
+    a.cube(White,height(1.60f,.087f),{.211f,.286f,.012f},cream,yaw);
+    a.flushRoadside(appearance);
+    lettering(a,White,"BUS",height(2.47f,.095f),right,{0,1,0},.013f,cream);
+    const auto number=std::to_string(route);
+    lettering(a,White,number,height(2.31f,.095f),right,{0,1,0},.014f,cream);
+    for (int row=0;row<6;++row)
+        a.cube(SignHousing,height(1.693f-float(row)*.039f,.096f),{row%2?.108f:.153f,.006f,.004f},ink,yaw);
+    a.flushRoadside(appearance,SceneryLayer::CloseDetail);
+    ++a.art.transitStops;
+}
+
+void wasteBin(Art& a,V3 base,float yaw,unsigned design) {
+    const Color powder=design==0?Color{.44f,.65f,.54f,1}:Color{.79f,.82f,.73f,1};
+    const auto size=design==0?V3{.45f,.73f,.45f}:V3{.53f,.82f,.45f};
+    const unsigned appearance=a.roadsideProp(base+V3{0,size.y*.5f,0},size,yaw,RoadsideKind::TrashBin);
+    if (design==0) {
+        a.cyl(CastIron,base+V3{0,.31f,0},{.37f,.62f,.37f},powder);
+        a.cyl(WeatheredMetal,base+V3{0,.66f,0},{.45f,.09f,.45f},powder);
+        a.cyl(Charcoal,base+V3{0,.715f,0},{.272f,.019f,.272f},{.34f,.37f,.35f,1});
+    } else {
+        a.rounded(PressedSteel,base+V3{0,.378f,0},{.515f,.73f,.435f},powder,yaw);
+        a.rounded(SignHousing,base+V3{0,.769f,0},{.535f,.110f,.455f},powder,yaw);
+        const auto face=rf::rotate({0,.67f,.222f},yaw);
+        a.cube(Charcoal,base+face,{.313f,.090f,.024f},{.27f,.34f,.36f,1},yaw);
+        a.cube(Accent,base+face-V3{0,.16f,0},{.113f,.111f,.017f},powder,yaw);
+    }
+    a.flushRoadside(appearance);
+    if (design==0)
+        for (int i=0;i<10;++i)
+            a.cube(WeatheredMetal,base+rf::rotate({0,.334f,.191f},float(i)*rf::pi*.2f),
+                {.018f,.52f,.024f},powder,float(i)*rf::pi*.2f);
+    a.flushRoadside(appearance,SceneryLayer::CloseDetail);
+    ++a.art.wasteBins;
+}
+
+void streetAmenities(Art& a,const CityLayout& city) {
+    const auto available=[&](V3 center,float radius) { return streetFixtureFits(a,city,center,radius); };
+    for (unsigned i=0;i<city.streets().size();++i) {
+        const auto& street=city.streets()[i];
+        if (street.plannedNeighborhood || street.kind==StreetKind::Bridge || street.length<63.f) continue;
+        const unsigned seed=i*12143u+1189u;
+        const float side=i%2u?1.f:-1.f;
+        const bool orchard=street.kind==StreetKind::Orchard;
+        const bool shelter=street.kind==StreetKind::Avenue && street.sidewalk>=2.97f && i%3u!=0u;
+        if (orchard && i%3u!=0u) continue;
+        if (!orchard && !shelter && i%4u!=0u) continue;
+        const float offset=street.halfWidth+(orchard?3.46f:shelter?street.sidewalk-.78f:1.56f);
+        const float station=street.length*(.32f+.36f*random01(seed));
+        V3 base=street.at(station,side*offset);
+        if (!available(base,shelter?1.63f:1.25f)) {
+            base=street.at(station,-side*offset);
+            if (!available(base,shelter?1.63f:1.25f)) continue;
+        }
+        const auto district=districtAt(city,base);
+        if (orchard?city.landUse(base)!=LandUse::Orchard:district==District::Orchard) continue;
+        base.y=a.pavingGrid.elevation(city,base)+.018f;
+        const V3 across=street.lateral(station);
+        const V3 front=across*(rf::dot(base-street.at(station),across)>0.f?-1.f:1.f);
+        const V3 right=rf::cross({0,1,0},front);
+        const float yaw=std::atan2(front.x,front.z);
+        const auto at=[&](float x,float y,float z) { return base+right*x+V3{0,y,0}+front*z; };
+        const Color stain=orchard?Color{.93f,.73f,.48f,1}:Color{.69f,.62f,.52f,1};
+        const Color paint=district==District::Eastbank?Color{.45f,.74f,.83f,1}:Color{.72f,.55f,.36f,1};
+        if (orchard) {
+            a.rounded(Timber,at(0,.47f,0),{1.98f,.94f,.74f},stain,yaw);
+            a.rounded(Timber,at(0,.957f,0),{2.04f,.075f,.82f},stain,yaw);
+            a.obstacle(at(0,.48f,0),{1.98f,.96f,.74f},yaw);
+            a.flush();
+            for (float x:{-.53f,.03f,.59f}) {
+                stockCrate(a,at(x,.99f,0),yaw,.47f);
+                for (int fruit=0;fruit<4;++fruit)
+                    a.bucket[Vermilion].add(a.crown,rf::compose(at(x-.135f+float(fruit%2)*.207f,1.24f,-.096f+float(fruit/2)*.151f),
+                        {},{.125f,.099f,.119f}),{1.f,.91f,.61f,1});
+            }
+            a.rounded(Charcoal,at(0,.66f,.394f),{1.59f,.31f,.036f},{.82f,.93f,.77f,1},yaw);
+            lettering(a,White,"ORCHARD PRODUCE",at(0,.65f,.417f),right,{0,1,0},.022f);
+        } else if (shelter) {
+            constexpr float span=3.25f;
+            const auto appearance=a.roadsideProp(at(0,1.235f,-.21f),{span,2.47f,.54f},yaw,
+                RoadsideKind::BusShelter);
+            const auto canopy=[&](float x,float station) {
+                return at(x,2.29f+.137f*std::sin(station*rf::pi),rf::mix(-.596f,.615f,station));
+            };
+            for (float x:{-1.51f,1.51f}) {
+                a.rounded(CastIron,at(x,1.08f,-.42f),{.085f,2.17f,.085f},paint,yaw);
+                a.beam(Steel,at(x,2.13f,-.44f),canopy(x,.35f),.072f,.087f,paint);
+            }
+            constexpr unsigned roofSections=8,roofBays=5;
+            const Color frame{.63f,.72f,.75f,1};
+            const Color glazing=district==District::Eastbank?Color{.67f,.89f,1.f,1}:Color{.73f,.88f,.87f,1};
+            const auto panel=[&](float x,float station) {
+                const auto normal=rf::normalized(V3{0,1.211f,0}-front*(.137f*rf::pi*std::cos(station*rf::pi)));
+                return gfx::Vertex{canopy(x,station),normal,glazing,x/span+.5f,station};
+            };
+            for (unsigned section=0;section<roofSections;++section) {
+                const float start=float(section)/roofSections,end=float(section+1u)/roofSections;
+                a.bucket[DisplayGlass].smoothQuad(panel(-span*.5f,start),panel(span*.5f,start),
+                    panel(span*.5f,end),panel(-span*.5f,end));
+                for (unsigned bay=0;bay<=roofBays;++bay) {
+                    const float x=span*(float(bay)/roofBays-.5f);
+                    a.beam(Steel,canopy(x,start),canopy(x,end),.041f,.039f,frame);
+                }
+            }
+            for (float edge:{-.574f,.590f})
+                a.cube(WeatheredMetal,at(0,2.276f,edge),{span,.083f,.072f},paint,yaw);
+            a.rounded(Charcoal,at(0,2.266f,.626f),{1.78f,.171f,.071f},{.55f,.83f,.77f,1},yaw);
+            a.rounded(Timber,at(-.36f,.47f,-.24f),{1.92f,.095f,.33f},stain,yaw);
+            for (float x:{-1.08f,.37f}) a.rounded(CastIron,at(x,.226f,-.24f),{.076f,.43f,.26f},paint,yaw);
+            a.flushRoadside(appearance);
+            lettering(a,White,"GLASSPORT TRANSIT",at(0,2.269f,.674f),right,{0,1,0},.0143f,{.92f,1.f,.97f,1});
+            a.cube(DisplayGlass,at(-.36f,1.21f,-.44f),{2.07f,1.76f,.024f},paint,yaw);
+            for (float x:{-1.39f,-.69f,.0f,.68f}) {
+                a.cube(Steel,at(x,1.218f,-.414f),{.037f,1.79f,.035f},frame,yaw);
+                for (float y:{.41f,2.049f})
+                    a.cube(WeatheredMetal,at(x,y,-.383f),{.072f,.065f,.031f},frame,yaw);
+            }
+            a.rounded(Charcoal,at(1.02f,1.30f,-.43f),{.77f,1.69f,.056f},paint,yaw);
+            a.cube(CoolWindow,at(1.02f,1.85f,-.398f),{.64f,.33f,.013f},paint,yaw);
+            lettering(a,White,"CITY TRANSIT",at(1.02f,1.85f,-.382f),right,{0,1,0},.011f);
+            a.beam(Steel,at(.711f,.98f,-.385f),at(.711f,1.62f,-.385f),.011f,.013f,frame);
+            for (int stop=0;stop<5;++stop) {
+                const float y=1.62f-float(stop)*.16f;
+                a.cube(White,at(.99f,y,-.393f),{.39f,.013f,.009f},{.70f,.8f,.70f,1},yaw);
+                a.cube(BlueLamp,at(.711f,y,-.389f),{.038f,.035f,.012f},paint,yaw);
+            }
+            a.cube(WarmDiffuser,at(0,2.165f,.23f),{2.75f,.017f,.041f},{.88f,.91f,.93f,1},yaw);
+            a.roadsideLight(stripLight(at(0,2.136f,.23f),front*.11f-V3{0,1,0},right*1.30f,.067f,
+                229.f,7.4f,.39f,.85f,gfx::lightColorTemperature(3900.f)),appearance);
+            if (i%3u!=1u) {
+                const unsigned campaign=(i*7u+unsigned(district))%adAtlas.size();
+                for (float x:{-1.26f,-.13f})
+                    a.cube(AnodizedTrim,at(x,1.425f,-.405f),{.070f,.93f,.073f},frame,yaw);
+                ledCabinet(a,adAtlas,campaign,CitySignType::Shelter,at(-.694f,1.443f,-.318f),front,
+                    1.277f,.6385f,.079f);
+            }
+            a.flushRoadside(appearance,SceneryLayer::ArchitectureDetail);
+            V3 post=at(2.24f,0.f,.57f);
+            post.y=a.pavingGrid.elevation(city,post)+.012f;
+            if (city.sidewalkClearance(post)<-.24f && available(post,.18f))
+                transitStopPost(a,post,front,1u+i%11u);
+        } else {
+            roadsideBench(a,base,yaw+rf::pi,stain);
+            a.rounded(WeatheredMetal,at(1.30f,.392f,-.09f),{.392f,.784f,.37f},paint,yaw);
+            a.rounded(Charcoal,at(1.30f,.787f,-.09f),{.42f,.063f,.39f},{.66f,.68f,.64f,1},yaw);
+            a.flushRoadside(a.roadsideProp(at(1.30f,.41f,-.09f),{.42f,.82f,.39f},yaw,RoadsideKind::TrashBin));
+            const V3 bikeAt=at(-2.71f,0,.13f);
+            if (i%8u==0u && available(bikeAt,.92f)) {
+                a.pipe(Steel,std::array{at(-2.38f,.025f,.08f),at(-2.38f,.66f,.08f),at(-2.49f,.78f,.08f),
+                    at(-3.09f,.78f,.08f),at(-3.21f,.66f,.08f),at(-3.21f,.025f,.08f)},.031f);
+                bicycle(a,bikeAt,right,paint);
+            }
+        }
+        a.flush(SceneryLayer::ArchitectureDetail);
+    }
+}
+
+void sidewalkFurniture(Art& a,const CityLayout& city) {
+    for (unsigned i=0;i<city.streets().size();++i) {
+        const auto& road=city.streets()[i];
+        if (road.plannedNeighborhood || road.kind==StreetKind::Bridge || road.kind==StreetKind::Orchard ||
+            road.sidewalk<2.85f) continue;
+        const float first=city.junctions()[road.junctions[0]].radius+12.f;
+        const float last=road.length-city.junctions()[road.junctions[1]].radius-12.f;
+        if (last-first<14.f) continue;
+        const unsigned seed=i*11311u+717u;
+        const float s=rf::mix(first,last,.25f+.48f*random01(seed));
+        const float side=i%2u?1.f:-1.f;
+        const auto front=road.lateral(s)*(-side);
+        const float yaw=std::atan2(front.x,front.z);
+        const auto position=[&](float at,float inset) {
+            auto p=road.at(at,side*(road.halfWidth+road.sidewalk-inset));
+            p.y=a.pavingGrid.elevation(city,p)+.010f;
+            return p;
+        };
+        const auto available=[&](V3 p,float radius) {
+            return city.sidewalkClearance(p)<-radius-.06f && streetFixtureFits(a,city,p,radius);
+        };
+        if (city.landUse(road.at(s))==LandUse::Meadow && i%4u!=0u) continue;
+        const bool avenue=road.kind==StreetKind::Avenue;
+        if (avenue && i%3u==0u) {
+            const auto at=position(s,.49f);
+            if (available(at,.19f)) transitStopPost(a,at,front,1u+i%11u);
+        }
+        if (avenue || i%3u==0u) {
+            const auto at=position(std::min(s+4.2f,last),.48f);
+            if (available(at,.28f)) wasteBin(a,at,yaw,i%2u);
+        }
+        const auto at=position(std::max(s-6.2f,first),.48f);
+        if (i%2u!=0u || !available(at,.38f)) continue;
+        if (i%6u==0u) {
+            // A cast hydrant sits back from the pedestrian corridor and the traffic lane.
+            a.cyl(Vermilion,at+V3{0,.29f,0},{.228f,.57f,.228f},{.89f,.70f,.59f,1});
+            a.cyl(CastIron,at+V3{0,.045f,0},{.292f,.081f,.291f});
+            a.rounded(Vermilion,at+V3{0,.58f,0},{.249f,.139f,.249f},{.94f,.79f,.62f,1},yaw);
+            a.beam(CastIron,at-front*.167f+V3{0,.40f,0},at+front*.213f+V3{0,.40f,0},.103f,.107f);
+            a.obstacle(at+V3{0,.31f,0},{.38f,.62f,.38f},yaw);
+        } else if (i%6u==2u) {
+            a.rounded(PressedSteel,at+V3{0,.50f,0},{.595f,.954f,.411f},{.66f,.80f,.67f,1},yaw);
+            a.cube(Charcoal,at+front*.218f+V3{0,.63f,0},{.257f,.019f,.032f},{.56f,.65f,.56f,1},yaw);
+            a.cube(Galvanized,at+V3{0,.055f,0},{.653f,.092f,.459f},{.70f,.71f,.66f,1},yaw);
+            a.obstacle(at+V3{0,.48f,0},{.60f,.96f,.42f},yaw);
+        } else {
+            const auto right=rf::cross({0,1,0},front);
+            for (const float shift:{-.20f,.20f}) {
+                const auto p=at+right*shift;
+                a.pipe(Galvanized,std::array{p-front*.26f,p-front*.26f+V3{0,.62f,0},
+                    p-front*.19f+V3{0,.72f,0},p+front*.19f+V3{0,.72f,0},p+front*.26f+V3{0,.62f,0},p+front*.26f},.024f);
+            }
+            a.obstacle(at+V3{0,.36f,0},{.47f,.72f,.57f},yaw);
+        }
+        a.flush();
+        ++a.art.streetFixtures;
+    }
+}
+
+void sidewalkWalks(Art& a,const CityLayout& city) {
+    std::vector<bool> shoppingStreet(city.streets().size());
+    for (const auto& building:a.art.mapBuildings)
+        if (building.commercial && building.sourceStreet) shoppingStreet[*building.sourceStreet]=true;
+    std::array<unsigned,8> neighborhoodWalks{};
+    for (unsigned i=0;i<city.streets().size();++i) {
+        const auto& street=city.streets()[i];
+        const bool neighborhood=street.plannedNeighborhood;
+        const auto middle=street.at(street.length*.5f);
+        const unsigned district=unsigned(middle.x>=0.f)+2u*unsigned(middle.z>=0.f)+4u*unsigned(street.outskirts);
+        if (street.rampDirection || street.kind==StreetKind::Orchard || street.kind==StreetKind::Bridge ||
+            street.sidewalk<(neighborhood?1.4f:2.01f)) continue;
+        if (neighborhood) {
+            if (neighborhoodWalks[district]>=18 || (!shoppingStreet[i] && i%7u!=0u)) continue;
+        } else if (street.kind==StreetKind::Local && i%3u==1u) continue;
+        const float first=city.junctions()[street.junctions[0]].radius+9.f;
+        const float last=street.length-city.junctions()[street.junctions[1]].radius-9.f;
+        if (last-first<10.f) continue;
+        for (float side:{-1.f,1.f}) {
+            const unsigned seed=i*11881u+unsigned(side>0.f)*6817u+3217u;
+            if (neighborhood) {
+                if (neighborhoodWalks[district]>=18 || side!=(i%2u==0u?-1.f:1.f)) continue;
+            } else if (street.kind==StreetKind::Local && side>0.f && i%4u!=0u) continue;
+            const float length=std::min(last-first,12.f+random01(seed+677u)*13.f);
+            for (unsigned attempt=0;attempt<7;++attempt) {
+                const float along=rf::mix(first,last-length,random01(seed+attempt*101u));
+                const float offset=side*(street.halfWidth+street.sidewalk*(.48f+.28f*random01(seed+attempt*361u)));
+                const V3 start=street.at(along,offset),end=street.at(along+length,offset);
+                const auto safe=[&](V3 p) {
+                    return city.roadClearance(p)>=.79f && city.sidewalkClearance(p)<-.31f &&
+                        city.waterDistance(p.x,p.z)>3.3f && !city.occupiesService(p,1.25f);
+                };
+                bool clear=true;
+                for (unsigned step=0;step<=6 && clear;++step) clear=safe(rf::mix(start,end,float(step)/6.f));
+                if (!clear) continue;
+                const V3 center=(start+end)*.5f;
+                const bool blocked=std::any_of(a.art.obstacles.begin(),a.art.obstacles.end(),[&](const WorldObstacle& obstacle) {
+                    const V3 delta=center-obstacle.position;
+                    const float extent=length*.5f+std::hypot(obstacle.halfExtent.x,obstacle.halfExtent.z)+.45f;
+                    if (std::abs(delta.x)>extent || std::abs(delta.z)>extent) return false;
+                    const V3 p=rf::rotate(delta,-obstacle.yaw);
+                    const V3 d=rf::rotate((end-start)*.5f,-obstacle.yaw);
+                    return std::abs(p.x)<std::abs(d.x)+obstacle.halfExtent.x+.43f &&
+                        std::abs(p.z)<std::abs(d.z)+obstacle.halfExtent.z+.43f;
+                });
+                if (blocked) continue;
+                a.art.sidewalkWalks.push_back({start,end,seed});
+                if (neighborhood) ++neighborhoodWalks[district];
+                break;
+            }
+        }
+    }
+}
+
+} // namespace relay::scenery

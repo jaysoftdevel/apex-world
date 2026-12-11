@@ -1,0 +1,62 @@
+add_library(relay-world STATIC
+    src/city/ground.cpp
+    src/city/layout_math.cpp
+    src/city/road_markings.cpp
+    src/city/services.cpp
+    src/city/street_geometry.cpp
+    src/city/street_network.cpp
+    src/city_layout.cpp
+    src/geometry.cpp
+    src/highway.cpp
+    src/highway/barriers.cpp
+    src/highway/bridge_supports.cpp
+    src/highway/grading.cpp
+    src/navigation.cpp
+    src/open_world.cpp
+    src/roadside_audio.cpp
+    src/scenery.cpp
+    src/scenery/advertising.cpp
+    src/scenery/architecture_materials.cpp
+    src/scenery/art.cpp
+    src/scenery/bridge_structure.cpp
+    src/scenery/building_design.cpp
+    src/scenery/building_facades.cpp
+    src/scenery/circuit_facilities.cpp
+    src/scenery/city_blocks.cpp
+    src/scenery/country_vegetation.cpp
+    src/scenery/dealerships.cpp
+    src/scenery/direction_signs.cpp
+    src/scenery/fuel_station.cpp
+    src/scenery/garage_workshop.cpp
+    src/scenery/highway.cpp
+    src/scenery/highway_signs.cpp
+    src/scenery/junctions.cpp
+    src/scenery/landmarks.cpp
+    src/scenery/material_upload.cpp
+    src/scenery/neighborhood_models.cpp
+    src/scenery/parcel_access.cpp
+    src/scenery/props.cpp
+    src/scenery/recreation_parks.cpp
+    src/scenery/road_signs.cpp
+    src/scenery/road_surface.cpp
+    src/scenery/sign_atlas.cpp
+    src/scenery/storefronts.cpp
+    src/scenery/street_furniture.cpp
+    src/scenery/street_materials.cpp
+    src/scenery/street_props.cpp
+    src/scenery/streets.cpp
+    src/scenery/terrain.cpp
+    src/scenery/tower_roofs.cpp
+    src/scenery/vegetation.cpp
+    src/scenery/waterfront.cpp
+    src/scenery/waterways.cpp
+    src/scenery/windows.cpp
+    src/scenery/workshop_rooms.cpp
+    src/surface_maps.cpp
+    src/track.cpp
+    src/world_weather.cpp)
+target_include_directories(relay-world PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(relay-world PUBLIC JSD::GameEngineStatic)
+
+
+relay_warnings(relay-world)

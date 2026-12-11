@@ -1,0 +1,108 @@
+#include "city_layout.hpp"
+#include "layout_math.hpp"
+
+#include <algorithm>
+
+namespace relay {
+
+using namespace city_detail;
+
+std::array<float,3> CityStreet::curve(float distance) const {
+    if (distance<=curveStart || distance>=curveStart+curveSpan) return {};
+    const float t=(distance-curveStart)/curveSpan, u=t*(1.f-t), d=1.f-2.f*t;
+    const float p=64.f*u*u*u, first=192.f*u*u*d, second=384.f*u*(d*d-u);
+    const float lateral=bow+meander*(t-.5f)*6.4f, slope=meander*6.4f;
+    return {p*lateral,(first*lateral+p*slope)/curveSpan,(second*lateral+2.f*first*slope)/(curveSpan*curveSpan)};
+}
+
+void CityStreet::bend(float startTrim,float endTrim,float sweep,float sBend) {
+    curveStations.clear();
+    length=chord;
+    curveStart=startTrim;
+    curveSpan=chord-startTrim-endTrim;
+    bow=sweep;
+    meander=sBend;
+    if (curveSpan<44.f || std::max(std::abs(bow),std::abs(meander))<1.f) return;
+    const auto count=unsigned(std::ceil(chord/2.f));
+    curveStations.reserve(count+1);
+    curveStations.push_back(0.f);
+    const float step=chord/float(count);
+    float previous=0.f;
+    for (unsigned i=1;i<=count;++i) {
+        const float next=curve(float(i)*step)[0];
+        curveStations.push_back(curveStations.back()+std::hypot(step,next-previous));
+        previous=next;
+    }
+    length=curveStations.back();
+}
+
+float CityStreet::chordAt(float along) const {
+    if (!curved()) return along;
+    if (along<=0.f) return along;
+    if (along>=length) return chord+along-length;
+    const auto next=std::upper_bound(curveStations.begin(),curveStations.end(),along);
+    const auto previous=std::prev(next);
+    const float fraction=(along-*previous)/(*next-*previous);
+    return chord*(float(previous-curveStations.begin())+fraction)/float(curveStations.size()-1);
+}
+
+float CityStreet::alongAt(float chordPosition) const {
+    if (!curved()) return chordPosition;
+    if (chordPosition<=0.f) return chordPosition;
+    if (chordPosition>=chord) return length+chordPosition-chord;
+    const float index=chordPosition*float(curveStations.size()-1)/chord;
+    const auto low=std::min(std::size_t(index),curveStations.size()-2);
+    return rf::mix(curveStations[low],curveStations[low+1],index-float(low));
+}
+
+V3 CityStreet::tangent(float distance) const {
+    if (!curved()) return direction;
+    return direction+side*curve(chordAt(distance))[1];
+}
+
+V3 CityStreet::lateral(float distance) const {
+    if (!curved()) return side;
+    const V3 forward=tangent(distance);
+    return rf::normalized({-forward.z,0.f,forward.x});
+}
+
+V3 CityStreet::at(float distance,float offset) const {
+    if (!curved()) return start+direction*distance+side*offset;
+    const float station=chordAt(distance);
+    const auto shape=curve(station);
+    const V3 forward=direction+side*shape[1];
+    const V3 across=rf::normalized({-forward.z,0.f,forward.x});
+    return start+direction*station+side*shape[0]+across*offset;
+}
+
+StreetProjection CityStreet::project(V3 position) const {
+    const V3 delta=position-start;
+    const float longitudinal=delta.x*direction.x+delta.z*direction.z;
+    const float transverse=rf::dot(delta,side);
+    if (!curved() || longitudinal<=0.f || longitudinal>=chord) return {alongAt(longitudinal),transverse};
+    float station=longitudinal;
+    for (int i=0;i<5;++i) {
+        const auto [center,slope,curvature]=curve(station);
+        const float error=station-longitudinal+(center-transverse)*slope;
+        if (std::abs(error)<.0004f) break;
+        station=std::clamp(station-error/std::max(.40f,1.f+slope*slope+(center-transverse)*curvature),0.f,chord);
+    }
+    const auto shape=curve(station);
+    const float offset=(transverse-shape[0]-(longitudinal-station)*shape[1])/std::hypot(1.f,shape[1]);
+    return {alongAt(station),offset};
+}
+
+float CityStreet::circuitWeight(float along) const {
+    if (circuit==CircuitSection::None) return 0.f;
+    const float startMargin=circuit==CircuitSection::PaddockStraight?43.f:26.f;
+    const float end=circuit==CircuitSection::PaddockStraight?35.f:25.f;
+    return smooth((along-startMargin)/17.f)*smooth((length-end-along)/17.f);
+}
+
+float CityStreet::vergeWidth(float along,float offset) const {
+    if (circuit==CircuitSection::None) return sidewalk;
+    const float full=circuit==CircuitSection::PaddockStraight?(offset>0.f?12.1f:5.3f):5.6f;
+    return rf::mix(sidewalk,full,circuitWeight(along));
+}
+
+} // namespace relay

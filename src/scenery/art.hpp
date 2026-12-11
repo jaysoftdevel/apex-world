@@ -1,0 +1,100 @@
+#pragma once
+
+#include "finishes.hpp"
+#include "surface_maps.hpp"
+#include "world_art.hpp"
+
+#include <functional>
+#include <map>
+#include <tuple>
+#include <type_traits>
+
+namespace relay::scenery {
+
+struct CityVisuals;
+
+struct Art {
+private:
+    gfx::Renderer& renderer_;
+
+public:
+    static constexpr float walkCellSize=24.f;
+    std::array<MeshBuilder,Count> bucket;
+    std::array<gfx::Material,Count> finish;
+    WorldArt art;
+    std::map<std::tuple<int,int,SceneryLayer,unsigned>,Mesh> clusters;
+    std::map<std::pair<int,int>,std::vector<MapStreetAccess>> streetWalks;
+    std::vector<std::vector<gfx::MeshId>> terrainFallbackMeshes;
+    std::vector<unsigned> builtTerrainTiles;
+    std::array<std::vector<StaticBatch>,3> recreationFixtures;
+    bool clusterBatches=false;
+    int textureSourceLimit=4096;
+    CityVisuals* deferred{};
+    V3 startingDistrict{};
+    gfx::MeshId treeBases{};
+    gfx::MeshId repeatedBevels{};
+    std::array<StaticBatch,2> cycleStand{};
+    const Highway* elevatedRoads{};
+    PavingGrid& pavingGrid=art.pavingGrid;
+    std::function<void()> loadHeartbeat;
+    CityRenderDispatch renderDispatch;
+    const Mesh box=gfx::makeBox(), bevel=gfx::makeBeveledBox(.07f,1), cylinder=gfx::makeCylinder(12),
+               crown=gfx::makeSphere(11,7);
+    Color accent;
+    uint32_t storefrontDesigns{};
+    Art(gfx::Renderer& g,Color highlight);
+    const gfx::Capabilities& capabilities() const { return renderer_.capabilities(); }
+    template<class Operation>
+    auto uploadToRenderer(Operation operation) -> std::invoke_result_t<Operation,gfx::Renderer&> {
+        if (!renderDispatch) return operation(renderer_);
+        using Result=std::invoke_result_t<Operation,gfx::Renderer&>;
+        if constexpr (std::is_void_v<Result>) {
+            renderDispatch([&] { operation(renderer_); });
+        } else {
+            Result result{};
+            renderDispatch([&] { result=operation(renderer_); });
+            return result;
+        }
+    }
+    void repeatedBevel(Finish s,V3 position,V3 size,Color tint,float yaw);
+    unsigned roadsideProp(V3 position,V3 size,float yaw,RoadsideKind kind);
+    void registerRoadsideSign();
+    void flushRoadside(unsigned appearance,SceneryLayer layer=SceneryLayer::Main);
+    void roadsideLight(gfx::Light light,unsigned appearance,bool streetLamp=false);
+    void upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool indexTerrain=false);
+    static std::pair<V3,V3> limits(const Mesh& vertices);
+    void flush(SceneryLayer layer=SceneryLayer::Main,bool terrainTile=false);
+    void finishClusterBatch();
+    void finishClusters();
+    void indexStreetWalks();
+    bool clearOfStreetWalks(V3 point,float radius) const;
+    void material(Finish slot,Color col,float roughness,bool casts=true) {
+        auto& m=finish[slot];
+        m.albedo=col;
+        m.roughness=roughness;
+        m.castShadow=casts;
+    }
+    void cube(Finish s,V3 position,V3 size,Color color={},float yaw=0) { bucket[s].box(box,position,size,color,yaw); }
+    void rounded(Finish s,V3 position,V3 size,Color color={},float yaw=0) { bucket[s].box(bevel,position,size,color,yaw); }
+    void cyl(Finish s,V3 position,V3 size,Color color={}) {
+        bucket[s].add(cylinder,rf::compose(position,{},size),color);
+    }
+    void beam(Finish s,V3 a,V3 b,float w,float h,Color c={}) { bucket[s].beam(box,a,b,w,h,c); }
+    void pipe(Finish s,std::span<const V3> path,float radius,Color color={}) {
+        bucket[s].add(gfx::makeTube(path,radius,10),Mat4::identity(),color);
+    }
+    void obstacle(V3 position,V3 size,float yaw=0.f) { art.obstacles.push_back({position,size*.5f,yaw}); }
+    // Called with only this sign's meshes in the material buckets.
+    static int walkCell(float coordinate) { return int(std::floor(coordinate/walkCellSize)); }
+};
+
+enum class District { Westbank, Foundry, Civic, Eastbank, Orchard };
+District districtAt(const CityLayout& city,V3 p);
+void lettering(Art& a,Finish slot,std::string_view text,V3 center,V3 right,V3 up,float size,Color col={});
+float pattern(float x,float y,int frequency,uint32_t seed);
+gfx::Light stripLight(V3 center,V3 direction,V3 halfSpan,float thickness,float lumens,float range,
+                      float inner,float outer,Color color);
+gfx::Environment lighting();
+inline float smooth(float x) { x=rf::clamp(x); return x*x*(3.f-2.f*x); }
+
+} // namespace relay::scenery

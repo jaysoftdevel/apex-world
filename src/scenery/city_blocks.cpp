@@ -1,0 +1,868 @@
+#include "parcels.hpp"
+#include "neighborhood_models.hpp"
+#include "architecture.hpp"
+#include "city_queue.hpp"
+#include "facilities.hpp"
+#include "landmarks.hpp"
+#include "props.hpp"
+#include "roads.hpp"
+#include "sign_atlas.hpp"
+#include "storefronts.hpp"
+#include "vegetation.hpp"
+
+#include <algorithm>
+#include <cstdio>
+
+namespace relay::scenery {
+
+Parcels cityBlocks(Art& a,const CityLayout& city) {
+    Parcels lots;
+    NeighborhoodModels neighborhoodModels(a);
+    struct Rooftop { Parcel plot; float height; unsigned seed; };
+    std::vector<Rooftop> advertisingRoofs;
+    const auto streetSide=[&](const CityStreet& road,float distance,float side,float width,float depth,float setback=2.6f) {
+        const V3 front=road.lateral(distance)*(-side);
+        auto p=road.at(distance,side*(road.halfWidth+road.vergeWidth(distance,side)+setback+depth*.5f));
+        p.y=city.elevation(p.x,p.z)-.20f;
+        return Parcel{p,front,rf::cross({0,1,0},front),width,depth};
+    };
+    const auto fits=[&](const Parcel& parcel) {
+        if (lots.occupied(parcel) ||
+            city.highway().reserves(parcel.center,std::hypot(parcel.width,parcel.depth)*.5f+2.6f))
+            return false;
+        for (auto x:{-1.f,0.f,1.f}) {
+            for (auto z:{-1.f,0.f,1.f}) {
+                const V3 p=parcel.at(x*(parcel.width*.5f+.71f),z*(parcel.depth*.5f+.84f));
+                const auto use=city.landUse(p);
+                if (city.sidewalkClearance(p)<.61f || city.waterDistance(p.x,p.z)<9.f ||
+                    use==LandUse::Civic) return false;
+            }
+        }
+        return true;
+    };
+    const auto accessFor=[&](const Parcel& plot,const CityStreet& road,float doorOffset,
+                             float maxLength=19.f,float halfWidth=.63f) -> std::optional<Frontage> {
+        auto door=plot.at(doorOffset,plot.depth*.50f+.07f);
+        const auto [along,offset]=road.project(door);
+        const float side=offset<0.f?-1.f:1.f;
+        if (along<city.junctions()[road.junctions[0]].radius ||
+            along>road.length-city.junctions()[road.junctions[1]].radius) return {};
+        const float verge=road.vergeWidth(along,offset);
+        if (verge<.60f) return {};
+        auto curb=road.at(along,side*(road.halfWidth+verge-.23f));
+        const float length=rf::flatDistance(door,curb);
+        if (length<.82f || length>maxLength) return {};
+        const auto forward=rf::normalized(V3{curb.x-door.x,0.f,curb.z-door.z});
+        if (rf::dot(forward,plot.front)<.87f) return {};
+        const auto right=rf::cross(V3{0,1,0},forward);
+        const Parcel walk{(door+curb)*.5f,forward,right,halfWidth*2.f,length};
+        if (lots.occupied(walk)) return {};
+        const auto sections=unsigned(std::max(2.f,std::ceil(length/1.85f)));
+        for (unsigned step=0;step<=sections;++step) {
+            const auto center=rf::mix(door,curb,float(step)/float(sections));
+            const auto left=center-right*halfWidth,rightEdge=center+right*halfWidth;
+            if (city.roadClearance(left)<.10f || city.roadClearance(rightEdge)<.10f ||
+                city.occupiesService(center,halfWidth+.25f) || city.waterDistance(center.x,center.z)<8.f)
+                return {};
+        }
+        door.y=std::max(city.elevation(door.x,door.z)+.032f,plot.center.y+BuildingDesign::base);
+        curb.y=a.pavingGrid.elevation(city,curb)+.021f;
+        return Frontage{{door,curb},walk};
+    };
+    const auto paveAccess=[&](const Frontage& access,Finish surface=CityWalk,bool levelEntrance=true) {
+        lots.insert(access.walk);
+        if (a.deferred) {
+            a.deferred->add(access.walk.center,[&a,&city,access,surface,levelEntrance] {
+                paveStreetAccess(a,city,access,surface,levelEntrance);
+            });
+        } else paveStreetAccess(a,city,access,surface,levelEntrance);
+    };
+    const auto place=[&](const Parcel& plot,SceneryLayer layer,const auto& build) {
+        placeParcel(a,plot,layer,build);
+    };
+    const auto streetId=[&](const CityStreet& road) { return unsigned(&road-city.streets().data()); };
+    const auto serviceAccess=[&](V3 door,RoadPoint approach,float side) {
+        const auto& road=city.streets()[approach.street];
+        auto sidewalk=road.at(approach.along,side*(road.halfWidth+road.vergeWidth(approach.along,side)-.24f));
+        sidewalk.y=a.pavingGrid.elevation(city,sidewalk)+.022f;
+        return MapStreetAccess{door,sidewalk};
+    };
+    const auto mapBuilding=[&](const Parcel& plot,bool landmark,unsigned sourceStreet) {
+        a.art.mapBuildings.push_back({plot.center,plot.front,plot.right,plot.width*.5f,plot.depth*.5f,
+            landmark,{},sourceStreet});
+    };
+    const auto prepareFoundation=[&](Parcel& plot,BuildingDesign& design) {
+        float low=plot.center.y,high=plot.center.y;
+        for (float x:{-.5f,0.f,.5f}) {
+            for (float z:{-.5f,.5f}) {
+                const auto p=plot.at(plot.width*x,plot.depth*z);
+                const float height=city.elevation(p.x,p.z);
+                low=std::min(low,height);
+                high=std::max(high,height);
+            }
+        }
+        if (high-low>3.1f) return false;
+        plot.center.y=high-.16f;
+        design.foundation=high-low+.44f;
+        return true;
+    };
+    const auto recordBuilding=[&](const Parcel& lot,const ParcelLayout& layout,const BuildingDesign& design,
+                                  const Frontage& access,unsigned seed,unsigned street,bool dressBusiness=false) {
+        const auto& plot=layout.main;
+        lots.insert(lot);
+        mapBuilding(plot,false,street);
+        a.art.mapBuildings.back().streetAccess=access.line;
+        a.art.mapBuildings.back().commercial=dressBusiness && design.kind==BuildingKind::Shop;
+        paveAccess(access);
+        if (layout.rearWing) {
+            const auto& wing=*layout.rearWing;
+            a.art.mapBuildings.back().rearWing=MapBuildingWing{wing.center,wing.width*.5f,wing.depth*.5f};
+        }
+        const bool tower=design.kind==BuildingKind::Tower;
+        const int podium=tower?towerPodium(design,seed):design.floors;
+        ++a.art.buildingRoofForms[unsigned(design.roof.form)];
+        if (city.landUse(plot.center)==LandUse::City || city.landUse(plot.center)==LandUse::Civic) {
+            const bool glazed=tower || design.kind==BuildingKind::Office;
+            const auto finish=glazed?Color{.21f,.31f,.38f,1.f}:colored(design.color,.57f);
+            const float yaw=std::atan2(plot.front.x,plot.front.z);
+            const auto proxy=[&](V3 center,float w,float h,float d) {
+                a.art.reflectionBoxes.push_back({plot.center+rf::rotate(center,yaw),
+                    {w*.5f,h*.5f,d*.5f},yaw,finish,glazed?.39f:.17f});
+            };
+            const float baseHeight=BuildingDesign::base+design.floorHeight*float(podium);
+            proxy({0,baseHeight*.5f,0},plot.width,baseHeight,plot.depth);
+            if (tower) {
+                const auto sections=towerSections(plot.width,plot.depth,design,podium,seed);
+                a.art.steppedTowers+=unsigned(sections[1].floors>0);
+                for (const auto& section:sections) {
+                    if (section.floors==0) continue;
+                    const float height=design.floorHeight*float(section.floors);
+                    proxy(section.offset+V3{0,BuildingDesign::base+design.floorHeight*float(section.start)+height*.5f,0},
+                        section.width,height,section.depth);
+                }
+            }
+        }
+        ++a.art.buildings;
+        a.art.outerBuildings+=unsigned(city.landUse(plot.center)!=LandUse::City);
+        a.art.towers+=unsigned(tower);
+        a.art.highRises+=unsigned(design.height()>=120.f);
+        a.art.tallestBuilding=std::max(a.art.tallestBuilding,design.height());
+    };
+    for (const auto& garage:city.garages()) {
+        const float w=garage.buildingHalfWidth(),d=garage.buildingDepth(),plotDepth=d+garage.apron;
+        lots.insert({garage.at(0.f,(garage.apron-d)*.5f),garage.outward,garage.right,2.f*w+.6f,plotDepth});
+        for (const bool detail:{false,true})
+            place({garage.door,garage.outward,garage.right,2.f*w,d},
+                detail?SceneryLayer::ArchitectureDetail:SceneryLayer::Main,[&] { driveInGarage(a,city,garage,detail); });
+        mapBuilding({garage.at(0.f,-d*.5f),garage.outward,garage.right,2.f*w,d},true,garage.approach.street);
+        a.art.mapBuildings.back().streetAccess=serviceAccess(garage.door,garage.approach,garage.streetSide);
+        ++a.art.buildings;
+    }
+    for (const auto& site:city.fuelSites()) {
+        if (site.name.empty()) continue;
+        const float plotDepth=FuelSite::depth+site.apron;
+        lots.insert({site.at(0.f,(site.apron-FuelSite::depth)*.5f),site.outward,site.right,
+            2.f*FuelSite::halfWidth+.8f,plotDepth+.6f});
+        place({site.forecourt,site.outward,site.right,2.f*FuelSite::halfWidth,FuelSite::depth},
+            SceneryLayer::Main,[&] { fuelStation(a,city,site); });
+        mapBuilding({site.at(0.f,FuelSite::shopZ),site.outward,site.right,FuelSite::shopWidth,FuelSite::shopDepth},true,
+            site.approach.street);
+        const auto entrance=site.at(.94f,FuelSite::shopZ+FuelSite::shopDepth*.5f+.09f)+V3{0,.267f,0};
+        a.art.mapBuildings.back().streetAccess=serviceAccess(entrance,site.approach,site.streetSide);
+        ++a.art.buildings;
+    }
+    const auto& paddock=city.streetBetween(182,183);
+    for (const bool pit:{true,false}) {
+        const float side=pit?1.f:-1.f;
+        const float station=pit?145.f:orchardGrandstandAccess,depth=pit?11.2f:8.4f,width=pit?66.f:44.f;
+        const float setback=pit?20.60f:14.5f;
+        auto plot=streetSide(paddock,station,side,width,depth,
+            setback-paddock.halfWidth-paddock.vergeWidth(station,side));
+        BuildingDesign foundation{};
+        if (!fits(plot) || !prepareFoundation(plot,foundation)) continue;
+        const auto access=accessFor(plot,paddock,pit?width/16.f:0.f,20.f);
+        if (!access) continue;
+        for (const bool detail:{false,true})
+            place(plot,detail?SceneryLayer::ArchitectureDetail:SceneryLayer::Main,[&] {
+                if (pit) orchardPitBuilding(a,width,depth,detail);
+                else orchardGrandstand(a,width,depth,detail);
+            });
+        lots.insert(plot);
+        mapBuilding(plot,true,streetId(paddock));
+        a.art.mapBuildings.back().streetAccess=access->line;
+        paveAccess(*access);
+        ++a.art.buildings;
+        ++a.art.outerBuildings;
+    }
+    struct LandmarkSite { unsigned start,end; District district; float width,depth; };
+    constexpr std::array sites{
+        LandmarkSite{13,14,District::Westbank,16.4f,11.1f},
+        LandmarkSite{164,156,District::Eastbank,15.0f,10.2f},
+        LandmarkSite{182,183,District::Orchard,13.5f,8.4f}
+    };
+    for (const auto& site:sites) {
+        const auto& street=city.streetBetween(site.start,site.end);
+        std::optional<Parcel> lot;
+        std::optional<Frontage> access;
+        for (float along:{29.f,42.f,55.f,68.f}) {
+            for (const float side:{1.f,-1.f}) {
+                if (along>street.length-13.f) continue;
+                const auto plot=streetSide(street,along,side,site.width,site.depth);
+                const auto use=city.landUse(plot.center);
+                if ((use==LandUse::City || use==LandUse::Orchard) && fits(plot) &&
+                    (access=accessFor(plot,street,0.f))) { lot=plot; break; }
+            }
+            if (lot) break;
+        }
+        if (!lot) continue;
+        place(*lot,SceneryLayer::Main,[&]{ districtLandmark(a,site.width,site.depth,site.district,false); });
+        place(*lot,SceneryLayer::ArchitectureDetail,[&]{ districtLandmark(a,site.width,site.depth,site.district,true); });
+        lots.insert(*lot);
+        mapBuilding(*lot,true,streetId(street));
+        a.art.mapBuildings.back().streetAccess=access->line;
+        paveAccess(*access);
+        ++a.art.buildings;
+        if (city.landUse(lot->center)!=LandUse::City) ++a.art.outerBuildings;
+    }
+    const auto& avenue=city.streetBetween(foundryWestJunction,6);
+    constexpr std::array stations{27.f,40.f,63.f,84.f};
+    for (unsigned index=0;index<stations.size();++index) {
+        const bool landmark=index==0;
+        const float preferred=index%2u?-1.f:1.f;
+        std::optional<Parcel> lot;
+        std::optional<Frontage> access;
+        for (const float shift:{0.f,12.f,-9.f,23.f}) {
+            for (const float side:{preferred,-preferred}) {
+                const auto plot=streetSide(avenue,stations[index]+shift,side,landmark?16.3f:12.1f,landmark?12.5f:9.1f);
+                if (city.landUse(plot.center)==LandUse::City && fits(plot) &&
+                    (access=accessFor(plot,avenue,0.f))) { lot=plot; break; }
+            }
+            if (lot) break;
+        }
+        if (!lot) continue;
+        for (const bool details:{false,true}) {
+            place(*lot,details?SceneryLayer::ArchitectureDetail:SceneryLayer::Main,[&] {
+                if (landmark) clockHouse(a,lot->width,lot->depth,details);
+                else foundryStore(a,lot->width,lot->depth,index-1,details);
+            });
+        }
+        lots.insert(*lot);
+        mapBuilding(*lot,true,streetId(avenue));
+        a.art.mapBuildings.back().streetAccess=access->line;
+        paveAccess(*access);
+        ++a.art.buildings;
+    }
+
+    struct SkylineSite { unsigned from,to; float width,depth; int floors; Color color; };
+    constexpr std::array skyline{
+        SkylineSite{83,279,31.f,27.5f,55,{.67f,.79f,.85f,1}},
+        SkylineSite{89,280,28.f,25.5f,49,{.83f,.78f,.68f,1}},
+        SkylineSite{12,277,29.5f,25.f,58,{.75f,.81f,.842f,1}},
+        SkylineSite{22,277,24.5f,22.5f,42,{.83f,.74f,.65f,1}},
+        SkylineSite{5,6,24.5f,23.f,41,{.78f,.72f,.62f,1}},
+        SkylineSite{6,7,24.f,28.f,46,{.724f,.80f,.84f,1}},
+        SkylineSite{58,102,27.5f,25.f,46,{.83f,.795f,.74f,1}},
+        SkylineSite{90,280,27.f,26.5f,48,{.64f,.75f,.83f,1}},
+        SkylineSite{96,145,26.5f,25.f,40,{.73f,.835f,.86f,1}},
+        // Mid-rise rows sit between the waterfront and the taller inland skyline.
+        SkylineSite{54,55,22.4f,18.3f,21,{.64f,.75f,.83f,1}},
+        SkylineSite{19,29,20.8f,19.5f,25,{.78f,.81f,.82f,1}},
+        SkylineSite{88,117,21.5f,17.4f,24,{.68f,.78f,.86f,1}},
+        SkylineSite{62,63,18.9f,16.9f,19,{.80f,.76f,.70f,1}},
+        SkylineSite{93,112,22.0f,20.4f,23,{.68f,.77f,.82f,1}},
+        SkylineSite{97,163,20.5f,19.0f,18,{.74f,.79f,.84f,1}},
+        SkylineSite{120,158,24.3f,19.8f,26,{.72f,.81f,.88f,1}},
+        SkylineSite{11,12,22.8f,21.5f,27,{.65f,.73f,.80f,1}}
+    };
+    for (unsigned index=0;index<skyline.size();++index) {
+        const auto& site=skyline[index];
+        const auto& road=city.streetBetween(site.from,site.to);
+        const unsigned seed=176731u+index*311u;
+        const auto doorOffset=[&](float width) {
+            const auto grid=facadeGrid(width,BuildingKind::Tower,seed);
+            return grid.bay(grid.door).center();
+        };
+        const auto selectPlot=[&]() -> std::optional<Parcel> {
+            for (float scale:{1.f,.86f}) {
+                for (float position:{.54f,.39f,.69f,.25f,.80f}) {
+                    for (float side:{1.f,-1.f}) {
+                        const auto plot=streetSide(road,position*road.length,side,site.width*scale,site.depth*scale,1.89f);
+                        if (city.landUse(plot.center)==LandUse::City && fits(plot) &&
+                            accessFor(plot,road,doorOffset(plot.width))) return plot;
+                    }
+                }
+            }
+            return std::nullopt;
+        };
+        auto plot=selectPlot();
+        if (!plot) continue;
+        BuildingDesign design{BuildingKind::Tower,site.color,site.floors,4.05f,1.f,TowerStyle::Standard,{}};
+        if (!prepareFoundation(*plot,design)) continue;
+        const auto access=accessFor(*plot,road,doorOffset(plot->width));
+        if (!access) continue;
+        design.towerStyle=std::array{TowerStyle::Finned,TowerStyle::OpenCrown,TowerStyle::Braced}[index%3u];
+        place(*plot,SceneryLayer::Main,[&] { building(a,plot->width,plot->depth,design,seed,true,false); });
+        place(*plot,SceneryLayer::ArchitectureDetail,[&] { building(a,plot->width,plot->depth,design,seed,true,true); });
+        place(*plot,SceneryLayer::CloseDetail,[&] { streetElevationFront(a,plot->width,plot->depth,design,seed); });
+        ++a.art.refinedFronts;
+        recordBuilding(*plot,{*plot,{}},design,*access,seed,streetId(road));
+    }
+    for (int pass=0;pass<3;++pass) {
+        for (unsigned i=0;i<city.streets().size();++i) {
+            const auto& road=city.streets()[i];
+            if (a.loadHeartbeat && i%16u==0u) a.loadHeartbeat();
+            if (a.deferred && i%32u==0u) a.finishClusters();
+            if (road.plannedNeighborhood || road.kind==StreetKind::Bridge || road.rampDirection ||
+                (road.outskirts && pass>=2)) continue;
+            const bool compact=road.outskirts;
+            const bool avenue=road.kind==StreetKind::Avenue;
+            if ((pass==0 && !avenue) || (pass==1 && avenue))
+                continue;
+            const float blockDensity=city.urbanDensity(road.at(road.length*.5f,0.f));
+            const float coreInfill=smooth((blockDensity-.56f)/.38f);
+            for (float side:{-1.f,1.f}) {
+                const float step=road.outskirts?(avenue?32.f:44.f):
+                    pass==2?rf::mix(16.1f,14.4f,coreInfill):avenue?25.6f:19.8f;
+                const float phase=pass==2?step*.49f:random01(i*2539u+127u)*4.78f;
+                const float first=city.junctions()[road.junctions[0]].radius+6.f;
+                const float last=road.length-city.junctions()[road.junctions[1]].radius-6.f;
+                for (float along=first+phase;along<last;along+=step) {
+                    const unsigned seed=i*17957u+unsigned(along*97.f)+(side<0.f?12777u:531u)+unsigned(pass)*77377u;
+                    const V3 verge=road.at(along,side*(road.halfWidth+12.f));
+                    const auto use=city.landUse(verge);
+                    if (use==LandUse::Civic) continue;
+                    const float core=city.urbanDensity(verge);
+                    const bool orchard=use==LandUse::Orchard;
+                    const bool suburban=use!=LandUse::City;
+                    const bool services=use!=LandUse::Orchard && (verge.z<-186.f || districtAt(city,verge)==District::Foundry);
+                    const float select=random01(seed+167u);
+                    const bool rural=road.outskirts && core<.13f;
+                    if (road.outskirts && random01(seed+7103u)>.07f+.85f*smooth(core/.42f)) continue;
+                    BuildingKind kind=BuildingKind::House;
+                    if (rural) {
+                        if (select<.52f) kind=BuildingKind::Workshop;
+                    } else if (orchard) {
+                        // Keep the orchard rows intact beyond the houses and farm workshops along the roadside.
+                        if ((road.kind==StreetKind::Orchard && pass==2) ||
+                            (road.kind==StreetKind::Orchard && select>.68f)) continue;
+                        kind=select<.18f?BuildingKind::Workshop:
+                             select<.25f && road.kind!=StreetKind::Orchard?BuildingKind::Shop:BuildingKind::House;
+                    } else if (suburban) {
+                        kind=services && select<.19f?BuildingKind::Workshop:
+                            avenue && select<.25f?BuildingKind::Shop:select<.33f?BuildingKind::Rowhouse:
+                            avenue && select>.88f?BuildingKind::Apartments:BuildingKind::House;
+                    } else {
+                        const float towers=!compact && pass<2 && core>.64f?(avenue?.29f:.125f)*core:0.f;
+                        if (select<towers) kind=BuildingKind::Tower;
+                        else if (select<.24f && services && core<.55f) kind=BuildingKind::Workshop;
+                        else if (select<.35f && (core>.39f || avenue)) kind=BuildingKind::Office;
+                        else if (select<.54f && (avenue || seed%3u!=0u)) kind=BuildingKind::Shop;
+                        else if (select<.79f) kind=BuildingKind::Apartments;
+                        else kind=BuildingKind::Rowhouse;
+                    }
+                    struct Shape {
+                        float width,depth,span,floorHeight;
+                        int minFloors,variedFloors;
+                        std::array<Color,3> paint;
+                    };
+                    constexpr std::array<Shape,7> styles{{
+                        {8.1f,8.4f,5.f,2.91f,1,2,{{{.78f,.89f,.85f,1},{.81f,.65f,.50f,1},{.66f,.74f,.86f,1}}}},
+                        {8.3f,12.f,6.f,3.32f,2,3,{{{.86f,.74f,.63f,1},{.79f,.62f,.52f,1},{.62f,.56f,.50f,1}}}},
+                        {12.1f,14.f,9.f,3.41f,3,5,{{{.86f,.78f,.70f,1},{.60f,.69f,.78f,1},{.74f,.59f,.49f,1}}}},
+                        {10.3f,11.9f,7.f,4.02f,2,4,{{{.93f,.82f,.65f,1},{.74f,.70f,.65f,1},{.61f,.75f,.71f,1}}}},
+                        {11.8f,12.f,8.f,4.59f,1,2,{{{.79f,.61f,.44f,1},{.66f,.77f,.74f,1},{.64f,.71f,.82f,1}}}},
+                        {12.7f,13.1f,8.f,3.69f,4,7,{{{.73f,.84f,.87f,1},{.68f,.75f,.73f,1},{.84f,.86f,.72f,1}}}},
+                        {21.f,22.f,6.2f,3.98f,24,24,{{{.69f,.83f,.87f,1},{.83f,.76f,.61f,1},{.74f,.76f,.86f,1}}}}
+                    }};
+                    const auto& style=styles[unsigned(kind)];
+                    const float fullWidth=style.width+style.span*random01(seed+711u);
+                    const float fullDepth=style.depth+style.span*random01(seed+2381u);
+                    const float setback=kind==BuildingKind::House?3.1f+random01(seed+453u)*3.1f:
+                        kind==BuildingKind::Workshop?4.f:2.05f;
+                    auto plot=streetSide(road,along,side,fullWidth,fullDepth,setback);
+                    if (!fits(plot)) {
+                        if (suburban) continue;
+                        plot=streetSide(road,along,side,fullWidth*.86f,fullDepth*.80f,setback);
+                        if (!fits(plot)) continue;
+                    }
+                    const int extra=kind==BuildingKind::Office?14:kind==BuildingKind::Apartments?9:
+                        kind==BuildingKind::Shop?7:kind==BuildingKind::Rowhouse?4:0;
+                    const int levels=rural?1:style.minFloors+int(random01(seed+5791u)*float(style.variedFloors))+
+                        int(core*float(extra)*(suburban?.38f:1.f));
+                    const float shade=compact?.88f+.061f*float(seed/4817u%5u):.86f+.27f*random01(seed+3271u);
+                    const Color coat=colored(style.paint[(seed/13u)%style.paint.size()],shade);
+                    BuildingDesign design{kind,coat,levels,style.floorHeight,1.f,TowerStyle::Standard,{}};
+                    if (!prepareFoundation(plot,design)) continue;
+                    const auto footprint=planFootprint(plot,kind,rural,seed);
+                    const auto& body=footprint.main;
+                    const float width=body.width,depth=body.depth;
+                    const auto facade=facadeGrid(width,kind,seed);
+                    // The shared neighbourhood models all use the same odd
+                    // prototype door side, regardless of the exterior palette.
+                    const float door=compact?-.18f*width:facade.bay(facade.door).center();
+                    const auto access=accessFor(body,road,door);
+                    if (!access) continue;
+                    design.roof=planRoof(kind,width,depth,seed,rural);
+                    if (kind==BuildingKind::Tower)
+                        design.towerStyle=std::array{TowerStyle::Standard,TowerStyle::Finned,TowerStyle::Standard,
+                            TowerStyle::OpenCrown,TowerStyle::Braced,TowerStyle::Standard}[seed/513u%6u];
+                    const bool detail=!rural;
+                    if (compact) neighborhoodModels.place(body,design,seed);
+                    else place(body,SceneryLayer::Main,[&] { building(a,width,depth,design,seed,detail,false); });
+                    if (footprint.rearWing) {
+                        const auto& wing=*footprint.rearWing;
+                        if (compact) neighborhoodModels.place(wing,design,seed,true);
+                        else place(wing,SceneryLayer::Main,[&] { buildRearWing(a,wing.width,wing.depth,design,seed); });
+                    }
+                    if (compact) {
+                        ++a.art.refinedFronts;
+                        recordBuilding(plot,footprint,design,*access,seed,i,true);
+                        if (!rural && width>=8.8f && design.height()<=22.f &&
+                            (kind==BuildingKind::Shop || kind==BuildingKind::Workshop || kind==BuildingKind::Office))
+                            advertisingRoofs.push_back({body,design.height(),seed});
+                        continue;
+                    }
+                    const auto frontage=[&a,body,width,depth,design,seed] {
+                        placeParcel(a,body,SceneryLayer::CloseDetail,[&] { streetElevationFront(a,width,depth,design,seed); });
+                    };
+                    if (a.deferred) a.deferred->add(body.center,frontage);
+                    else frontage();
+                    ++a.art.refinedFronts;
+                    place(body,SceneryLayer::ArchitectureDetail,[&] {
+                        buildingFacadeFixtures(a,width,depth,design,seed);
+                        if (kind==BuildingKind::Shop) {
+                            const auto district=districtAt(city,plot.center);
+                            streetFront(a,width,depth,seed,district);
+                            storefront(a,width,depth,design.height(),seed,district);
+                        }
+                    });
+                    const auto interiors=[&a,&city,body,width,depth,design,kind,seed,detail,setback,door,orchard,coat] {
+                        placeParcel(a,body,SceneryLayer::ArchitectureDetail,[&] {
+                            building(a,width,depth,design,seed,detail,true,false);
+                            if (detail && (kind==BuildingKind::House || kind==BuildingKind::Rowhouse)) {
+                                const auto yard=[&](float x,float z) {
+                                    const auto p=body.at(x,z);
+                                    return V3{x,city.elevation(p.x,p.z)-body.center.y+.032f,z};
+                                };
+                                const float edge=depth*.5f,sidewalk=edge+setback;
+                                const auto garden=[&](float left,float right) {
+                                    const float stride=(sidewalk-edge)/4.f;
+                                    for (int slice=0;slice<4;++slice) {
+                                        const float near=edge+stride*float(slice),far=near+stride;
+                                        const Color tone=colored({.88f,.91f,.81f,1},.89f+.08f*float(slice%2));
+                                        a.bucket[orchard?OrchardLawn:Lawn].quad(yard(left,near),yard(right,near),yard(right,far),
+                                            yard(left,far),tone,{0,1,0});
+                                    }
+                                };
+                                garden(-width*.49f,door-.89f);
+                                garden(door+.89f,width*.49f);
+                                for (float x:{-.38f,.37f}) {
+                                    if (std::abs(x*width-door)<1.32f) continue;
+                                    auto p=yard(x*width,depth*.5f+.61f);
+                                    a.cube(Timber,p+V3{0,.195f,0},{.88f,.38f,.56f},colored(coat,.80f));
+                                    foliageCluster(a,p+V3{0,.48f,0},.35f,seed+unsigned(x>0),{.81f,.88f,.55f,1});
+                                }
+                            }
+                        });
+                    };
+                    if (a.deferred) a.deferred->add(body.center,interiors);
+                    else interiors();
+                    recordBuilding(plot,footprint,design,*access,seed,i);
+                    if (detail && width>=8.8f && design.height()<=22.f &&
+                        (kind==BuildingKind::Shop || kind==BuildingKind::Workshop || kind==BuildingKind::Office))
+                        advertisingRoofs.push_back({body,design.height(),seed});
+                }
+            }
+        }
+    }
+
+    struct InfillStyle {
+        BuildingKind kind;
+        float width,depth,floorHeight;
+        int floors,variety;
+        std::array<Color,3> palette;
+    };
+    constexpr std::array infillStyles{
+        InfillStyle{BuildingKind::Rowhouse,13.f,12.f,3.15f,2,3,
+            {{{.84f,.72f,.62f,1},{.67f,.54f,.49f,1},{.72f,.73f,.68f,1}}}},
+        InfillStyle{BuildingKind::Apartments,20.f,16.f,3.28f,4,4,
+            {{{.74f,.79f,.79f,1},{.86f,.77f,.64f,1},{.79f,.62f,.53f,1}}}},
+        InfillStyle{BuildingKind::Shop,17.f,14.f,3.83f,2,3,
+            {{{.79f,.76f,.65f,1},{.68f,.78f,.77f,1},{.82f,.66f,.55f,1}}}},
+        InfillStyle{BuildingKind::Office,21.f,19.f,3.62f,4,5,
+            {{{.68f,.78f,.84f,1},{.75f,.84f,.81f,1},{.85f,.81f,.75f,1}}}},
+        InfillStyle{BuildingKind::Workshop,19.f,18.f,4.14f,1,2,
+            {{{.66f,.75f,.75f,1},{.81f,.68f,.54f,1},{.76f,.78f,.72f,1}}}}
+    };
+    const auto urbanPlot=[&](const Parcel& plot) {
+        if (city.landUse(plot.center)!=LandUse::City || city.waterDistance(plot.center.x,plot.center.z)<20.f ||
+            !fits(plot)) return false;
+        const int across=std::max(2,int(std::ceil(plot.width/4.f)));
+        const int back=std::max(2,int(std::ceil(plot.depth/4.f)));
+        for (int x=0;x<=across;++x) for (int z=0;z<=back;++z) {
+            const auto p=plot.at((float(x)/float(across)-.5f)*(plot.width+1.6f),
+                (float(z)/float(back)-.5f)*(plot.depth+1.8f));
+            if (city.landUse(p)!=LandUse::City || city.waterDistance(p.x,p.z)<17.f ||
+                city.sidewalkClearance(p)<.95f) return false;
+        }
+        return true;
+    };
+    const auto dressFrontage=[&](const Parcel& plot,const BuildingDesign& design,unsigned seed) {
+        const auto render=[&a,plot,design,seed] {
+            placeParcel(a,plot,SceneryLayer::CloseDetail,[&] { frontageDetail(a,plot,design,seed); });
+        };
+        if (a.deferred) a.deferred->add(plot.center,render);
+        else render();
+    };
+    // Fit each remaining gap from its curb. The second pass uses smaller
+    // footprints on both the established and newly connected streets.
+    for (unsigned pass=0;pass<2u;++pass) {
+        for (unsigned i=0;i<city.streets().size();++i) {
+            const auto& road=city.streets()[i];
+            if (a.loadHeartbeat && i%16u==0u) a.loadHeartbeat();
+            if (a.deferred && i%32u==0u) a.finishClusters();
+            if ((pass==0u && !road.plannedNeighborhood) || road.outskirts || road.rampDirection ||
+                road.kind==StreetKind::Bridge || road.kind==StreetKind::Drag || road.circuit!=CircuitSection::None)
+                continue;
+            const float first=city.junctions()[road.junctions[0]].radius+4.3f;
+            const float last=road.length-city.junctions()[road.junctions[1]].radius-4.3f;
+            if (last-first<8.5f) continue;
+            const bool avenue=road.kind==StreetKind::Avenue;
+            const float spacing=pass==0u?(avenue?21.5f:17.2f):10.7f;
+            const int count=std::max(1,int(std::round((last-first)/spacing)));
+            const float slotWidth=(last-first)/float(count);
+            for (float side:{-1.f,1.f}) for (int slot=0;slot<count;++slot) {
+                const unsigned seed=i*26171u+pass*85933u+unsigned(slot)*14731u+(side>0.f?9749u:2903u);
+                const float along=rf::mix(first,last,(float(slot)+rf::mix(.37f,.63f,random01(seed)))/float(count));
+                const auto curb=road.at(along,side*(road.halfWidth+road.vergeWidth(along,side)));
+                const float density=city.urbanDensity(curb);
+                const float pick=random01(seed+5171u);
+                const unsigned style=avenue && pass==0u?(pick<.27f?2u:pick<.42f+.38f*density?3u:1u):
+                    pick<.41f-.21f*density?0u:pick<.75f+.16f*density?1u:pick<.87f?2u:4u;
+                const auto& choice=infillStyles[style];
+                const float width=std::min(choice.width*rf::mix(.88f,1.23f,random01(seed+421u)),slotWidth-1.6f);
+                const float depth=choice.depth*rf::mix(.85f,1.23f,random01(seed+1297u))*(pass==0u?1.f:.74f);
+                const float setback=rf::mix(1.95f,3.8f,random01(seed+1937u));
+                auto plot=streetSide(road,along,side,width,depth,setback);
+                if (!urbanPlot(plot)) {
+                    plot=streetSide(road,along,side,std::max(6.6f,width*.81f),depth*.82f,setback);
+                    if (!urbanPlot(plot)) continue;
+                }
+                const int levels=choice.floors+int(random01(seed+317u)*float(choice.variety))+
+                    int(density*float(style==3u && pass==0u?11:style==1u?3:1));
+                const auto hue=colored(choice.palette[seed/29u%choice.palette.size()],
+                    rf::mix(.84f,1.13f,random01(seed+9397u)));
+                BuildingDesign design{choice.kind,hue,levels,choice.floorHeight,1.f,TowerStyle::Standard,{}};
+                if (!prepareFoundation(plot,design)) continue;
+                const auto layout=planFootprint(plot,choice.kind,false,seed);
+                const auto& body=layout.main;
+                const auto access=accessFor(body,road,body.width*(seed%2u==0u?.18f:-.18f));
+                if (!access) continue;
+                design.roof=planRoof(choice.kind,body.width,body.depth,seed,false);
+                neighborhoodModels.place(body,design,seed,false,true);
+                if (layout.rearWing) neighborhoodModels.place(*layout.rearWing,design,seed,true,true);
+                dressFrontage(body,design,seed);
+                ++a.art.refinedFronts;
+                recordBuilding(plot,layout,design,*access,seed,i,true);
+            }
+        }
+    }
+
+    constexpr std::array homePaint{
+        Color{.92f,.85f,.70f,1},Color{.75f,.84f,.86f,1},Color{.84f,.72f,.60f,1},
+        Color{.70f,.77f,.65f,1},Color{.83f,.77f,.72f,1},Color{.84f,.84f,.76f,1}
+    };
+    const auto placeOuterLot=[&](const CityStreet& road,unsigned street,float along,float side,
+                                 unsigned seed,float spread,float slotWidth,bool pocket) {
+        const float width=std::min(slotWidth-.92f,(pocket?rf::mix(7.7f,6.1f,spread):
+            rf::mix(10.2f,8.35f,spread))*rf::mix(.87f,1.10f,random01(seed+637u)));
+        const float depth=std::min(13.45f,(pocket?rf::mix(9.8f,7.8f,spread):rf::mix(12.9f,10.3f,spread))*
+            rf::mix(.89f,1.18f,random01(seed+927u)));
+        const float setback=(pocket?rf::mix(1.95f,3.8f,spread):rf::mix(3.1f,6.25f,spread))*
+            rf::mix(.86f,1.14f,random01(seed+2591u));
+        if (width<5.4f) return false;
+        auto plot=streetSide(road,along,side,width,depth,setback);
+        const float yard=setback-.83f;
+        const Parcel lot{plot.center+plot.front*(yard*.5f),plot.front,plot.right,
+            plot.width+.48f,plot.depth+yard};
+        const float margin=std::hypot(lot.width,lot.depth)*.5f;
+        if (lots.occupied(lot) || city.highway().reserves(lot.center,margin+1.6f) ||
+            city.occupiesService(lot.center,margin+1.1f) || !fits(plot)) return false;
+        for (float x:{-.5f,.5f}) for (float z:{-.5f,.5f}) {
+            const auto corner=lot.at(x*lot.width,z*lot.depth);
+            if (city.insideBeltway(corner) || city.sidewalkClearance(corner)<.18f ||
+                city.waterDistance(corner.x,corner.z)<9.f || (pocket && city.landUse(corner)!=LandUse::Meadow))
+                return false;
+        }
+        const bool market=!pocket && road.kind!=StreetKind::Orchard && seed%14u==0u;
+        const auto kind=market?BuildingKind::Shop:BuildingKind::House;
+        const int levels=1+int(!pocket && random01(seed+8101u)<rf::mix(.66f,.11f,spread));
+        const auto color=colored(homePaint[seed/17u%homePaint.size()],rf::mix(.88f,1.04f,random01(seed+5323u)));
+        BuildingDesign design{kind,color,levels,
+            market?3.46f:rf::mix(2.83f,3.06f,random01(seed+4831u)),1.f,TowerStyle::Standard,{}};
+        if (!prepareFoundation(plot,design)) return false;
+        const auto access=accessFor(plot,road,width*(seed%2u==0u?.18f:-.18f));
+        if (!access) return false;
+        design.roof=planRoof(kind,width,depth,seed,true);
+        // Share compact roof and wall meshes across suburban blocks and stream
+        // the entrances separately, just as on the established urban frontage.
+        neighborhoodModels.place(plot,design,seed,false,true);
+        dressFrontage(plot,design,seed);
+        recordBuilding(lot,{plot,{}},design,*access,seed,street,true);
+        a.art.mapBuildings.back().suburbanHouse=!market;
+        ++a.art.refinedFronts;
+        return true;
+    };
+    // Establish the regular lots before fitting narrower cottages into any
+    // dry frontage between them. Green reserves can keep the smaller gaps.
+    for (const bool pocket:{false,true}) {
+        for (unsigned i=0;i<city.streets().size();++i) {
+            const auto& road=city.streets()[i];
+            if (!road.outskirts || road.rampDirection || road.kind==StreetKind::Bridge ||
+                road.kind==StreetKind::Drag || road.circuit!=CircuitSection::None) continue;
+            if (a.loadHeartbeat && i%16u==0u) a.loadHeartbeat();
+            if (a.deferred && i%32u==0u) a.finishClusters();
+            const float first=city.junctions()[road.junctions[0]].radius+(pocket?5.8f:7.8f);
+            const float last=road.length-city.junctions()[road.junctions[1]].radius-(pocket?6.2f:8.2f);
+            if (last-first<7.f) continue;
+            const auto middle=road.at((first+last)*.5f);
+            const float spread=smooth((std::hypot(middle.x,middle.z)-2050.f)/2690.f);
+            const float spacing=pocket?rf::mix(7.8f,10.2f,spread):rf::mix(13.9f,22.7f,spread);
+            const auto slots=std::max(1u,unsigned(std::lround((last-first)/spacing)));
+            const float slotWidth=(last-first)/float(slots);
+            for (unsigned slot=0;slot<slots;++slot) for (float side:{-1.f,1.f}) {
+                const unsigned seed=i*23081u+slot*3359u+(side>0.f?14251u:3191u)+(pocket?47017u:0u);
+                const float along=first+(float(slot)+rf::mix(.39f,.61f,random01(seed)))*slotWidth;
+                for (const float shift:{0.f,slotWidth*.27f,-slotWidth*.27f}) {
+                    const float position=along+shift;
+                    if (position<first || position>last) continue;
+                    const auto curb=road.at(position,side*(road.halfWidth+road.vergeWidth(position,side)));
+                    if (city.insideBeltway(curb) || city.occupiesService(curb,2.2f) ||
+                        (pocket && city.landUse(curb)!=LandUse::Meadow)) continue;
+                    if (placeOuterLot(road,i,position,side,seed,spread,slotWidth,pocket)) break;
+                }
+            }
+        }
+    }
+
+    // Drain the building batches before making parks. The park search can
+    // populate many small blocks and should not retain all of their meshes at once.
+    a.finishClusters();
+    const auto recreation=[&](const Parcel& plot,const Frontage& access,unsigned seed,unsigned street,bool urban) {
+        lots.insert(plot);
+        paveAccess(access,ParkGravel,false);
+        a.art.mapRecreation.push_back({plot.center,plot.front,plot.right,plot.width*.5f,plot.depth*.5f,
+            access.line,street});
+        if (a.deferred) {
+            recreationPark(a,city,plot,seed,urban,false,true);
+            a.deferred->add(plot.center,[&a,&city,plot,seed,urban] {
+                recreationPark(a,city,plot,seed,urban,true,false);
+            });
+        } else {
+            recreationPark(a,city,plot,seed,urban,true,true);
+        }
+        if (a.art.mapRecreation.size()%96u==0u) a.finishClusters();
+    };
+    // Take the largest remaining street-connected plots first, then fit
+    // pocket parks into gaps. Keep civic grounds, orchards and race verges.
+    constexpr std::array parkSizes{
+        std::array{24.f,30.f},std::array{18.f,22.f},std::array{10.8f,13.4f}
+    };
+    const auto recreationStreet=[](const CityStreet& road) {
+        return !road.rampDirection && road.kind!=StreetKind::Bridge && road.kind!=StreetKind::Drag &&
+            road.circuit==CircuitSection::None;
+    };
+    const auto parkFits=[&](const Parcel& plot,LandUse use) {
+        if (city.landUse(plot.center)!=use || !fits(plot)) return false;
+        for (const float x:{-1.f,1.f}) for (const float z:{-1.f,1.f}) {
+            const auto corner=plot.at(x*plot.width*.5f,z*plot.depth*.5f);
+            if (city.landUse(corner)!=use ||
+                std::abs(city.elevation(corner.x,corner.z)-plot.center.y)>3.75f) return false;
+        }
+        return true;
+    };
+    for (unsigned i=0;i<city.streets().size();++i) {
+        const auto& road=city.streets()[i];
+        if (a.loadHeartbeat && i%16u==0u) a.loadHeartbeat();
+        if (!recreationStreet(road)) continue;
+        const float first=city.junctions()[road.junctions[0]].radius+6.f;
+        const float last=road.length-city.junctions()[road.junctions[1]].radius-6.f;
+        if (last-first<11.f) continue;
+        const float slotSpacing=road.outskirts?117.f:59.f;
+        const auto count=std::max(1u,unsigned(std::ceil((last-first)/slotSpacing)));
+        const float width=(last-first)/float(count);
+        for (unsigned slot=0;slot<count;++slot) for (const float side:{-1.f,1.f}) {
+            const unsigned seed=i*37591u+slot*12739u+(side>0.f?2909u:4703u);
+            const float along=first+(float(slot)+rf::mix(.34f,.66f,random01(seed)))*width;
+            const auto use=city.landUse(road.at(along,side*(road.halfWidth+8.f)));
+            if (use==LandUse::Civic || use==LandUse::Orchard) continue;
+            const auto parkPlot=[&]() -> std::optional<std::pair<Parcel,Frontage>> {
+                for (const auto& size:parkSizes) {
+                    if (size[0]>width+1.f) continue;
+                    for (const float shift:{0.f,-.20f,.20f}) for (const float setback:{2.2f,9.1f,20.2f}) {
+                        const float station=std::clamp(along+shift*width,first,last);
+                        const auto plot=streetSide(road,station,side,size[0],size[1],setback);
+                        if (!parkFits(plot,use)) continue;
+                        if (const auto access=accessFor(plot,road,0.f,25.f,.96f))
+                            return std::pair{plot,*access};
+                    }
+                }
+                return {};
+            };
+            const auto park=parkPlot();
+            if (park) recreation(park->first,park->second,seed,i,use==LandUse::City);
+        }
+    }
+    // Sample the remaining frontage on a short interval. Expand the first
+    // unobstructed pocket to the largest green that still owns a clear path.
+    constexpr std::array pocketSizes{
+        std::array{12.2f,17.1f},std::array{9.5f,12.4f},
+        std::array{7.3f,9.1f},std::array{5.7f,7.2f}
+    };
+    for (unsigned i=0;i<city.streets().size();++i) {
+        const auto& road=city.streets()[i];
+        if (a.loadHeartbeat && i%16u==0u) a.loadHeartbeat();
+        if (!recreationStreet(road)) continue;
+        const float first=city.junctions()[road.junctions[0]].radius+4.f;
+        const float last=road.length-city.junctions()[road.junctions[1]].radius-4.f;
+        for (const float side:{-1.f,1.f}) {
+            for (float station=first;station<=last;station+=4.65f) {
+                const auto curb=road.at(station,side*(road.halfWidth+road.vergeWidth(station,side)+.25f));
+                const auto use=city.landUse(curb);
+                if ((use!=LandUse::City && use!=LandUse::Meadow) || city.waterDistance(curb.x,curb.z)<8.f)
+                    continue;
+                const auto pocket=[&]() -> std::optional<std::pair<Parcel,Frontage>> {
+                    for (const float setback:{1.86f,8.7f,15.2f,22.3f}) {
+                        for (const auto& size:pocketSizes) {
+                            const auto plot=streetSide(road,station,side,size[0],size[1],setback);
+                            if (!parkFits(plot,use)) continue;
+                            if (const auto access=accessFor(plot,road,0.f,24.f,.72f))
+                                return std::pair{plot,*access};
+                        }
+                    }
+                    return {};
+                }();
+                if (!pocket) continue;
+                const unsigned seed=i*33791u+unsigned(station*97.f)+(side>0.f?6307u:1987u);
+                recreation(pocket->first,pocket->second,seed,i,use==LandUse::City);
+            }
+        }
+    }
+    // Close street-front gaps left between the larger parks. Include meadow
+    // frontages along farm roads, while leaving designated orchards intact.
+    std::vector<std::vector<std::pair<float,float>>> fronts(city.streets().size()*2u);
+    const auto occupyFront=[&](unsigned street,V3 face,V3 right,float width) {
+        const auto& road=city.streets()[street];
+        const auto l=road.project(face-right*width*.5f).along;
+        const auto r=road.project(face+right*width*.5f).along;
+        const bool rightSide=road.project(face).offset>=0.f;
+        fronts[street*2u+unsigned(rightSide)].emplace_back(std::min(l,r)-1.f,std::max(l,r)+1.f);
+    };
+    for (const auto& building:a.art.mapBuildings)
+        if (building.sourceStreet)
+            occupyFront(*building.sourceStreet,building.center+building.front*building.halfDepth,
+                building.right,building.halfWidth*2.f);
+    for (const auto& park:a.art.mapRecreation)
+        occupyFront(park.sourceStreet,park.center+park.front*park.halfDepth,park.right,park.halfWidth*2.f);
+    for (unsigned i=0;i<city.streets().size();++i) {
+        const auto& road=city.streets()[i];
+        if (a.loadHeartbeat && i%16u==0u) a.loadHeartbeat();
+        if (!recreationStreet(road)) continue;
+        const float first=city.junctions()[road.junctions[0]].radius+5.f;
+        const float last=road.length-city.junctions()[road.junctions[1]].radius-5.f;
+        for (const float side:{-1.f,1.f}) {
+            const auto& developed=fronts[i*2u+unsigned(side>0.f)];
+            for (float station=first;station<last;station+=4.f) {
+                if (std::ranges::any_of(developed,[&](const auto& piece) {
+                    return station>=piece.first && station<=piece.second;
+                })) continue;
+                const auto curb=road.at(station,side*(road.halfWidth+road.vergeWidth(station,side)+.25f));
+                const auto use=city.landUse(curb);
+                if ((use!=LandUse::City && use!=LandUse::Meadow) || city.waterDistance(curb.x,curb.z)<8.f)
+                    continue;
+                const auto pocket=[&]() -> std::optional<std::pair<Parcel,Frontage>> {
+                    for (const float shift:{0.f,-2.1f,2.1f}) for (const float setback:{2.2f,9.1f,14.4f,22.3f}) {
+                        const float along=std::clamp(station+shift,first,last);
+                        const auto plot=streetSide(road,along,side,5.7f,7.2f,setback);
+                        if (!parkFits(plot,use)) continue;
+                        if (const auto access=accessFor(plot,road,0.f,24.f,.72f))
+                            return std::pair{plot,*access};
+                    }
+                    return {};
+                }();
+                if (!pocket) continue;
+                const auto& park=pocket->first;
+                occupyFront(i,park.at(0.f,park.depth*.5f),park.right,park.width);
+                const unsigned seed=i*19543u+unsigned(station*83.f)+(side>0.f?173u:981u);
+                recreation(park,pocket->second,seed,i,use==LandUse::City);
+            }
+        }
+    }
+
+    std::vector<V3> screens;
+    const auto separated=[&](V3 point,float spacing) {
+        return std::none_of(screens.begin(),screens.end(),[&](V3 other) {
+            return rf::flatDistance(point,other)<spacing;
+        });
+    };
+    const auto erect=[&](const Rooftop& site,unsigned campaign) {
+        place(site.plot,SceneryLayer::Advertising,[&] {
+            rooftopAdvertisement(a,site.plot.width,site.plot.depth,site.height,campaign);
+        });
+        screens.push_back(site.plot.center);
+    };
+    // Give each main corridor a readable board near its own approach.
+    struct Corridor { unsigned from,to,campaign; float station; };
+    constexpr std::array districts{
+        Corridor{12,277,0,.48f},Corridor{83,279,2,.55f},Corridor{89,280,11,.48f},
+        Corridor{282,285,1,.55f},Corridor{4,5,4,.45f},Corridor{58,102,5,.54f},
+        Corridor{48,49,6,.48f},Corridor{241,242,7,.53f},Corridor{257,258,9,.46f},
+        Corridor{13,14,3,.49f},Corridor{164,156,1,.53f},Corridor{182,183,8,.55f}
+    };
+    for (const auto& site:districts) {
+        const auto& street=city.streetBetween(site.from,site.to);
+        const auto aim=street.at(street.length*site.station);
+        const Rooftop* best=nullptr;
+        float score=93.f;
+        for (const auto& roof:advertisingRoofs) {
+            const auto face=roof.plot.at(0.f,roof.plot.depth*.50f);
+            const float distance=rf::flatDistance(aim,face);
+            const float rank=distance+1.65f*std::max(0.f,roof.height-8.f);
+            if (rank>=score || rf::dot(roof.plot.front,aim-face)<distance*.41f ||
+                !separated(roof.plot.center,44.f)) continue;
+            best=&roof;
+            score=rank;
+        }
+        if (best) erect(*best,site.campaign);
+    }
+    for (const auto& site:advertisingRoofs) {
+        if (screens.size()>=32u) break;
+        if (site.seed%11u!=0u || !separated(site.plot.center,81.f)) continue;
+        erect(site,(site.seed/11u)%adAtlas.size());
+    }
+
+    for (unsigned k=0;k<city.junctions().size();++k) {
+        const auto& node=city.junctions()[k];
+        if (k%3u==1u || city.landUse(node.position)!=LandUse::City) continue;
+        const bool planned=std::ranges::all_of(node.streets,[&](unsigned street) {
+            return city.streets()[street].plannedNeighborhood;
+        });
+        if (planned && k%5u!=0u) continue;
+        for (int corner=0;corner<5;++corner) {
+            const auto seed=k*89171u+unsigned(corner)*1237u;
+            const float theta=rf::pi*.4f*float(corner)+6.28f*random01(k*2371u);
+            const float offset=node.radius+3.6f+2.9f*random01(seed+3u);
+            auto p=node.position+V3{std::cos(theta)*offset,0,std::sin(theta)*offset};
+            if (city.roadClearance(p)<2.4f || city.waterDistance(p.x,p.z)<5.f) continue;
+            const Parcel patch{p,{0,0,1},{1,0,0},5.0f,4.6f};
+            if (lots.occupied(patch)) continue;
+            p.y=city.elevation(p.x,p.z)-.13f;
+            tree(a,p,4.7f+random01(seed+11u)*3.5f,random01(seed+23u));
+            a.flush(SceneryLayer::Clutter);
+            break;
+        }
+    }
+    return lots;
+}
+
+} // namespace relay::scenery

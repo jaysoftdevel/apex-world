@@ -1,0 +1,116 @@
+#include "open_world.hpp"
+
+namespace relay {
+namespace {
+int promenadeCell(float coordinate) { return int(std::floor(coordinate/16.f)); }
+}
+
+void PromenadeGround::addTriangle(V3 a,V3 b,V3 c) {
+    const float area=rf::cross(b-a,c-a).y;
+    if (std::abs(area)<.0001f) return;
+    if (area<0.f) std::swap(b,c);
+    const auto index=unsigned(triangles_.size());
+    triangles_.insert(triangles_.end(),{a,b,c});
+    for (int x=promenadeCell(std::min({a.x,b.x,c.x}));x<=promenadeCell(std::max({a.x,b.x,c.x}));++x)
+        for (int z=promenadeCell(std::min({a.z,b.z,c.z}));z<=promenadeCell(std::max({a.z,b.z,c.z}));++z)
+            cells_[{x,z}].push_back(index);
+}
+void PromenadeGround::addQuad(V3 a,V3 b,V3 c,V3 d) {
+    addTriangle(a,b,c);
+    addTriangle(a,c,d);
+}
+std::optional<PromenadeGround::Top> PromenadeGround::top(float x,float z) const {
+    const auto cell=cells_.find({promenadeCell(x),promenadeCell(z)});
+    if (cell==cells_.end()) return {};
+    std::optional<Top> top;
+    for (const unsigned index:cell->second) {
+        const V3 a=triangles_[index],u=triangles_[index+1]-a,v=triangles_[index+2]-a;
+        const V3 normal=rf::cross(u,v),delta{x-a.x,0.f,z-a.z};
+        const float s=rf::cross(delta,v).y/normal.y,t=rf::cross(u,delta).y/normal.y;
+        constexpr float tolerance=.00002f;
+        if (s<-tolerance || t<-tolerance || s+t>1.f+tolerance) continue;
+        const float height=a.y+s*u.y+t*v.y;
+        if (!top || height>top->height) top=Top{height,rf::normalized(normal)};
+    }
+    return top;
+}
+
+OpenWorld::OpenWorld() {
+    tracks_.reserve(venueCount);
+    for (unsigned i=0;i<venueCount;++i) tracks_.emplace_back(Venue(i));
+    const auto& city=cityLayout();
+    // Existing checkpoints store the destination's index in this list.
+    constexpr unsigned firstFuel=9;
+    constexpr unsigned originalEvents=unsigned(Venue::OrchardEndurance)+1u;
+    constexpr unsigned firstRegionalInterchange=18;
+    waypoints_.resize(firstFuel+CityLayout::originalFuelCount);
+    waypoints_[0]=facilityWaypoint(Facility::Tuning);
+    waypoints_[5]=facilityWaypoint(Facility::MotorExchange);
+    waypoints_[6]=facilityWaypoint(Facility::SelectMotors);
+    waypoints_[7]=facilityWaypoint(Facility::Repair);
+    waypoints_[8]=facilityWaypoint(Facility::BodyWorks);
+    const auto& fuels=city.fuelSites();
+    for (unsigned i=0;i<CityLayout::originalFuelCount;++i) waypoints_[firstFuel+i]=fuelWaypoint(fuels[i]);
+    for (std::size_t i=0;i<tracks_.size();++i) {
+        const auto& course=tracks_[i];
+        const auto approach=course.at(-10.f);
+        const auto [position,heading]=city.recoveryPoint(approach.position,approach.tangent);
+        events_[i]={course.venue(),position,heading};
+    }
+    const auto eventWaypoint=[&](unsigned i) {
+        auto pin=roadWaypoint(events_[i].position);
+        pin.name=trackInfo(events_[i].venue).name;
+        pin.event=events_[i].venue;
+        return pin;
+    };
+    for (unsigned i=0;i<4u;++i) waypoints_[i+1]=eventWaypoint(i);
+    for (unsigned i=4u;i<originalEvents;++i) waypoints_.push_back(eventWaypoint(i));
+    const auto ramps=[&](bool regional) {
+        for (const auto& ramp:city.highway().sections()) {
+            if (!ramp.entrance || ramp.connector() || (ramp.interchange>=firstRegionalInterchange)!=regional) continue;
+            waypoints_.push_back({ramp.name,{ramp.street,ramp.approach},ramp.stations.front().center,false,false,{},{},true});
+        }
+    };
+    ramps(false);
+    waypoints_.push_back(facilityWaypoint(Facility::GrandTouring));
+    waypoints_.push_back(facilityWaypoint(Facility::Signature));
+
+    for (unsigned i=originalEvents;i<events_.size();++i) waypoints_.push_back(eventWaypoint(i));
+    ramps(true);
+    for (const auto& site:std::span(city.garages()).subspan(unsigned(Facility::Count)))
+        waypoints_.push_back(facilityWaypoint(site));
+    for (const auto& site:std::span(fuels).subspan(CityLayout::originalFuelCount))
+        waypoints_.push_back(fuelWaypoint(site));
+}
+Waypoint OpenWorld::facilityWaypoint(Facility kind) const {
+    return facilityWaypoint(cityLayout().facility(kind));
+}
+Waypoint OpenWorld::facilityWaypoint(const GarageSite& site) const {
+    return {site.label(),site.approach,site.stall(),true,false,site.kind,{}};
+}
+Waypoint OpenWorld::fuelWaypoint(const FuelSite& site) const {
+    return {site.name,site.approach,site.bay(),false,true,{},{}};
+}
+Waypoint OpenWorld::roadWaypoint(V3 position) const {
+    const auto& city=cityLayout();
+    const auto road=city.nearestRoad(position);
+    return {city.streets()[road.street].name,road,city.roadPosition(road),false,false,{},{}};
+}
+Venue OpenWorld::district(V3 position) const {
+    return std::min_element(events_.begin(),events_.begin()+4,[&](const auto& a,const auto& b) {
+        return rf::flatDistance(position,a.position)<rf::flatDistance(position,b.position);
+    })->venue;
+}
+std::optional<Venue> OpenWorld::nearbyEvent(V3 position) const {
+    float closest=eventRadius;
+    std::optional<Venue> venue;
+    for (const auto& start:events_) {
+        const float distance=rf::flatDistance(start.position,position);
+        if (distance<=closest && std::abs(start.position.y-position.y)<4.f) {
+            closest=distance;
+            venue=start.venue;
+        }
+    }
+    return venue;
+}
+}
