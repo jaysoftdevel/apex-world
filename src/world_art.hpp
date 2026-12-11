@@ -172,6 +172,7 @@ WorldArt buildCity(gfx::Renderer&,const OpenWorld&,const LoadingProgress& loadin
 enum class WorkshopRoom { Performance, Body, Paint, Repair, Count };
 WorldArt buildGarage(gfx::Renderer&,WorkshopRoom=WorkshopRoom::Performance,const GarageSite* site=nullptr);
 WorldArt buildShowroom(gfx::Renderer&,Facility);
+WorldArt buildShowcase(gfx::Renderer&);
 
 // The dispatcher must finish the GPU operation before it returns. CPU scenery
 // construction can run on a worker while the caller owns the graphics context.

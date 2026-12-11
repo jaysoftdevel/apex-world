@@ -1,6 +1,7 @@
 #include "facilities.hpp"
 #include "props.hpp"
 #include "materials.hpp"
+#include "studio_lighting.hpp"
 
 #include <cstdio>
 #include <frontier/platform.hpp>
@@ -379,26 +380,19 @@ WorldArt buildGarage(gfx::Renderer& renderer,WorkshopRoom room,const GarageSite*
     a.art.environment=lighting();
     a.art.environment.atmosphere.enabled=false;
     auto& e=a.art.environment;
-    e.fogDensity=0; e.sunDirection={-.50f,.85f,.39f}; e.sunIntensity=paint?1.38f:2.25f;
-    e.sunColor={.99f,.95f,.88f,1}; e.skyColor={.31f,.35f,.40f,1}; e.ambientIntensity=.78f; e.shadowDistance=30;
+    e.fogDensity=0; e.sunDirection={-.50f,.85f,.39f}; e.sunIntensity=paint?.81f:1.04f;
+    e.sunColor={.99f,.95f,.88f,1}; e.skyColor={.29f,.33f,.39f,1}; e.ambientIntensity=.78f; e.shadowDistance=30;
     e.sunAngularRadius=.048f;
     e.imageLightingWeight=.82f;
-    constexpr int w=128,h=64;
-    std::vector<float> hdri(w*h*3);
-    for (int y=0;y<h;++y) {
-        for (int x=0;x<w;++x) {
-            const float t=float(y)/h, theta=2.f*rf::pi*float(x)/w;
-            const float broad=std::pow(std::max(0.f,std::cos(theta-.8f)),18.f)*std::exp(-std::pow((t-.37f)*9.0f,2.f));
-            const float narrow=std::pow(std::max(0.f,std::cos(theta+1.95f)),30.f)*std::exp(-std::pow((t-.31f)*14.f,2.f));
-            const float strip=std::exp(-std::pow((t-.48f)*28.f,2.f))*(.5f+.5f*std::cos(theta*3.f));
-            const auto i=std::size_t((y*w+x)*3);
-            const float bounce=.12f+.11f*std::sin(t*rf::pi);
-            hdri[i]=bounce+2.20f*broad+1.07f*narrow+strip*.52f;
-            hdri[i+1]=bounce*.94f+2.34f*broad+.82f*narrow+strip*.66f;
-            hdri[i+2]=bounce*.87f+2.55f*broad+.61f*narrow+strip*.78f;
-        }
-    }
-    e.image=renderer.createEnvironment(w,h,hdri,2.65f);
+    e.imageBackgroundWeight=0.f;
+    const float colorTemperature=paint?6350.f:5020.f;
+    const std::array panels{
+        StudioPanel{{-3.68f,4.90f,1.97f},.62f,1.54f,colorTemperature,482.f,3.18f,NeutralDiffuser},
+        StudioPanel{{2.77f,4.81f,-1.23f},.66f,1.76f,colorTemperature+650.f,533.f,3.26f,CoolDiffuser},
+        StudioPanel{{0,5.25f,-5.70f},1.26f,.55f,paint?5720.f:3980.f,338.f,2.21f,NeutralDiffuser},
+        StudioPanel{{0,5.31f,5.63f},1.26f,.55f,colorTemperature,376.f,2.34f,NeutralDiffuser},
+    };
+    installStudioLights(a,panels,{0,.77f,0},{.153f,.16f,.178f,1});
     a.art.probes.push_back({500u+role,{0,2.15f,-1.3f},{20.f,9.f,14.f},0,180,2.7f});
     const auto epoxy=bakeSurfaceMaps(renderer,384,.63f,[paint,bodyShop,performance](float u,float v,uint32_t seed) {
         const float fine=random01(seed*3491u),dust=tileNoise(u,v,19,17,7139u);
@@ -455,12 +449,6 @@ WorldArt buildGarage(gfx::Renderer& renderer,WorkshopRoom room,const GarageSite*
         a.cube(White,{x,-.035f,0},{.053f,.028f,25.f},{.56f,.60f,.58f,1});
         for (int i=-4;i<=4;++i)
             a.cube(Accent,{x-std::copysign(.48f,x),-.033f,float(i)*.67f},{.37f,.028f,.076f},{.94f,.87f,.62f,1},.43f);
-    }
-    for (float x:{-5.0f,0.f,5.0f}) {
-        for (float z:{-4.f,4.f}) {
-            const V3 p{x,5.65f,z};
-            a.cube(Glow,p,{2.56f,.073f,1.13f},{.66f,.83f,1,1});
-        }
     }
     a.finish[Paving].roughness=.69f;
     bindFinish(a,Paving,epoxy,3.8f,.41f,{52.f,.19f,.26f,.24f});

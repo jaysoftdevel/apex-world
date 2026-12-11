@@ -39,12 +39,14 @@ add_library(relay-world STATIC
     src/scenery/recreation_parks.cpp
     src/scenery/road_signs.cpp
     src/scenery/road_surface.cpp
+    src/scenery/showcase.cpp
     src/scenery/sign_atlas.cpp
     src/scenery/storefronts.cpp
     src/scenery/street_furniture.cpp
     src/scenery/street_materials.cpp
     src/scenery/street_props.cpp
     src/scenery/streets.cpp
+    src/scenery/studio_lighting.cpp
     src/scenery/terrain.cpp
     src/scenery/tower_roofs.cpp
     src/scenery/vegetation.cpp
