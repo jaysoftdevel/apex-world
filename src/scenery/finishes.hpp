@@ -33,12 +33,13 @@ enum Finish { Shoulder, Ground, White, Vermilion, Accent, Charcoal, Steel, Cemen
               FacadeZincClerestory, FacadeWarehouse, FacadePrecastRibbon,
               DarkLoungeRoom, DarkKitchenRoom, DarkReadingRoom, DarkStudioRoom, DarkWorkRoom, DarkStairRoom,
               DarkConferenceRoom, DarkServerRoom, DarkCafeRoom, DarkConservatoryRoom, DarkMusicRoom, DarkLaundryRoom,
+              RoadRepair,
               Count };
 static_assert(LaundryRoom-LoungeRoom<16);
 static_assert(DarkLaundryRoom-DarkLoungeRoom==LaundryRoom-LoungeRoom);
 
 constexpr bool roadFinish(unsigned finish) {
-    return finish==CityAsphalt;
+    return finish==CityAsphalt || finish==RoadRepair;
 }
 constexpr bool pavingFinish(unsigned finish) {
     return finish==CityWalk || finish==Shoulder || finish==Paving || finish==CircuitApron || finish==FoundryKerb ||

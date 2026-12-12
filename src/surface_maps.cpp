@@ -22,6 +22,11 @@ unsigned char srgbByte(float linear) {
     return surfaceByte(linear<=.0031308f?linear*12.92f:1.055f*std::pow(linear,1.f/2.4f)-.055f);
 }
 
+V3 decodedNormal(const unsigned char* sample) {
+    constexpr float scale=2.f/255.f;
+    return {float(sample[0])*scale-1.f,float(sample[1])*scale-1.f,float(sample[2])*scale-1.f};
+}
+
 std::vector<unsigned char> lowerLevel(std::span<const unsigned char> input,int width,int height,
                                      SurfaceMapChannel channel) {
     const int w=std::max(1,width/2),h=std::max(1,height/2);
@@ -76,6 +81,81 @@ void preserveCoverage(gfx::PreparedMipChain& levels,unsigned cutoff) {
 }
 }
 
+void softenSurfaceWrap(jsd::Image& image,SurfaceMapChannel channel) {
+    const auto& srgb=srgbValues();
+    const auto blend=[&](unsigned char* a,unsigned char* b,float weight) {
+        for (unsigned c=0;c<3u;++c) {
+            if (channel==SurfaceMapChannel::Albedo) {
+                const float left=srgb[a[c]],right=srgb[b[c]];
+                a[c]=srgbByte(rf::mix(left,right,weight));
+                b[c]=srgbByte(rf::mix(right,left,weight));
+            } else {
+                const float left=float(a[c]),right=float(b[c]);
+                a[c]=static_cast<unsigned char>(std::lround(rf::mix(left,right,weight)));
+                b[c]=static_cast<unsigned char>(std::lround(rf::mix(right,left,weight)));
+            }
+        }
+    };
+    const auto width=std::size_t(image.width);
+    const auto height=std::size_t(image.height);
+    const auto pixel=[&](std::size_t x,std::size_t y) { return image.rgba.data()+(y*width+x)*4u; };
+    // Fuse the opposing edge colors over a short band before making the mip chain.
+    // The scan's main field, joints and packed water masks retain their original values.
+    const auto band=[](std::size_t size) { return std::min({size/2u,std::size_t(16),size/48u+1u}); };
+    const auto weight=[](std::size_t distance,std::size_t reach) {
+        const float t=1.f-float(distance)/float(reach);
+        return .5f*t*t*(3.f-2.f*t);
+    };
+    const auto horizontal=band(width),vertical=band(height);
+    for (std::size_t x=0;x<horizontal;++x) {
+        const auto w=weight(x,horizontal);
+        for (std::size_t y=0;y<height;++y) blend(pixel(x,y),pixel(width-1u-x,y),w);
+    }
+    for (std::size_t y=0;y<vertical;++y) {
+        const auto w=weight(y,vertical);
+        for (std::size_t x=0;x<width;++x) blend(pixel(x,y),pixel(x,height-1u-y),w);
+    }
+}
+
+void preserveCompressedNormalRoughness(gfx::PreparedMipChain& orm,const gfx::PreparedMipChain& normal,int edge) {
+    if (normal.size()<2u) return;
+    std::vector<float> variance;
+    for (std::size_t level=1;level<orm.size();++level) {
+        const auto& parent=normal[level-1u];
+        const auto& current=normal[level];
+        const auto size=std::size_t(edge/2);
+        if (variance.empty()) variance.resize(size*size);
+        for (std::size_t y=0;y<size;++y) for (std::size_t x=0;x<size;++x) {
+            const auto upper=y*2u*std::size_t(edge)+x*2u;
+            const std::array positions{upper,upper+1u,upper+std::size_t(edge),upper+std::size_t(edge)+1u};
+            V3 mean{};
+            float energy=0.f;
+            float prior=0.f;
+            for (const auto i:positions) {
+                const auto n=decodedNormal(parent.data()+i*4u);
+                mean+=n*.25f;
+                energy+=rf::dot(n,n)*.25f;
+                if (level>1u) prior+=variance[i]*.25f;
+            }
+            const auto pixel=y*size+x;
+            const auto n=decodedNormal(current.data()+pixel*4u);
+            // Some source mip chains normalize at each level, while others retain the
+            // shortened vector. Preserve the larger authored or accumulated spread.
+            const float spread=std::max(prior+std::max(0.f,energy-rf::dot(mean,mean)),1.f-rf::dot(n,n));
+            variance[pixel]=spread;
+            // BC5 reconstructs Z and removes the length signal. Fold a bounded
+            // part of this subpixel relief into squared perceptual roughness.
+            const float correction=std::clamp((spread-.008f)*.24f,0.f,.08f);
+            if (correction>0.f) {
+                auto& value=orm[level][pixel*4u+1u];
+                const float base=float(value)/255.f;
+                value=surfaceByte(std::sqrt(base*base+correction));
+            }
+        }
+        edge/=2;
+    }
+}
+
 gfx::TextureId stageSurfaceMap(gfx::Renderer& renderer,jsd::Image image,SurfaceMapChannel channel,
                                int coarseEdge,float alphaCutoff) {
     if (image.width<=0 || image.height<=0 || image.width>4096 || image.height>4096 ||
@@ -86,7 +166,7 @@ gfx::TextureId stageSurfaceMap(gfx::Renderer& renderer,jsd::Image image,SurfaceM
     if (channel==SurfaceMapChannel::Normal) {
         for (std::size_t i=0;i<image.rgba.size();i+=4) {
             auto* p=image.rgba.data()+i;
-            const V3 sample{float(p[0])*(2.f/255.f)-1.f,float(p[1])*(2.f/255.f)-1.f,float(p[2])*(2.f/255.f)-1.f};
+            const V3 sample=decodedNormal(p);
             const auto n=rf::dot(sample,sample)>.01f?rf::normalized(sample):V3{0,0,1};
             p[0]=surfaceByte(n.x*.5f+.5f);p[1]=surfaceByte(n.y*.5f+.5f);p[2]=surfaceByte(n.z*.5f+.5f);
         }

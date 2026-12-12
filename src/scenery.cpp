@@ -85,6 +85,7 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
     a.indexStreetWalks();
     neighborhoodStorefronts(a,city);
     a.finishClusters();
+    a.finishBuildingLods();
     // The reflection acceleration structure has a fixed proxy budget. Prefer the larger
     // skyline and neighborhood buildings that remain visible from beyond screen space.
     constexpr std::size_t reflectionBudget=4096;

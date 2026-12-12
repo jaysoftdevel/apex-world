@@ -83,6 +83,7 @@ PreparedFinish preparedFinish(Art& art,const std::filesystem::path& materials,st
         return texture;
     };
     auto& levels=prepared.maps;
+    const bool packedNormal=!prepared.compressedNormal.empty();
     PreparedFinish result;
     if (virtualize && std::has_single_bit(unsigned(size)) && art.capabilities().gpuVirtualTexturing) {
         const int fallback=std::min(size,64);
@@ -90,14 +91,20 @@ PreparedFinish preparedFinish(Art& art,const std::filesystem::path& materials,st
         const auto tail=[count](const gfx::PreparedMipChain& map) {
             return map.empty()?gfx::PreparedMipChain{}:gfx::PreparedMipChain(map.end()-count,map.end());
         };
+        auto normalTail=tail(levels[1]);
+        auto ormTail=tail(levels[2]);
+        // The virtual texture keeps its authored vector lengths. Its ordinary
+        // BC5 fallback needs the lost response in the existing roughness data.
+        if (packedNormal) preserveCompressedNormalRoughness(ormTail,normalTail,fallback);
         result.surface={upload(fallback,tail(levels[0]),0,tail(prepared.compressedAlbedo)),
-            upload(fallback,tail(levels[1]),1,tail(prepared.compressedNormal)),upload(fallback,tail(levels[2]),2)};
+            upload(fallback,std::move(normalTail),1,tail(prepared.compressedNormal)),upload(fallback,std::move(ormTail),2)};
         result.surface.virtualTexture=art.uploadToRenderer([&](auto& renderer) {
             return renderer.stageVirtualTexture(size,
                 std::array{std::move(levels[0]),std::move(levels[1]),std::move(levels[2])});
         });
         art.art.virtualMaterials.push_back(result.surface.virtualTexture);
     } else {
+        if (packedNormal) preserveCompressedNormalRoughness(levels[2],levels[1],size);
         result.surface={upload(size,std::move(levels[0]),0,std::move(prepared.compressedAlbedo)),
             upload(size,std::move(levels[1]),1,std::move(prepared.compressedNormal)),upload(size,std::move(levels[2]),2)};
     }
@@ -122,6 +129,7 @@ SurfaceMaps textureSet(Art& a,const std::filesystem::path& color,const std::file
                        const std::filesystem::path& orm) {
     const auto upload=[&](const std::filesystem::path& file,SurfaceMapChannel channel) {
         auto image=jsd::loadImage(file);
+        softenSurfaceWrap(image,channel);
         const auto texture=a.uploadToRenderer([&](auto& renderer) {
             return stageSurfaceMap(renderer,std::move(image),channel);
         });

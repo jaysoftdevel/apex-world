@@ -77,8 +77,8 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
             });
         } else paveStreetAccess(a,city,access,surface,levelEntrance);
     };
-    const auto place=[&](const Parcel& plot,SceneryLayer layer,const auto& build) {
-        placeParcel(a,plot,layer,build);
+    const auto place=[&](const Parcel& plot,SceneryLayer layer,const auto& build,unsigned buildingLod=~0u) {
+        placeParcel(a,plot,layer,build,buildingLod);
     };
     const auto streetId=[&](const CityStreet& road) { return unsigned(&road-city.streets().data()); };
     const auto serviceAccess=[&](V3 door,RoadPoint approach,float side) {
@@ -107,8 +107,10 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         return true;
     };
     const auto recordBuilding=[&](const Parcel& lot,const ParcelLayout& layout,const BuildingDesign& design,
-                                  const Frontage& access,unsigned seed,unsigned street,bool dressBusiness=false) {
+                                  const Frontage& access,unsigned seed,unsigned street,unsigned buildingLod,
+                                  bool dressBusiness=false) {
         const auto& plot=layout.main;
+        addBuildingSilhouette(a,plot,design,seed,buildingLod);
         lots.insert(lot);
         mapBuilding(plot,false,street);
         a.art.mapBuildings.back().streetAccess=access.line;
@@ -117,6 +119,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         if (layout.rearWing) {
             const auto& wing=*layout.rearWing;
             a.art.mapBuildings.back().rearWing=MapBuildingWing{wing.center,wing.width*.5f,wing.depth*.5f};
+            addBuildingSilhouette(a,wing,design,seed,buildingLod,true);
         }
         const bool tower=design.kind==BuildingKind::Tower;
         const int podium=tower?towerPodium(design,seed):design.floors;
@@ -301,11 +304,13 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         const auto access=accessFor(*plot,road,doorOffset(plot->width));
         if (!access) continue;
         design.towerStyle=std::array{TowerStyle::Finned,TowerStyle::OpenCrown,TowerStyle::Braced}[index%3u];
-        place(*plot,SceneryLayer::Buildings,[&] { building(a,plot->width,plot->depth,design,seed,true,false); });
-        place(*plot,SceneryLayer::ArchitectureDetail,[&] { building(a,plot->width,plot->depth,design,seed,true,true); });
-        place(*plot,SceneryLayer::CloseDetail,[&] { streetElevationFront(a,plot->width,plot->depth,design,seed); });
+        const auto buildingLod=a.buildingTile(plot->center);
+        place(*plot,SceneryLayer::Buildings,[&] { building(a,plot->width,plot->depth,design,seed,true,false); },buildingLod);
+        place(*plot,SceneryLayer::ArchitectureDetail,[&] { building(a,plot->width,plot->depth,design,seed,true,true); },
+            buildingLod);
+        place(*plot,SceneryLayer::CloseDetail,[&] { streetElevationFront(a,plot->width,plot->depth,design,seed); },buildingLod);
         ++a.art.refinedFronts;
-        recordBuilding(*plot,{*plot,{}},design,*access,seed,streetId(road));
+        recordBuilding(*plot,{*plot,{}},design,*access,seed,streetId(road),buildingLod);
     }
     for (int pass=0;pass<3;++pass) {
         for (unsigned i=0;i<city.streets().size();++i) {
@@ -407,23 +412,27 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                         design.towerStyle=std::array{TowerStyle::Standard,TowerStyle::Finned,TowerStyle::Standard,
                             TowerStyle::OpenCrown,TowerStyle::Braced,TowerStyle::Standard}[seed/513u%6u];
                     const bool detail=!rural;
-                    if (compact) neighborhoodModels.place(body,design,seed);
-                    else place(body,SceneryLayer::Buildings,[&] { building(a,width,depth,design,seed,detail,false); });
+                    const auto buildingLod=a.buildingTile(body.center);
+                    if (compact) neighborhoodModels.place(body,design,seed,buildingLod);
+                    else place(body,SceneryLayer::Buildings,[&] { building(a,width,depth,design,seed,detail,false); },
+                        buildingLod);
                     if (footprint.rearWing) {
                         const auto& wing=*footprint.rearWing;
-                        if (compact) neighborhoodModels.place(wing,design,seed,true);
-                        else place(wing,SceneryLayer::Buildings,[&] { buildRearWing(a,wing.width,wing.depth,design,seed); });
+                        if (compact) neighborhoodModels.place(wing,design,seed,buildingLod,true);
+                        else place(wing,SceneryLayer::Buildings,[&] { buildRearWing(a,wing.width,wing.depth,design,seed); },
+                            buildingLod);
                     }
                     if (compact) {
                         ++a.art.refinedFronts;
-                        recordBuilding(plot,footprint,design,*access,seed,i,true);
+                        recordBuilding(plot,footprint,design,*access,seed,i,buildingLod,true);
                         if (!rural && width>=8.8f && design.height()<=22.f &&
                             (kind==BuildingKind::Shop || kind==BuildingKind::Workshop || kind==BuildingKind::Office))
                             advertisingRoofs.push_back({body,design.height(),seed});
                         continue;
                     }
-                    const auto frontage=[&a,body,width,depth,design,seed] {
-                        placeParcel(a,body,SceneryLayer::CloseDetail,[&] { streetElevationFront(a,width,depth,design,seed); });
+                    const auto frontage=[&a,body,width,depth,design,seed,buildingLod] {
+                        placeParcel(a,body,SceneryLayer::CloseDetail,[&] { streetElevationFront(a,width,depth,design,seed); },
+                            buildingLod);
                     };
                     if (a.deferred) a.deferred->add(body.center,frontage);
                     else frontage();
@@ -435,8 +444,8 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                             streetFront(a,width,depth,seed,district);
                             storefront(a,width,depth,design.height(),seed,district);
                         }
-                    });
-                    const auto interiors=[&a,&city,body,width,depth,design,kind,seed,detail,setback,door,orchard,coat] {
+                    },buildingLod);
+                    const auto interiors=[&a,&city,body,width,depth,design,kind,seed,detail,setback,door,orchard,coat,buildingLod] {
                         placeParcel(a,body,SceneryLayer::ArchitectureDetail,[&] {
                             building(a,width,depth,design,seed,detail,true,false);
                             if (detail && (kind==BuildingKind::House || kind==BuildingKind::Rowhouse)) {
@@ -463,11 +472,11 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                                     foliageCluster(a,p+V3{0,.48f,0},.35f,seed+unsigned(x>0),{.81f,.88f,.55f,1});
                                 }
                             }
-                        });
+                        },buildingLod);
                     };
                     if (a.deferred) a.deferred->add(body.center,interiors);
                     else interiors();
-                    recordBuilding(plot,footprint,design,*access,seed,i);
+                    recordBuilding(plot,footprint,design,*access,seed,i,buildingLod);
                     if (detail && width>=8.8f && design.height()<=22.f &&
                         (kind==BuildingKind::Shop || kind==BuildingKind::Workshop || kind==BuildingKind::Office))
                         advertisingRoofs.push_back({body,design.height(),seed});
@@ -507,9 +516,9 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         }
         return true;
     };
-    const auto dressFrontage=[&](const Parcel& plot,const BuildingDesign& design,unsigned seed) {
-        const auto render=[&a,plot,design,seed] {
-            placeParcel(a,plot,SceneryLayer::CloseDetail,[&] { frontageDetail(a,plot,design,seed); });
+    const auto dressFrontage=[&](const Parcel& plot,const BuildingDesign& design,unsigned seed,unsigned buildingLod) {
+        const auto render=[&a,plot,design,seed,buildingLod] {
+            placeParcel(a,plot,SceneryLayer::CloseDetail,[&] { frontageDetail(a,plot,design,seed); },buildingLod);
         };
         if (a.deferred) a.deferred->add(plot.center,render);
         else render();
@@ -559,11 +568,12 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                 const auto access=accessFor(body,road,body.width*(seed%2u==0u?.18f:-.18f));
                 if (!access) continue;
                 design.roof=planRoof(choice.kind,body.width,body.depth,seed,false);
-                neighborhoodModels.place(body,design,seed,false,true);
-                if (layout.rearWing) neighborhoodModels.place(*layout.rearWing,design,seed,true,true);
-                dressFrontage(body,design,seed);
+                const auto buildingLod=a.buildingTile(body.center);
+                neighborhoodModels.place(body,design,seed,buildingLod,false,true);
+                if (layout.rearWing) neighborhoodModels.place(*layout.rearWing,design,seed,buildingLod,true,true);
+                dressFrontage(body,design,seed,buildingLod);
                 ++a.art.refinedFronts;
-                recordBuilding(plot,layout,design,*access,seed,i,true);
+                recordBuilding(plot,layout,design,*access,seed,i,buildingLod,true);
             }
         }
     }
@@ -606,9 +616,10 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         design.roof=planRoof(kind,width,depth,seed,true);
         // Share compact roof and wall meshes across suburban blocks and stream
         // the entrances separately, just as on the established urban frontage.
-        neighborhoodModels.place(plot,design,seed,false,true);
-        dressFrontage(plot,design,seed);
-        recordBuilding(lot,{plot,{}},design,*access,seed,street,true);
+        const auto buildingLod=a.buildingTile(plot.center);
+        neighborhoodModels.place(plot,design,seed,buildingLod,false,true);
+        dressFrontage(plot,design,seed,buildingLod);
+        recordBuilding(lot,{plot,{}},design,*access,seed,street,buildingLod,true);
         a.art.mapBuildings.back().suburbanHouse=!market;
         ++a.art.refinedFronts;
         return true;

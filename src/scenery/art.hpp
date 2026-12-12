@@ -16,13 +16,15 @@ struct CityVisuals;
 struct Art {
 private:
     gfx::Renderer& renderer_;
+    std::map<std::pair<int,int>,unsigned> buildingTiles_;
+    std::vector<MeshBuilder> buildingSilhouettes_;
 
 public:
     static constexpr float walkCellSize=24.f;
     std::array<MeshBuilder,Count> bucket;
     std::array<gfx::Material,Count> finish;
     WorldArt art;
-    std::map<std::tuple<int,int,SceneryLayer,unsigned>,Mesh> clusters;
+    std::map<std::tuple<int,int,SceneryLayer,unsigned,unsigned>,Mesh> clusters;
     std::map<std::pair<int,int>,std::vector<MapStreetAccess>> streetWalks;
     std::vector<std::vector<gfx::MeshId>> terrainFallbackMeshes;
     std::vector<unsigned> builtTerrainTiles;
@@ -61,9 +63,12 @@ public:
     void registerRoadsideSign();
     void flushRoadside(unsigned appearance,SceneryLayer layer=SceneryLayer::Main);
     void roadsideLight(gfx::Light light,unsigned appearance,bool streetLamp=false);
-    void upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool indexTerrain=false);
+    unsigned buildingTile(V3 position);
+    MeshBuilder& buildingSilhouette(unsigned tile) { return buildingSilhouettes_[tile]; }
+    void finishBuildingLods();
+    void upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool indexTerrain=false,unsigned buildingLod=~0u);
     static std::pair<V3,V3> limits(const Mesh& vertices);
-    void flush(SceneryLayer layer=SceneryLayer::Main,bool terrainTile=false);
+    void flush(SceneryLayer layer=SceneryLayer::Main,bool terrainTile=false,unsigned buildingLod=~0u);
     void finishClusterBatch();
     void finishClusters();
     void indexStreetWalks();

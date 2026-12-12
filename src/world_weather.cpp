@@ -17,6 +17,17 @@ constexpr std::array<Forecast,unsigned(Weather::Count)> forecasts{{
 }};
 constexpr double transition=11.;
 
+#ifndef NDEBUG
+struct TimePreset {
+    std::string_view name;
+    float hour;
+};
+constexpr std::array<TimePreset,unsigned(DebugTimeOfDay::Count)> timePresets{{
+    {"Live cycle",0.f}, {"Dawn 06:00",6.f}, {"Noon 12:00",12.f},
+    {"Dusk 18:00",18.f}, {"Night 00:00",0.f}
+}};
+#endif
+
 Weather selectNextWeather(Weather current,std::mt19937& random) {
     // Fair weather is the most probable outcome after unsettled conditions.
     auto weights=std::array{32u,6u,4u,2u,2u};
@@ -37,9 +48,17 @@ float smooth(float x) {
     const float p=rf::clamp(x);
     return p*p*(3.f-2.f*p);
 }
+
+float wetnessTarget(float rain) {
+    return rain>.001f?rf::clamp(.26f+.98f*rain):0.f;
+}
 }
 
 std::string_view weatherName(Weather weather) { return forecasts[unsigned(weather)].name; }
+#ifndef NDEBUG
+std::string_view debugTimeName(DebugTimeOfDay time) { return timePresets[unsigned(time)].name; }
+#endif
+
 V3 WeatherFrame::sunDirection() const {
     const float orbit=(hours-6.f)*(rf::pi/12.f);
     const float y=std::sin(orbit)*.86f;
@@ -69,9 +88,24 @@ WeatherFrame WorldWeather::sample() const {
     const double start=offset_+dayDuration;
     const double clock=seconds_+start;
     const auto days=unsigned(std::floor(clock/dayDuration)-std::floor(start/dayDuration));
-    return {current_,seconds_,float(std::fmod(clock,dayDuration)*(24./dayDuration)),
+    WeatherFrame frame{current_,seconds_,float(std::fmod(clock,dayDuration)*(24./dayDuration)),
         rf::mix(a.cloud,b.cloud,t),rf::mix(a.rain,b.rain,t),rf::mix(a.fog,b.fog,t),wetness_,
         {wind*std::cos(heading),0,wind*std::sin(heading)},next_,float(length_-age_),days};
+#ifndef NDEBUG
+    // Sample debug overrides without changing the saved timeline or its generator.
+    if (debugTime_!=DebugTimeOfDay::Live) frame.hours=timePresets[unsigned(debugTime_)].hour;
+    if (debugWeather_) {
+        const auto& preset=forecasts[unsigned(*debugWeather_)];
+        frame.kind=frame.nextKind=*debugWeather_;
+        frame.cloud=preset.cloud;
+        frame.rain=preset.rain;
+        frame.fog=preset.fog;
+        frame.wetness=wetnessTarget(preset.rain);
+        frame.wind={preset.wind*std::cos(heading),0,preset.wind*std::sin(heading)};
+        frame.secondsUntilChange=-1.f;
+    }
+#endif
+    return frame;
 }
 
 void WorldWeather::nextEvent() {
@@ -93,7 +127,7 @@ void WorldWeather::advance(double seconds) {
         const float t=smooth(float((age_+dt*.5)/transition));
         const float rain=rf::mix(a.rain,b.rain,t);
         const float cloud=rf::mix(a.cloud,b.cloud,t);
-        const float target=rain>.001f?rf::clamp(.26f+.98f*rain):0.f;
+        const float target=wetnessTarget(rain);
         const float rate=rain>.001f?.029f+.079f*rain:.010f+.018f*(1.f-cloud);
         wetness_=rf::mix(target,wetness_,float(std::exp(-dt*rate)));
         seconds_+=dt;

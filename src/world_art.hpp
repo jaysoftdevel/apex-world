@@ -13,7 +13,8 @@
 namespace relay {
 
 enum class SceneryLayer {
-    Main, SurfaceDetail, Clutter, ArchitectureDetail, CloseDetail, Advertising, VegetationDetail, Billboard, PublicSpace, Buildings
+    Main, SurfaceDetail, Clutter, ArchitectureDetail, CloseDetail, Advertising, VegetationDetail, Billboard, PublicSpace,
+    Buildings, Skyline
 };
 enum class ReflectiveSurface { None, StreetFilm, Asphalt, Pools, Waterway };
 struct StaticBatch {
@@ -34,6 +35,12 @@ struct StaticBatch {
     bool facadeAtlas{};
     unsigned terrainFallbackTile{};
     unsigned roadsideSign=~0u,nextRoadsideBatch=~0u;
+    unsigned buildingLod=~0u;
+};
+struct BuildingLod {
+    V3 center, halfExtent;
+    std::vector<gfx::MeshId> streamedMeshes;
+    bool detailed{};
 };
 struct SignalHead { V3 position; float yaw; unsigned junction; bool alternate; unsigned roadsideSign=~0u; };
 enum class CitySignType { Storefront, Blade, Rooftop, Shelter, StreetPoster, DistrictBoard, BeltwayBillboard, IlluminatedBillboard, Count };
@@ -120,6 +127,7 @@ struct WorldArt {
     PavingGrid pavingGrid;
     std::vector<unsigned char> fineTerrainTiles;
     std::vector<StaticBatch> batches;
+    std::vector<BuildingLod> buildingLods;
     std::vector<gfx::MeshId> preparedMeshes;
     std::vector<gfx::TextureId> preparedTextures;
     std::vector<gfx::VirtualTextureId> virtualMaterials;

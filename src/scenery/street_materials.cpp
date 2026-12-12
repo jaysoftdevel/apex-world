@@ -60,21 +60,35 @@ void roadTextures(Art& a,const std::filesystem::path& assets) {
     const auto asphalt=preparedFinish(a,materials,scanned?"photo-asphalt":"rolled-asphalt",false,false,1024).surface;
     const Color tint=scanned?Color{.99f,.993f,1.f,1.f}:Color{.60f,.604f,.615f,1};
     a.material(CityAsphalt,tint,.99f,false);
-    const auto grain=scanned?gfx::MaterialDetail{108.f,.037f,.047f,.092f}:gfx::MaterialDetail{93.f,.061f,.09f,.17f};
-    bindFinish(a,CityAsphalt,asphalt,asphaltTileMetres,scanned?.74f:.54f,grain);
+    // The scan already resolves stone chips below the scale of the procedural grain.
+    const auto grain=scanned?gfx::MaterialDetail{}:gfx::MaterialDetail{84.f,.047f,.064f,.14f};
+    bindFinish(a,CityAsphalt,asphalt,asphaltTileMetres,scanned?.69f:.54f,grain);
     auto& road=a.finish[CityAsphalt];
     road.projection=gfx::TextureProjection::UV;
     road.textureScale=scanned?asphaltTileMetres/6.f:1.f;
     road.wetness=.91f;
     road.wetnessVariation=scanned?.87f:.92f;
-    road.clearcoatRoughness=.25f;
-    road.macroVariation=.19f;
-    road.parallaxDepthMetres=scanned?.008f:.013f;
+    road.clearcoatRoughness=.33f;
+    // The terrain vertices already carry broad pavement age and traffic polishing.
+    // With the photographic aggregate this avoids a second, competing noise pattern.
+    road.macroVariation=scanned?.12f:.17f;
+    road.parallaxDepthMetres=scanned?.003f:.007f;
     road.receivesTireDecals=true;
+
+    auto& repair=a.finish[RoadRepair];
+    repair=road;
+    repair.roughness=.86f;
+    repair.normalScale*=.72f;
+    repair.wetness*=.79f;
+    repair.wetnessVariation=.70f;
+    repair.detail={};
+    repair.macroVariation=0.f;
+    repair.parallaxDepthMetres=0.f;
+    repair.depthBias=.5f;
 
     const auto wetFilm=preparedFinish(a,assets/"materials","puddle-ripples",false,false,256,false).surface;
     wetFilm.bind(a.finish[StandingWater]);
-    a.finish[StandingWater].normalScale=.14f;
+    a.finish[StandingWater].normalScale=.11f;
     a.finish[StandingWater].occlusionStrength=.12f;
     const auto river=preparedFinish(a,assets/"materials","harbor-ripples",true,false,32,false).surface;
     bindFinish(a,HarborWater,river,5.75f,.36f);
@@ -99,12 +113,12 @@ void streetFinishes(Art& a,const std::filesystem::path& assets) {
     auto& paint=a.finish[RoadPaint];
     roadPaint.bind(paint);
     paint.textureScale=1.66f;
-    paint.normalScale=.24f;
-    paint.roughness=.76f;
-    paint.detail={84.f,.095f,.075f,.15f};
-    paint.wetness=.29f;
-    paint.wetnessVariation=.72f;
-    paint.clearcoatRoughness=.41f;
+    // The paint maps already contain aggregate chips, bead relief and differentiated roughness.
+    paint.normalScale=.31f;
+    paint.roughness=.73f;
+    paint.wetness=.19f;
+    paint.wetnessVariation=.86f;
+    paint.clearcoatRoughness=.46f;
 
     const auto sheeting=preparedFinish(a,assets/"materials","sign-sheeting",false,false,128,false).surface;
     for (const auto slot:{GuideBoard,RouteBlue,SignWhite,SignYellow}) {
@@ -139,9 +153,10 @@ void foundryFinishes(Art& a,const std::filesystem::path& assets) {
     kerb.bind(a.finish[FoundryKerb]);
     a.finish[FoundryKerb].normalScale=.59f;
     a.finish[FoundryKerb].macroVariation=.36f;
-    a.finish[FoundryKerb].wetness=.24f;
-    a.finish[FoundryKerb].wetnessVariation=.76f;
-    a.finish[FoundryKerb].clearcoatRoughness=.52f;
+    a.finish[FoundryKerb].wetness=.36f;
+    a.finish[FoundryKerb].wetnessVariation=.83f;
+    a.finish[FoundryKerb].clearcoat=.045f;
+    a.finish[FoundryKerb].clearcoatRoughness=.57f;
     a.finish[FoundryKerb].detail={41.f,.15f,.19f,.22f};
 
     const auto paving=preparedFinish(a,assets/"materials","quarry-setts").surface;

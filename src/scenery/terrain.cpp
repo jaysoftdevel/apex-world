@@ -39,12 +39,24 @@ void terrain(Art& art,const CityLayout& city) {
         std::vector<unsigned char> resolution;
         std::vector<bool> bridge;
         std::vector<CachedSample> strip;
+        std::vector<std::vector<AsphaltRepair>> repairs;
     };
     auto samples=std::make_shared<TileSamples>();
     auto& resolution=samples->resolution;
     resolution.assign(std::size_t(nx)*nz,1);
     samples->bridge.resize(resolution.size());
     samples->strip.resize(std::size_t(paving.width)*stripRows);
+    samples->repairs.resize(std::size_t(tilesX)*tilesZ);
+    const auto tileIndex=[tilesX](int x,int z) { return std::size_t(z)*tilesX+x; };
+    const auto tileAt=[](float p,float origin,float span,int count) {
+        return std::clamp(int(std::floor((p-origin)/span)),0,count-1);
+    };
+    for (const auto& repair:planAsphaltRepairs(city)) {
+        const int west=tileAt(repair.low.x,x0,cells*dx,tilesX),east=tileAt(repair.high.x,x0,cells*dx,tilesX);
+        const int south=tileAt(repair.low.z,z0,cells*dz,tilesZ),north=tileAt(repair.high.z,z0,cells*dz,tilesZ);
+        for (int z=south;z<=north;++z) for (int x=west;x<=east;++x)
+            samples->repairs[tileIndex(x,z)].push_back(repair);
+    }
     for (int z=0;z<nz;++z) for (int x=0;x<nx;++x) {
         const auto p=center(x,z);
         const auto g=city.paving(p.x,p.z);
@@ -66,7 +78,7 @@ void terrain(Art& art,const CityLayout& city) {
         int nextCell{};
         bool refinedSoil{};
     };
-    const auto tiled=[&art,&city,&paving,samples,center,divisions,index,bridges,x0,z0,dx,dz]
+    const auto tiled=[&art,&city,&paving,samples,center,divisions,index,tileIndex,bridges,x0,z0,dx,dz]
                      (int tx,int tz,bool full,bool recordPaving,TileProgress& progress,int cellBudget) {
         auto& strip=samples->strip;
         const auto mid=center(tx*cells+cells/2,tz*cells+cells/2);
@@ -176,7 +188,8 @@ void terrain(Art& art,const CityLayout& city) {
             if (finish==CityAsphalt) {
                 const auto uv=asphaltUV(s.p);
                 const float shoulder=1.f-smooth(-s.road/2.6f);
-                return gfx::Vertex{s.p,s.normal,asphaltFinish(s.p,s.polished,shoulder,s.rural),uv.x,uv.z};
+                const float drainage=(1.f-smooth(-s.road/.95f))*smooth(-s.kerb/.36f)*(1.f-.92f*s.rural);
+                return gfx::Vertex{s.p,s.normal,asphaltFinish(s.p,s.polished,shoulder,s.rural,drainage),uv.x,uv.z};
             }
             const float broad=pattern(x*.0023f,z*.0023f,11,2143);
             Color color;
@@ -196,7 +209,12 @@ void terrain(Art& art,const CityLayout& city) {
                 color={tint.x*shade,tint.y*shade,tint.z*shade,1};
                 uv=.10f;
             } else if (finish==GravelShoulder) color={.78f,.70f,.62f,1};
-            else if (finish==FoundryKerb) color={.84f,.83f,.78f,1};
+            else if (finish==FoundryKerb) {
+                // The raised arris stays cleaner while the street-facing foot gathers spray and grit.
+                const float foot=1.f-smooth(s.road/.105f);
+                const float tint=.84f+.071f*(broad-.5f)-.15f*foot;
+                color={tint,tint*(.985f-.031f*foot),tint*(.934f-.066f*foot),1};
+            }
             else {
                 const float shade=.79f+broad*.125f+.10f*pattern(x*.0051f,z*.0051f,39,6061);
                 const float dirt=(1.f-smooth((s.road-.55f)/1.20f))*pattern(x*.041f,z*.041f,9,3721);
@@ -390,6 +408,14 @@ void terrain(Art& art,const CityLayout& city) {
                 });
                 batch.streamed=true;
             }
+        }
+        const auto& pavement=art.bucket[CityAsphalt].vertices;
+        Mesh repairs;
+        for (const auto& repair:samples->repairs[tileIndex(tx,tz)])
+            projectAsphaltRepair(repairs,pavement,repair);
+        if (!repairs.empty()) {
+            const auto [low,high]=Art::limits(repairs);
+            art.upload(repairs,RoadRepair,SceneryLayer::SurfaceDetail,low,high);
         }
         art.flush(SceneryLayer::Main,true);
         return true;

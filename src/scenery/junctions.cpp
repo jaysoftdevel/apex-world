@@ -1,4 +1,5 @@
 #include "roads.hpp"
+#include "road_surface.hpp"
 #include "signs.hpp"
 
 namespace relay::scenery {
@@ -28,16 +29,23 @@ void junctionMesh(Art& art,const CityLayout& city,unsigned index) {
             q.y=art.pavingGrid.elevation(city,q)+lift;
             return q;
         };
+        const unsigned lanes=road.lanesPerDirection();
+        const float laneWidth=road.laneWidth();
+        const auto vertex=[&](float along,float across,Color color) {
+            const float offset=std::abs(across);
+            const float nominalLane=road.rampDirection?across:offset-laneWidth*.5f;
+            const float crossingLane=1.f-smooth((offset-(road.rampDirection?.5f:float(lanes))*laneWidth)/.95f);
+            return roadPaintVertex(relative(along,across,paintLift),{0,1,0},color,
+                .24f+.60f*asphaltTireWear(nominalLane,laneWidth)*crossingLane);
+        };
         const auto paint=[&](float d,float depth,float s,float w) {
             const float wear=foundry?.66f+.24f*random01(44021u+arm*719u+unsigned((s+20.f)*37.f)):1.f;
             const Color paintShade=colored({.82f,.845f,.80f,1},wear);
             const int sections=std::max(1,int(std::ceil(w/1.12f)));
             for (int i=0;i<sections;++i) {
                 const float left=s+w*float(i)/sections,right=s+w*float(i+1)/sections;
-                art.bucket[RoadPaint].smoothQuad(surfaceVertex(relative(d,left,paintLift),paintShade),
-                    surfaceVertex(relative(d+depth,left,paintLift),paintShade),
-                    surfaceVertex(relative(d+depth,right,paintLift),paintShade),
-                    surfaceVertex(relative(d,right,paintLift),paintShade));
+                art.bucket[RoadPaint].smoothQuad(vertex(d,left,paintShade),vertex(d+depth,left,paintShade),
+                    vertex(d+depth,right,paintShade),vertex(d,right,paintShade));
             }
         };
         if (zebra) {
@@ -54,7 +62,6 @@ void junctionMesh(Art& art,const CityLayout& city,unsigned index) {
                     surfaceVertex(relative(far,border,paintLift),{}),surfaceVertex(relative(close,border,paintLift),{}));
             }
         }
-        const unsigned lanes=road.lanesPerDirection();
         if (marks.stop>0.f) {
             const float span=float(lanes)*road.laneWidth();
             paint(marks.stop,.29f,road.rampDirection?-.5f*span+.10f:.31f,
@@ -67,12 +74,9 @@ void junctionMesh(Art& art,const CityLayout& city,unsigned index) {
                 if (!markingAreaFits(city,id,station(tip),station(tip+2.64f),facing*(lateral-.36f),facing*(lateral+.36f)))
                     continue;
                 paint(tip+.88f,1.76f,lateral-.086f,.172f);
-                const auto vertex=[&](float along,float across) {
-                    return surfaceVertex(relative(along,across,paintLift),whitePaint);
-                };
-                const auto middle=vertex(tip,lateral);
-                art.bucket[RoadPaint].smoothQuad(middle,vertex(tip+.88f,lateral-.36f),
-                    vertex(tip+.88f,lateral+.36f),middle);
+                const auto middle=vertex(tip,lateral,whitePaint);
+                art.bucket[RoadPaint].smoothQuad(middle,vertex(tip+.88f,lateral-.36f,whitePaint),
+                    vertex(tip+.88f,lateral+.36f,whitePaint),middle);
             }
         }
         if (!marks.signalled || (road.rampDirection && (fromStart?road.rampDirection>0:road.rampDirection<0))) continue;

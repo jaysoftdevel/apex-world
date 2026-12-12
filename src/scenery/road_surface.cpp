@@ -1,5 +1,8 @@
 #include "road_surface.hpp"
 #include "art.hpp"
+#include "road_markings.hpp"
+
+#include <algorithm>
 
 namespace relay::scenery {
 
@@ -26,7 +29,7 @@ float asphaltTireWear(float laneOffset,float laneWidth) {
     return .35f+.65f*(1.f-smooth(std::abs(lateral-.77f)/.91f));
 }
 
-Color asphaltFinish(V3 p,float wear,float shoulder,float rural) {
+Color asphaltFinish(V3 p,float wear,float shoulder,float rural,float drainage) {
     // Broad age gradients, small resurfacings and lane wear are fixed in the world,
     // so the scanned aggregate can repeat independently of visible repairs.
     const float age=asphaltWeather((p.x+.28f*p.z)*.009f,(p.z-.13f*p.x)*.012f,33547u);
@@ -37,10 +40,106 @@ Color asphaltFinish(V3 p,float wear,float shoulder,float rural) {
     const float dust=shoulder*(.31f+.46f*rural)*(.43f+.57f*binder);
     const float polished=wear*(.61f+.39f*binder)*(1.f-.65f*patch);
     const float fade=(age-.5f)*.18f+(binder-.5f)*.058f;
-    const float lightness=1.f+fade-.16f*patch-.017f*seam-.113f*polished-.034f*shoulder;
-    return {lightness+.082f*dust,
-            lightness*(.994f+.010f*patch)+.038f*dust,
-            lightness*(.982f+.021f*patch)-.018f*dust,1.f};
+    const float runoff=drainage*(.34f+.66f*binder);
+    const float lightness=1.f+fade-.16f*patch-.017f*seam-.113f*polished-.019f*shoulder-.083f*runoff;
+    return {lightness+.082f*dust+.024f*runoff,
+            lightness*(.994f+.010f*patch)+.038f*dust+.012f*runoff,
+            lightness*(.982f+.021f*patch)-.018f*dust-.010f*runoff,1.f};
+}
+
+gfx::Vertex roadPaintVertex(V3 point,V3 normal,Color paint,float abrasion) {
+    // Keep the baked flakes and exposed asphalt fixed through curves, independent of the marking's polygons.
+    const auto uv=asphaltUV(point)*(asphaltTileMetres/4.2f);
+    const float wear=asphaltWeather(point.x*.057f,point.z*.061f,79163u);
+    const float survivingPaint=1.f-(.021f+.21f*abrasion)*(.25f+.75f*wear);
+    return {point,normal,colored(paint,survivingPaint),uv.x,uv.z};
+}
+
+std::vector<AsphaltRepair> planAsphaltRepairs(const CityLayout& city) {
+    std::vector<AsphaltRepair> result;
+    const auto& streets=city.streets();
+    for (unsigned id=0;id<streets.size();++id) {
+        const auto& road=streets[id];
+        if (road.rampDirection || (road.kind!=StreetKind::Avenue && road.kind!=StreetKind::Local)) continue;
+        const float spacing=rf::mix(68.f,114.f,random01(id*521u+107u));
+        const float first=city.junctions()[road.junctions[0]].radius+14.f;
+        const float last=road.length-city.junctions()[road.junctions[1]].radius-14.f;
+        for (unsigned slot=0;;++slot) {
+            const auto key=id*3517u+slot*9719u+4319u;
+            const float s=first+(float(slot)+rf::mix(.17f,.72f,random01(key)))*spacing;
+            if (s>=last) break;
+            const bool forward=random01(key+41u)>.5f;
+            const unsigned lane=(key/17u)%road.lanesPerDirection();
+            const float width=road.laneWidth();
+            const float offset=road.laneCenter(forward,lane)+rf::mix(-.20f,.20f,random01(key+61u))*width;
+            const float halfWidth=width*rf::mix(.18f,.31f,random01(key+79u));
+            const float halfLength=rf::mix(1.05f,4.2f,random01(key+109u));
+            if (!markingAreaFits(city,id,s-halfLength,s+halfLength,offset-halfWidth,offset+halfWidth))
+                continue;
+
+            const auto at=[&](float length,float across) { return road.at(s+length,offset+across*halfWidth); };
+            const std::array corners{
+                at(-halfLength,-.89f),at(halfLength*.91f,-1.f),at(halfLength,.82f),at(-halfLength*.93f,1.f)
+            };
+            auto low=corners.front(),high=low;
+            for (const auto p:corners) {
+                low.x=std::min(low.x,p.x);
+                low.z=std::min(low.z,p.z);
+                high.x=std::max(high.x,p.x);
+                high.z=std::max(high.z,p.z);
+            }
+            result.push_back({corners,low,high,rf::mix(.84f,.94f,random01(key+373u))});
+        }
+    }
+    return result;
+}
+
+void projectAsphaltRepair(Mesh& out,std::span<const gfx::Vertex> pavement,const AsphaltRepair& repair) {
+    const auto interpolate=[](const gfx::Vertex& a,const gfx::Vertex& b,float t) {
+        const Color color{rf::mix(a.c.r,b.c.r,t),rf::mix(a.c.g,b.c.g,t),rf::mix(a.c.b,b.c.b,t),1.f};
+        return gfx::Vertex{rf::mix(a.p,b.p,t),rf::mix(a.n,b.n,t),color,rf::mix(a.u,b.u,t),rf::mix(a.v,b.v,t)};
+    };
+    const auto determinant=[](V3 a,V3 b) { return a.x*b.z-a.z*b.x; };
+    const float winding=std::copysign(1.f,determinant(repair.corners[1]-repair.corners[0],
+        repair.corners[2]-repair.corners[1]));
+    for (std::size_t n=0;n+2<pavement.size();n+=3) {
+        const auto& a=pavement[n];
+        const auto& b=pavement[n+1];
+        const auto& c=pavement[n+2];
+        if (std::max({a.p.x,b.p.x,c.p.x})<=repair.low.x || std::min({a.p.x,b.p.x,c.p.x})>=repair.high.x ||
+            std::max({a.p.z,b.p.z,c.p.z})<=repair.low.z || std::min({a.p.z,b.p.z,c.p.z})>=repair.high.z) continue;
+
+        // Clip the actual pavement triangles so the overlay follows both the road grade and the terrain LOD.
+        std::array<gfx::Vertex,7> shape{a,b,c};
+        unsigned count=3;
+        for (unsigned side=0;side<repair.corners.size() && count>=3;++side) {
+            const auto origin=repair.corners[side],edge=repair.corners[(side+1u)%repair.corners.size()]-origin;
+            const auto distance=[&](V3 p){return winding*determinant(edge,p-origin);};
+            std::array<gfx::Vertex,7> clipped{};
+            unsigned next=0;
+            for (unsigned i=0;i<count;++i) {
+                const auto& start=shape[(i+count-1u)%count];
+                const auto& end=shape[i];
+                const float from=distance(start.p),to=distance(end.p);
+                if ((from<0.f && to>0.f) || (from>0.f && to<0.f)) {
+                    // Visit shared cut edges in the same order to keep adjoining triangles watertight.
+                    clipped[next++]=from<to?interpolate(start,end,from/(from-to)):
+                        interpolate(end,start,to/(to-from));
+                }
+                if (to>=0.f) clipped[next++]=end;
+            }
+            count=next;
+            shape=clipped;
+        }
+        for (unsigned i=0;i<count;++i) {
+            auto& v=shape[i];
+            v.p.y+=.004f;
+            v.c=colored(v.c,repair.shade);
+        }
+        for (unsigned i=2;i<count;++i)
+            if (rf::length(rf::cross(shape[i-1].p-shape[0].p,shape[i].p-shape[0].p))>1.e-5f)
+                out.insert(out.end(),{shape[0],shape[i-1],shape[i]});
+    }
 }
 
 } // namespace relay::scenery

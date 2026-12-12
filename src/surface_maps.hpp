@@ -20,6 +20,8 @@ struct SurfaceMaps {
     }
 };
 enum class SurfaceMapChannel { Albedo, Normal, Orm, Cutout };
+void softenSurfaceWrap(jsd::Image&,SurfaceMapChannel);
+void preserveCompressedNormalRoughness(gfx::PreparedMipChain& orm,const gfx::PreparedMipChain& normal,int edge);
 gfx::TextureId stageSurfaceMap(gfx::Renderer&,jsd::Image,SurfaceMapChannel,int coarseEdge=256,float alphaCutoff=.5f);
 using SurfaceSampler=std::function<SurfacePixel(float u,float v,uint32_t index)>;
 SurfaceMaps bakeSurfaceMaps(gfx::Renderer&,int size,float bump,const SurfaceSampler&,bool stream=false,

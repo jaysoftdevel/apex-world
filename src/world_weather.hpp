@@ -2,11 +2,17 @@
 
 #include "open_world.hpp"
 #include <algorithm>
+#include <optional>
 #include <random>
 
 namespace relay {
 enum class Weather { Clear, Overcast, Showers, HeavyRain, SeaFog, Count };
 std::string_view weatherName(Weather weather);
+
+#ifndef NDEBUG
+enum class DebugTimeOfDay { Live, Dawn, Noon, Dusk, Night, Count };
+std::string_view debugTimeName(DebugTimeOfDay time);
+#endif
 
 struct WeatherFrame {
     Weather kind=Weather::Clear;
@@ -29,6 +35,12 @@ public:
     void advance(double seconds);
     void write(std::ostream&) const;
     bool read(std::istream&);
+#ifndef NDEBUG
+    DebugTimeOfDay debugTime() const { return debugTime_; }
+    std::optional<Weather> debugWeather() const { return debugWeather_; }
+    void setDebugTime(DebugTimeOfDay time) { debugTime_=time; }
+    void setDebugWeather(std::optional<Weather> weather) { debugWeather_=weather; }
+#endif
 
 private:
     void nextEvent();
@@ -37,6 +49,10 @@ private:
     double offset_,seconds_{},age_{},length_{};
     Weather previous_=Weather::Clear,current_=Weather::Clear,next_=Weather::Clear;
     float wetness_{};
+#ifndef NDEBUG
+    DebugTimeOfDay debugTime_=DebugTimeOfDay::Live;
+    std::optional<Weather> debugWeather_;
+#endif
 };
 
 enum class SignalAspect { Red, Amber, Green };

@@ -408,8 +408,12 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
                 const FacadeUV uv(atlas,seed+unsigned(side)*17u,seed/19u+unsigned(side)*7u);
                 const Color coat=colored(tint,office || tower?.97f:.88f);
                 const float uEnd=uv.u(float(bays)),vEnd=uv.v(up.y/floor);
-                a.bucket[atlas].smoothQuad({l,normal,coat,uv.u(),uv.v()},{r,normal,coat,uEnd,uv.v()},
-                    {r+up,normal,coat,uEnd,vEnd},{l+up,normal,coat,uv.u(),vEnd});
+                const unsigned faceSeed=seed+unsigned(side)*977u;
+                const float gradeFraction=(bottom-base)/(walls-base);
+                const auto exposed=[&](float x,float y){return facadeExposure(coat,faceSeed,x,y,glazed);};
+                a.bucket[atlas].smoothQuad({l,normal,exposed(0.f,gradeFraction),uv.u(),uv.v()},
+                    {r,normal,exposed(1.f,gradeFraction),uEnd,uv.v()},
+                    {r+up,normal,exposed(1.f,1.f),uEnd,vEnd},{l+up,normal,exposed(0.f,1.f),uv.u(),vEnd});
                 if (a.finish[atlas].alphaMode==gfx::AlphaMode::Opaque)
                     a.art.opaqueFacades.push_back({l,r-l,up,normal});
             }

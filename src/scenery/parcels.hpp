@@ -62,7 +62,7 @@ void recreationPark(Art& a,const CityLayout& city,const Parcel& plot,unsigned se
                     bool visuals,bool physics);
 Parcels cityBlocks(Art& a,const CityLayout& city);
 
-void placeParcel(Art& a,const Parcel& plot,SceneryLayer layer,const auto& build) {
+void placeParcel(Art& a,const Parcel& plot,SceneryLayer layer,const auto& build,unsigned buildingLod=~0u) {
     const float yaw=std::atan2(plot.front.x,plot.front.z);
     const auto firstObstacle=a.art.obstacles.size(),firstLight=a.art.lights.size(),firstPlume=a.art.plumes.size();
     const auto firstSign=a.art.signs.size();
@@ -107,7 +107,7 @@ void placeParcel(Art& a,const Parcel& plot,SceneryLayer layer,const auto& build)
         face.vertical=rf::rotate(face.vertical,yaw);
         face.normal=rf::rotate(face.normal,yaw);
     }
-    a.flush(layer);
+    a.flush(layer,false,buildingLod);
 }
 
 } // namespace relay::scenery

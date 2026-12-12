@@ -105,18 +105,24 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                 if (finish==CityAsphalt) {
                     const auto uv=asphaltUV(p);
                     const float side=sample.v<0.f?-1.f:1.f;
+                    const float offset=std::abs(sample.v);
                     const float edge=std::abs(rf::mix(outsideLane(section,a,side),outsideLane(section,b,side),along));
-                    const float rim=1.f-smooth((edge-std::abs(sample.v))/2.1f);
-                    const float wheelOffset=section.mainline()?std::abs(sample.v)-Highway::laneCenter(0):
+                    const float deckEdge=std::abs(rf::mix(section.edge(a,side),section.edge(b,side),along));
+                    // Both spans evaluate the same finish at the driving-lane seam and grade toward the scuppers.
+                    const float rim=smooth((offset-edge+1.25f)/2.40f);
+                    const float drainage=1.f-smooth((deckEdge-offset)/1.20f);
+                    const float wheelOffset=section.mainline()?offset-Highway::laneCenter(0):
                         sample.v+crown-laneWidth*.5f;
                     const float blendToDeck=section.mainline() || section.connector()?1.f:smooth(sample.u/16.f);
                     const float traveled=asphaltTireWear(wheelOffset,laneWidth)*(1.f-.8f*rim)*blendToDeck;
-                    auto shade=asphaltFinish(p,traveled,rim,.15f);
-                    shade={shade.r*rf::mix(1.f,color.r*1.10f,blendToDeck),
-                        shade.g*rf::mix(1.f,color.g*1.10f,blendToDeck),
-                        shade.b*rf::mix(1.f,color.b*1.10f,blendToDeck),1.f};
+                    const Color aggregate{rf::mix(asphalt.r,shoulder.r,rim),rf::mix(asphalt.g,shoulder.g,rim),
+                        rf::mix(asphalt.b,shoulder.b,rim),1.f};
+                    const auto shade=tint(asphaltFinish(p,traveled,rim,.15f,drainage*blendToDeck),{
+                        rf::mix(1.f,aggregate.r*1.10f,blendToDeck),rf::mix(1.f,aggregate.g*1.10f,blendToDeck),
+                        rf::mix(1.f,aggregate.b*1.10f,blendToDeck),1.f});
                     return gfx::Vertex{p,n,shade,uv.x,uv.z};
                 }
+                if (finish==RoadPaint) return roadPaintVertex(p,n,color,.31f);
                 return gfx::Vertex{p,underside?n*-1.f:n,color,sample.u/4.2f,sample.v/4.2f};
             };
             for (const auto& face:faces) {
@@ -270,9 +276,11 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                     if (!narrow || !wide) continue;
                     const auto thick=section.at(b.distance+.19f);
                     const auto shortSide=section.at(a.distance+.19f);
-                    art.bucket[RoadPaint].quad(a.at(narrow->first)+V3{0,.027f,0},
-                        b.at(wide->second)+V3{0,.027f,0},thick.at(wide->second)+V3{0,.027f,0},
-                        shortSide.at(narrow->first)+V3{0,.027f,0},white,a.normal);
+                    const auto mark=[&](const HighwayStation& station,float offset) {
+                        return roadPaintVertex(station.at(offset)+V3{0,.027f,0},station.normal,white,.29f);
+                    };
+                    art.bucket[RoadPaint].smoothQuad(mark(a,narrow->first),mark(b,wide->second),
+                        mark(thick,wide->second),mark(shortSide,narrow->first));
                 }
                 if (unsigned(s/5.5f)%32u==0u) art.flush();
             }
@@ -292,11 +300,13 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                 for (unsigned lane=0;lane<section.lanes();++lane) {
                     const auto center=here.at((float(lane)+.5f)*laneWidth-crown);
                     const auto mark=[&](float along,float across) {
-                        return paintOnDeck(here,center+forward*along+here.right*across);
+                        return roadPaintVertex(paintOnDeck(here,center+forward*along+here.right*across),
+                            here.normal,white,.49f);
                     };
-                    art.bucket[RoadPaint].triangle(mark(1.12f,0),mark(-.17f,-.42f),mark(-.17f,.42f),white,here.normal);
-                    art.bucket[RoadPaint].quad(mark(-.17f,-.14f),mark(-.17f,.14f),mark(-1.15f,.14f),
-                        mark(-1.15f,-.14f),white,here.normal);
+                    const auto tip=mark(1.12f,0);
+                    art.bucket[RoadPaint].smoothQuad(tip,mark(-.17f,-.42f),mark(-.17f,.42f),tip);
+                    art.bucket[RoadPaint].smoothQuad(mark(-.17f,-.14f),mark(-.17f,.14f),mark(-1.15f,.14f),
+                        mark(-1.15f,-.14f));
                 }
             }
         }
@@ -353,10 +363,11 @@ void highwayNetwork(Art& art,const CityLayout& city) {
         const auto across=rf::cross(arrow,V3{0,1,0});
         const auto root=center+arrow*.54f,tip=center+arrow*2.35f;
         auto& paint=art.bucket[RoadPaint];
-        const auto mark=[&](V3 p){return paintOnDeck(at,p);};
-        paint.triangle(mark(tip),mark(root-across*.57f),mark(root+across*.57f),white,at.normal);
-        paint.quad(mark(root-across*.15f),mark(root+across*.15f),mark(center+across*.15f-forward*1.78f),
-            mark(center-across*.15f-forward*1.78f),white,at.normal);
+        const auto mark=[&](V3 p){return roadPaintVertex(paintOnDeck(at,p),at.normal,white,.58f);};
+        const auto point=mark(tip);
+        paint.smoothQuad(point,mark(root-across*.57f),mark(root+across*.57f),point);
+        paint.smoothQuad(mark(root-across*.15f),mark(root+across*.15f),mark(center+across*.15f-forward*1.78f),
+            mark(center-across*.15f-forward*1.78f));
     };
     const auto paintAuxiliary=[&](unsigned index,float merge,float side,bool entrance,unsigned lanes) {
         const auto& section=road.sections()[index];

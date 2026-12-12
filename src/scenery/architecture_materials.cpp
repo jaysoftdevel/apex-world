@@ -9,12 +9,12 @@ namespace relay::scenery {
 void architectureFinishes(Art& a,const std::filesystem::path& assets) {
     const auto brick=scannedFinish(a,assets/"scans"/"masonry","arm.jpg");
     a.material(Brick,{.89f,.85f,.81f,1},1.f);
-    bindFinish(a,Brick,brick,2.f,.68f,{39.f,.15f,.19f,.23f});
+    bindFinish(a,Brick,brick,2.f,.66f,{39.f,.093f,.105f,.18f});
     a.finish[Brick].macroVariation=.49f;
 
     const auto concrete=scannedFinish(a,assets/"scans"/"concrete");
     a.material(Cement,{.68f,.667f,.647f,1},1.f);
-    bindFinish(a,Cement,concrete,2.8f,.56f,{38.f,.16f,.18f,.24f});
+    bindFinish(a,Cement,concrete,2.8f,.54f,{38.f,.10f,.12f,.19f});
     a.finish[Cement].macroVariation=.52f;
     auto& apron=a.finish[CircuitApron];
     apron=a.finish[Cement];
@@ -145,11 +145,18 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
     a.finish[ShoreSoil].macroVariation=.40f;
     a.finish[BirchBark].albedo={.70f,.66f,.55f,1};
     a.finish[PlaneBark].albedo={.58f,.52f,.40f,1};
-    a.finish[CityWalk]=a.finish[Paving];
-    a.finish[CityWalk].albedo={.66f,.644f,.614f,1};
-    a.finish[CityWalk].projection=gfx::TextureProjection::UV;
-    a.finish[CityWalk].textureScale=1.f;
-    preparedFinish(a,root,"curbside-pavers").surface.bind(a.finish[CityWalk]);
+    auto& walk=a.finish[CityWalk];
+    walk=a.finish[Paving];
+    walk.albedo={.66f,.644f,.614f,1};
+    walk.projection=gfx::TextureProjection::UV;
+    walk.textureScale=1.f;
+    preparedFinish(a,root,"curbside-pavers").surface.bind(walk);
+    walk.normalScale=.49f;
+    walk.roughness=.94f;
+    walk.wetness=.47f;
+    walk.wetnessVariation=.91f;
+    walk.clearcoat=.08f;
+    walk.clearcoatRoughness=.50f;
     a.material(TreeSprays,{.94f,.99f,.94f,1},.82f);
     auto& leaves=a.finish[TreeSprays];
     leaves.alphaMode=gfx::AlphaMode::Mask;
@@ -263,13 +270,13 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
 
     struct FacadeResponse {
         Color tint;
-        float normal,variation,occlusion,occupied,floorVariation,nightRadiance;
+        float normal,environmentSpecular,occlusion,occupied,floorVariation,nightRadiance;
     };
     constexpr std::array facadeResponses{
-        FacadeResponse{{.95f,.97f,.99f,1},.26f,.13f,.61f,.39f,.32f,2.1f},
-        FacadeResponse{{.97f,.96f,.94f,1},.59f,.34f,.78f,.53f,.19f,1.66f},
-        FacadeResponse{{.98f,.97f,.94f,1},.50f,.32f,.74f,.60f,.10f,1.4f},
-        FacadeResponse{{.95f,.96f,.96f,1},.39f,.27f,.67f,.26f,.24f,1.82f},
+        FacadeResponse{{.95f,.97f,.99f,1},.23f,1.f,.61f,.39f,.32f,2.1f},
+        FacadeResponse{{.97f,.96f,.94f,1},.57f,.86f,.78f,.53f,.19f,1.66f},
+        FacadeResponse{{.98f,.97f,.94f,1},.50f,.82f,.74f,.60f,.10f,1.4f},
+        FacadeResponse{{.95f,.96f,.96f,1},.37f,.94f,.67f,.26f,.24f,1.82f},
     };
     for (unsigned group=0;group<facadeMaterials.size();++group) {
         const auto& response=facadeResponses[group];
@@ -282,7 +289,7 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
             maps.surface.bind(m);
             m.emissiveTexture=maps.emission;
             m.normalScale=response.normal;
-            m.macroVariation=response.variation;
+            m.indirectSpecular=response.environmentSpecular;
             m.occlusionStrength=response.occlusion;
             m.emissive={response.nightRadiance,response.nightRadiance,response.nightRadiance,1};
             // The packed map separates dielectric panes and masonry from exposed metal.

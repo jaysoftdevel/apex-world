@@ -20,20 +20,20 @@ void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigne
             art.pavingGrid.elevation(city,p))+lift;
         return p;
     };
-    const auto ribbonVertex=[paved](float distance,float offset,float lift,Color shade) {
-        return gfx::Vertex{paved(distance,offset,lift),{0,1,0},shade,distance/4.2f,offset/4.2f};
-    };
-    const auto strip=[&art,&city,&street,id,ribbonVertex](float d0,float d1,float left,float right,Color shade,bool dashed=false) {
+    const auto strip=[&art,&city,&street,id,paved](float d0,float d1,float left,float right,Color shade,bool dashed=false) {
         if (d1-d0<.20f || (dashed && (!markingAreaFits(city,id,d0,d1,left,right) ||
             street.circuitWeight((d0+d1)*.5f)>.68f))) return;
         auto& mesh=art.bucket[RoadPaint];
         const int segments=std::max(1,int(std::ceil((d1-d0)/(street.curved()?1.20f:2.05f))));
+        const float abrasion=street.kind==StreetKind::Drag?.13f:dashed?.45f:.26f;
+        const auto vertex=[&](float distance,float offset) {
+            return roadPaintVertex(paved(distance,offset,paintLift),{0,1,0},shade,abrasion);
+        };
         for (int i=0;i<segments;++i) {
             const float a=rf::mix(d0,d1,float(i)/segments),b=rf::mix(d0,d1,float(i+1)/segments);
             if (street.circuitWeight((a+b)*.5f)>.68f) continue;
             if (!dashed && !markingAreaFits(city,id,a,b,left,right)) continue;
-            mesh.smoothQuad(ribbonVertex(a,left,paintLift,shade),ribbonVertex(b,left,paintLift,shade),
-                ribbonVertex(b,right,paintLift,shade),ribbonVertex(a,right,paintLift,shade));
+            mesh.smoothQuad(vertex(a,left),vertex(b,left),vertex(b,right),vertex(a,right));
         }
     };
     if (street.kind==StreetKind::Drag) {
@@ -107,13 +107,13 @@ void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigne
     }
     if (street.rampDirection && paintLast-paintFirst>7.f) {
         const float heading=float(street.rampDirection),s=rf::mix(paintFirst,paintLast,.50f);
-        const auto tip=paved(s+1.12f*heading,0.f,paintLift);
         const auto at=[&](float length,float across) {
-            return paved(s+length*heading,across*heading,paintLift);
+            return roadPaintVertex(paved(s+length*heading,across*heading,paintLift),{0,1,0},whitePaint,.42f);
         };
         auto& mesh=art.bucket[RoadPaint];
-        mesh.triangle(tip,at(-.17f,-.42f),at(-.17f,.42f),whitePaint,{0,1,0});
-        mesh.quad(at(-.17f,-.14f),at(-.17f,.14f),at(-1.15f,.14f),at(-1.15f,-.14f),whitePaint,{0,1,0});
+        const auto tip=at(1.12f,0.f);
+        mesh.smoothQuad(tip,at(-.17f,-.42f),at(-.17f,.42f),tip);
+        mesh.smoothQuad(at(-.17f,-.14f),at(-.17f,.14f),at(-1.15f,.14f),at(-1.15f,-.14f));
     }
     art.flush();
     if (street.kind==StreetKind::Avenue && width-float(lanes)*laneWidth>=2.63f && last-first>36.f) {
@@ -129,7 +129,9 @@ void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigne
         if (city.roadClearance(bay)>-1.8f && city.waterDistance(bay.x,bay.z)>7.2f && !city.occupiesService(bay,6.f) &&
             clearCurb(station-halfParkingStrip) && clearCurb(station) && clearCurb(station+halfParkingStrip) &&
             markingAreaFits(city,id,station-halfParkingStrip,station+halfParkingStrip+.10f,side*inner,side*(width-.15f))) {
-            const auto at=[&](float d,float across){return surfaceVertex(paved(d,side*across,paintLift),whitePaint);};
+            const auto at=[&](float d,float across) {
+                return roadPaintVertex(paved(d,side*across,paintLift),{0,1,0},whitePaint,.27f);
+            };
             for (int slot=0;slot<=3;++slot) {
                 const float divide=station-halfParkingStrip+float(slot)*spacing;
                 art.bucket[RoadPaint].smoothQuad(at(divide,inner),at(divide+.10f,inner),

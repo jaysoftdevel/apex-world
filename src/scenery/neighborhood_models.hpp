@@ -21,7 +21,8 @@ class NeighborhoodModels {
 public:
     explicit NeighborhoodModels(Art& art) : art_(art) {}
 
-    void place(const Parcel& plot,const BuildingDesign& design,unsigned seed,bool wing=false,bool compact=false) {
+    void place(const Parcel& plot,const BuildingDesign& design,unsigned seed,unsigned buildingLod,
+               bool wing=false,bool compact=false) {
         const auto form=wing?RoofForm::Shed:design.roof.form;
         const bool across=!wing && design.roof.across;
         const unsigned style=seed%4u;
@@ -71,11 +72,15 @@ public:
                     const unsigned side=frontOrBack?unsigned(original.n.z<0.f):2u+unsigned(original.n.x<0.f);
                     const auto across=rf::cross(V3{0,1,0},original.n);
                     const float span=frontOrBack?prototypeWidth:prototypeDepth;
-                    const float bay=(rf::dot(across,original.p)/span+.5f)*(frontOrBack?frontBays:sideBays);
+                    const float acrossWall=rf::dot(across,original.p)/span+.5f;
+                    const float bay=acrossWall*(frontOrBack?frontBays:sideBays);
                     const FacadeUV uv(finish,seed/23u+side*7u,seed/317u+side*3u);
                     // Stretch the whole window grid with the building, without cutting panes at corners.
                     vertex.u=uv.u(bay);
                     vertex.v=uv.v((original.p.y-BuildingDesign::base)/prototypeFloorHeight);
+                    const float relativeHeight=original.p.y/(BuildingDesign::base+levels*prototypeFloorHeight);
+                    const bool glazed=design.kind==BuildingKind::Office || design.kind==BuildingKind::Tower;
+                    vertex.c=facadeExposure(vertex.c,seed+side*7933u,acrossWall,relativeHeight,glazed);
                 }
                 continue;
             }
@@ -86,8 +91,9 @@ public:
             art_.art.batches.push_back({part.mesh,material,rf::transformPoint(transform,part.center),
                 extents(part.halfExtent),{},0.f,SceneryLayer::Buildings,ReflectiveSurface::None,0.f,fixture,false,transform});
             art_.art.batches.back().facadeAtlas=cladding;
+            art_.art.batches.back().buildingLod=buildingLod;
         }
-        if (compact) art_.flush(SceneryLayer::Buildings);
+        if (compact) art_.flush(SceneryLayer::Buildings,false,buildingLod);
         for (const auto& face:model.facades)
             art_.art.opaqueFacades.push_back({rf::transformPoint(transform,face.corner),
                 rf::transformVector(transform,face.horizontal),rf::transformVector(transform,face.vertical),

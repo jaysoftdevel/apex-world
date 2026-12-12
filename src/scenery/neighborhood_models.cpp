@@ -64,8 +64,10 @@ void neighborhoodBuilding(Art& a,float width,float depth,const BuildingDesign& d
         const FacadeUV uv(atlas,seed+side*7u,seed/19u+side*3u);
         const auto cladding=[&](float left,float right,float bottom,float top) {
             const auto corner=[&](float x,float y) -> gfx::Vertex {
-                return {at(x,y),normal,tint,uv.u((x/span+.5f)*bays),
-                    uv.v((y-base)/design.floorHeight)};
+                const float acrossWall=x/span+.5f;
+                const Color finish=compact?tint:facadeExposure(tint,seed+side*7933u,acrossWall,
+                    (y-base)/(height-base),glazed);
+                return {at(x,y),normal,finish,uv.u(acrossWall*bays),uv.v((y-base)/design.floorHeight)};
             };
             const auto p=corner(left,bottom),q=corner(right,bottom),r=corner(right,top),s=corner(left,top);
             a.bucket[atlas].smoothQuad(p,q,r,s);

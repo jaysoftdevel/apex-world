@@ -42,9 +42,13 @@ void installStudioLights(Art& art,std::span<const StudioPanel> panels,V3 reflect
                 const auto hit=reflectionOrigin+direction*((panel.position.y-reflectionOrigin.y)/up);
                 const float edge=std::max(std::abs(hit.x-panel.position.x)/panel.halfWidth,
                                           std::abs(hit.z-panel.position.z)/panel.halfLength);
-                const float coverage=1.f-smooth((edge-.87f)/.22f);
+                // The acrylic diffuser rolls off toward the frame. Model the
+                // soft shoulder inside the light's silhouette on glossy panels.
+                const float coverage=1.f-smooth((edge-.78f)/.32f);
+                const float diffuser=rf::mix(1.f,.46f,smooth((edge-.58f)/.50f));
                 const auto color=colors[i];
-                value+=V3{color.r,color.g,color.b}*(coverage*panel.radiance);
+                const float reflectedRadiance=panel.radiance/(1.f+.11f*panel.radiance);
+                value+=V3{color.r,color.g,color.b}*(coverage*diffuser*reflectedRadiance);
             }
             const auto offset=(std::size_t(y)*width+x)*3;
             radiance[offset]=value.x;

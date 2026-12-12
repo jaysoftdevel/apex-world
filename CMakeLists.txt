@@ -21,6 +21,7 @@ add_library(relay-world STATIC
     src/scenery/bridge_structure.cpp
     src/scenery/building_design.cpp
     src/scenery/building_facades.cpp
+    src/scenery/building_silhouettes.cpp
     src/scenery/circuit_facilities.cpp
     src/scenery/city_blocks.cpp
     src/scenery/country_vegetation.cpp

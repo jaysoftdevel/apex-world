@@ -2,6 +2,7 @@
 #include "mesh_lettering.hpp"
 
 #include <algorithm>
+#include <stdexcept>
 
 namespace relay::scenery {
 
@@ -177,13 +178,49 @@ void Art::roadsideLight(gfx::Light light,unsigned appearance,bool streetLamp) {
     art.lights.push_back(light);
 }
 
-void Art::upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool indexTerrain) {
+unsigned Art::buildingTile(V3 position) {
+    constexpr float tileSize=128.f;
+    const auto key=std::pair{int(std::floor(position.x/tileSize)),int(std::floor(position.z/tileSize))};
+    const auto [it,inserted]=buildingTiles_.try_emplace(key,unsigned(art.buildingLods.size()));
+    if (inserted) {
+        art.buildingLods.emplace_back();
+        buildingSilhouettes_.emplace_back();
+    }
+    return it->second;
+}
+
+void Art::finishBuildingLods() {
+    gfx::Material material;
+    material.roughness=.91f;
+    material.castShadow=false;
+    material.receiveShadow=false;
+    for (unsigned tile=0;tile<buildingSilhouettes_.size();++tile) {
+        const auto& vertices=buildingSilhouettes_[tile].vertices;
+        if (vertices.empty()) throw std::logic_error("Missing city building silhouette");
+        const auto [lo,hi]=limits(vertices);
+        auto& lod=art.buildingLods[tile];
+        lod.center=(lo+hi)*.5f;
+        lod.halfExtent=(hi-lo)*.5f;
+        const auto indexed=gfx::indexTriangleSoup(vertices);
+        const auto mesh=uploadToRenderer([&](auto& renderer) {
+            return renderer.createIndexedMesh(indexed.vertices,indexed.indices);
+        });
+        art.batches.push_back({mesh,material,lod.center,lod.halfExtent});
+        auto& batch=art.batches.back();
+        batch.layer=SceneryLayer::Skyline;
+        batch.buildingLod=tile;
+    }
+    buildingTiles_.clear();
+    buildingSilhouettes_.clear();
+}
+
+void Art::upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool indexTerrain,unsigned buildingLod) {
     const auto type=i==Tar && layer==SceneryLayer::Main?SceneryLayer::SurfaceDetail:layer;
     const float detailRange=layer==SceneryLayer::Billboard?425.f:layer==SceneryLayer::Advertising?237.f:
         layer==SceneryLayer::PublicSpace?235.f:
         layer==SceneryLayer::VegetationDetail?(i==FineBark || i==FineCanopy?122.f:52.f):
         i==ArchitecturalGlass || i==CurtainGlass || i==SatinGlass || i==SpandrelGlass?179.f:
-        i==Fence?84.f:type==SceneryLayer::SurfaceDetail?118.f:
+        i==Fence?84.f:i==RoadRepair?78.f:type==SceneryLayer::SurfaceDetail?118.f:
         i==StandingWater?153.f:layer==SceneryLayer::ArchitectureDetail?145.f:0.f;
     const auto reflection=i==StandingWater?ReflectiveSurface::Pools:i==HarborWater?ReflectiveSurface::Waterway:
         roadFinish(i)?ReflectiveSurface::Asphalt:pavingFinish(i)?ReflectiveSurface::StreetFilm:ReflectiveSurface::None;
@@ -197,9 +234,12 @@ void Art::upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool i
     const float fromStart=std::hypot(std::max({lo.x-startingDistrict.x,0.f,startingDistrict.x-hi.x}),
         std::max({lo.z-startingDistrict.z,0.f,startingDistrict.z-hi.z}));
     const bool structural=type==SceneryLayer::Main || type==SceneryLayer::Buildings;
-    const bool distantStructure=deferred && structural && !indexTerrain &&
+    // Authored buildings have no interchangeable shell. Keep those structures resident.
+    const bool hasFallback=type!=SceneryLayer::Buildings || buildingLod!=~0u;
+    const bool distantStructure=deferred && structural && hasFallback && !indexTerrain &&
         i!=CityAsphalt && fromStart>235.f;
-    const bool stream=clusterBatches && (distantStructure || !structural) &&
+    // Near-camera pavement overlays start staged even in the directly generated terrain tiles.
+    const bool stream=(clusterBatches || i==RoadRepair) && (distantStructure || !structural) &&
         i!=StandingWater && i!=HarborWater;
     constexpr std::size_t stagedVertices=(3u*1024u*1024u/sizeof(gfx::Vertex)/3u)*3u;
     if (stream && vertices.size()>stagedVertices) {
@@ -207,7 +247,7 @@ void Art::upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool i
             const auto first=vertices.begin()+offset;
             Mesh slice(first,first+std::min(stagedVertices,vertices.size()-offset));
             const auto [a,b]=limits(slice);
-            upload(slice,i,layer,a,b);
+            upload(slice,i,layer,a,b,false,buildingLod);
         }
         vertices.clear();
         return;
@@ -234,10 +274,13 @@ void Art::upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool i
         lo.y-=.20f;
     }
     art.batches.push_back({handle,m,(lo+hi)*.5f,(hi-lo)*.5f,{},detailRange,type,reflection,0.f,fixture,stream});
+    art.batches.back().buildingLod=buildingLod;
     art.batches.back().lampDiffuser=i==WarmDiffuser || i==NeutralDiffuser || i==CoolDiffuser;
     art.batches.back().ledDisplay=(i>=ShopLed && i<=AdLedQuay) ||
         (i>=BillboardLed && i<=BillboardLedQuay) || i==FuelDiffuser;
     art.batches.back().facadeAtlas=facadeAtlas(i);
+    if (stream && type==SceneryLayer::Buildings && buildingLod!=~0u)
+        art.buildingLods[buildingLod].streamedMeshes.push_back(handle);
     vertices.clear();
 }
 
@@ -251,7 +294,7 @@ std::pair<V3,V3> Art::limits(const Mesh& vertices) {
     return {lo,hi};
 }
 
-void Art::flush(SceneryLayer layer,bool terrainTile) {
+void Art::flush(SceneryLayer layer,bool terrainTile,unsigned buildingLod) {
     if (loadHeartbeat) loadHeartbeat();
     for (unsigned i=0;i<bucket.size();++i) {
         auto& v=bucket[i].vertices;
@@ -261,10 +304,10 @@ void Art::flush(SceneryLayer layer,bool terrainTile) {
         const auto center=(lo+hi)*.5f,span=hi-lo;
         const auto group=i>=FineBark && i<=FlowerPetals?SceneryLayer::VegetationDetail:layer;
         if (terrainTile || !clusterBatches || span.x>75.f || span.z>75.f || v.size()>36500) {
-            upload(v,i,group,lo,hi,terrainTile);
+            upload(v,i,group,lo,hi,terrainTile,buildingLod);
             continue;
         }
-        auto& batch=clusters[{int(std::floor(center.x/53.f)),int(std::floor(center.z/53.f)),group,i}];
+        auto& batch=clusters[{int(std::floor(center.x/53.f)),int(std::floor(center.z/53.f)),group,i,buildingLod}];
         batch.insert(batch.end(),v.begin(),v.end());
         v.clear();
     }
@@ -276,7 +319,7 @@ void Art::finishClusterBatch() {
     auto& mesh=batch.mapped();
     const auto& key=batch.key();
     const auto [lo,hi]=limits(mesh);
-    upload(mesh,std::get<3>(key),std::get<2>(key),lo,hi);
+    upload(mesh,std::get<3>(key),std::get<2>(key),lo,hi,false,std::get<4>(key));
 }
 
 void Art::finishClusters() {

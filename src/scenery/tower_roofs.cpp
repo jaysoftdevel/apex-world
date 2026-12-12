@@ -7,7 +7,7 @@
 namespace relay::scenery {
 
 void buildSlopedRoof(Art& a,float w,float d,float h,Finish wall,Color coat,unsigned seed,const RoofPlan& plan,
-                     bool trim) {
+                     bool trim,MeshBuilder* silhouette) {
     const float half=(plan.across?d:w)*.5f,run=(plan.across?w:d)*.5f;
     const float peak=plan.rise;
     const auto at=[&](float x,float y,float z) {
@@ -19,11 +19,12 @@ void buildSlopedRoof(Art& a,float w,float d,float h,Finish wall,Color coat,unsig
     const auto tile=industrial?StandingSeamRoof:
         trim?std::array{RoofTile,TerracottaRoof,RoofTile,StandingSeamRoof}[seed%4u]:RoofTile;
     const Color slate=tile==TerracottaRoof?Color{.94f,.81f,.72f,1}:Color{.70f,.75f,.79f,1};
+    const auto mesh=[&](Finish slot)->MeshBuilder& { return silhouette?*silhouette:a.bucket[slot]; };
     const auto plane=[&](V3 p,V3 q,V3 r,V3 s) {
-        a.bucket[tile].quad(p,q,r,s,slate,{0,1,0});
+        mesh(tile).quad(p,q,r,s,silhouette?colored(coat,.73f):slate,{0,1,0});
     };
     const auto end=[&](float z,float l,float r,float top,float height) {
-        a.bucket[wall].triangle(at(l,0,z),at(r,0,z),at(top,height,z),coat,along*std::copysign(1.f,z),
+        mesh(wall).triangle(at(l,0,z),at(r,0,z),at(top,height,z),coat,along*std::copysign(1.f,z),
             {l,h},{r,h},{top,h+height});
     };
     if (plan.form==RoofForm::Sawtooth) {
@@ -35,7 +36,7 @@ void buildSlopedRoof(Art& a,float w,float d,float h,Finish wall,Color coat,unsig
             const float low=direction*rf::mix(-half,half,float(i)/float(teeth));
             const float high=direction*rf::mix(-half,half,float(i+1u)/float(teeth));
             plane(at(low,0,-run),at(low,0,run),at(high,rise,run),at(high,rise,-run));
-            a.bucket[Glass].quad(at(high,0,-run),at(high,0,run),at(high,rise,run),
+            mesh(Glass).quad(at(high,0,-run),at(high,0,run),at(high,rise,run),
                 at(high,rise,-run),{.69f,.84f,.90f,1},across*direction);
             for (float z:{-run,run}) end(z,low,high,high,rise);
             if (trim) a.beam(WeatheredMetal,at(high,rise,-run),at(high,rise,run),.15f,.10f);
@@ -45,7 +46,7 @@ void buildSlopedRoof(Art& a,float w,float d,float h,Finish wall,Color coat,unsig
     if (plan.form==RoofForm::Shed) {
         const float high=std::copysign(half,plan.offset);
         for (float z:{-run,run}) end(z,-high,high,high,peak*.81f);
-        a.bucket[wall].quad(at(high,0,-run),at(high,0,run),at(high,peak*.81f,run),
+        mesh(wall).quad(at(high,0,-run),at(high,0,run),at(high,peak*.81f,run),
             at(high,peak*.81f,-run),coat,across*std::copysign(1.f,high));
         plane(at(-high,0,-run),at(-high,0,run),at(high,peak*.81f,run),at(high,peak*.81f,-run));
         if (trim) a.beam(WeatheredMetal,at(-high,0,-run),at(-high,0,run),.16f,.12f);
@@ -59,7 +60,8 @@ void buildSlopedRoof(Art& a,float w,float d,float h,Finish wall,Color coat,unsig
         plane(at(x,0,-run),at(x,0,run),at(ridge,peak,spine),at(ridge,peak,-spine));
         if (trim) a.beam(WeatheredMetal,at(x,-.064f,-run),at(x,-.064f,run),.14f,.12f,colored(slate,.71f));
         const float z=side*run;
-        if (hip) a.bucket[tile].triangle(at(-half,0,z),at(half,0,z),at(ridge,peak,side*spine),slate,{0,1,0});
+        if (hip) mesh(tile).triangle(at(-half,0,z),at(half,0,z),at(ridge,peak,side*spine),
+            silhouette?colored(coat,.73f):slate,{0,1,0});
         else end(z,-half,half,ridge,peak);
     }
     if (!trim) return;
@@ -142,8 +144,14 @@ void towerShaft(Art& a,float w,float d,const BuildingDesign& design,int podium,u
             const int bays=std::max(1,int(std::round(span/(stone?3.08f:2.91f))));
             const auto atlas=facadeVariant(stone?FacadeGroup::Masonry:FacadeGroup::Office,seed+unsigned(first)*2693u);
             const FacadeUV uv(atlas,seed+unsigned(side)*13u,seed/7u+unsigned(side)*3u+unsigned(first));
-            a.bucket[atlas].smoothQuad({left,normal,coat,uv.u(),uv.v()},{left+edge,normal,coat,uv.u(float(bays)),uv.v()},
-                {left+edge+up,normal,coat,uv.u(float(bays)),uv.v(float(levels))},{left+up,normal,coat,uv.u(),uv.v(float(levels))});
+            const unsigned faceSeed=seed+unsigned(side)*2357u;
+            const auto cornerColor=[&](float x,float y) {
+                return facadeExposure(coat,faceSeed,x,(y-BuildingDesign::base)/(design.height()-BuildingDesign::base),!stone);
+            };
+            const float uEnd=uv.u(float(bays)),vEnd=uv.v(float(levels));
+            a.bucket[atlas].smoothQuad({left,normal,cornerColor(0.f,bottom),uv.u(),uv.v()},
+                {left+edge,normal,cornerColor(1.f,bottom),uEnd,uv.v()},
+                {left+edge+up,normal,cornerColor(1.f,top),uEnd,vEnd},{left+up,normal,cornerColor(0.f,top),uv.u(),vEnd});
             if (a.finish[atlas].alphaMode==gfx::AlphaMode::Opaque)
                 a.art.opaqueFacades.push_back({left,edge,up,normal});
             const float yaw=std::atan2(normal.x,normal.z);

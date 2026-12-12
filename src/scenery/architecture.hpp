@@ -4,6 +4,15 @@
 
 namespace relay::scenery {
 
+inline Color facadeExposure(Color coat,unsigned seed,float across,float height,bool glazed) {
+    const float stain=rf::mix(.045f,.17f,random01(seed+463u));
+    const float washed=rf::mix(random01(seed+2221u),random01(seed+6407u),rf::clamp(across));
+    const float deposit=(1.f-rf::clamp(height))*stain*(.57f+.43f*washed)*(glazed?.42f:1.f);
+    // Broad grade and runoff discoloration sit in the existing wall vertices.
+    // The compressed atlas remains responsible for small joints, staining and glass.
+    return tint(coat,{1.f-deposit,1.f-1.10f*deposit,1.f-1.30f*deposit,1.f});
+}
+
 struct Parcel;
 
 struct FacadeGrid {
@@ -29,7 +38,7 @@ struct FacadeGrid {
 FacadeGrid facadeGrid(float width,BuildingKind kind,unsigned seed,unsigned side=0);
 
 void buildSlopedRoof(Art& a,float w,float d,float h,Finish wall,Color coat,unsigned seed,const RoofPlan& plan,
-                     bool trim=true);
+                     bool trim=true,MeshBuilder* silhouette=nullptr);
 void buildFlatRoof(Art& a,float w,float d,float height,Finish finish,Finish trim,Color color,Color metal,
                    unsigned seed,const RoofPlan& plan);
 void towerShaft(Art& a,float w,float d,const BuildingDesign& design,int podium,unsigned seed);
@@ -38,6 +47,8 @@ void streetElevationFront(Art& a,float w,float d,const BuildingDesign& design,un
 void buildingFacadeFixtures(Art& a,float w,float d,const BuildingDesign& design,unsigned seed);
 void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,bool detailed,bool detail,
               bool includeFixtures=true);
+void addBuildingSilhouette(Art& a,const Parcel& plot,const BuildingDesign& design,unsigned seed,unsigned tile,
+                           bool wing=false);
 void frontageDetail(Art& a,const Parcel& plot,const BuildingDesign& design,unsigned seed);
 
 } // namespace relay::scenery
