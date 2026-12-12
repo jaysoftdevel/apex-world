@@ -66,9 +66,12 @@ WeatherFrame WorldWeather::sample() const {
     const float t=smooth(float(age_/transition));
     const float wind=rf::mix(a.wind,b.wind,t);
     const float heading=-.68f+.27f*std::sin(float(seconds_*.0107))+.18f*std::sin(float(seconds_*.061));
-    return {current_,seconds_,float(std::fmod(seconds_+offset_+dayDuration,dayDuration)*(24./dayDuration)),
+    const double start=offset_+dayDuration;
+    const double clock=seconds_+start;
+    const auto days=unsigned(std::floor(clock/dayDuration)-std::floor(start/dayDuration));
+    return {current_,seconds_,float(std::fmod(clock,dayDuration)*(24./dayDuration)),
         rf::mix(a.cloud,b.cloud,t),rf::mix(a.rain,b.rain,t),rf::mix(a.fog,b.fog,t),wetness_,
-        {wind*std::cos(heading),0,wind*std::sin(heading)},next_,float(length_-age_)};
+        {wind*std::cos(heading),0,wind*std::sin(heading)},next_,float(length_-age_),days};
 }
 
 void WorldWeather::nextEvent() {

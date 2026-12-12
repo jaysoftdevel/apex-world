@@ -1,6 +1,7 @@
 #pragma once
 
 #include "open_world.hpp"
+#include <algorithm>
 #include <random>
 
 namespace relay {
@@ -15,6 +16,8 @@ struct WeatherFrame {
     Weather nextKind=Weather::Clear;
     // A negative countdown means the conditions were set manually.
     float secondsUntilChange=-1.f;
+    unsigned elapsedDays{};
+    int minuteOfDay() const { return std::clamp(int(hours*60.f),0,1439); }
     V3 sunDirection() const;
 };
 
