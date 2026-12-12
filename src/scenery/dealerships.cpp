@@ -230,6 +230,10 @@ void dealerShowroom(Art& a,const GarageSite& site,bool detail,bool preview) {
 }
 
 void driveInGarage(Art& a,const CityLayout& city,const GarageSite& site,bool detail) {
+    if (site.kind==Facility::Safehouse) {
+        safehouseExterior(a,city,site,detail);
+        return;
+    }
     if (site.dealer()) {
         dealerShowroom(a,site,detail);
         return;

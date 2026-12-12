@@ -142,14 +142,17 @@ struct WorldArt {
     std::vector<StaticNode> visibility;
     std::vector<unsigned> visibilityRoots;
     std::vector<unsigned> planarWaterBatches;
-    SceneVisibility facadeVisibility,lampVisibility,signalVisibility,fixtureVisibility;
+    SceneVisibility facadeVisibility,lampVisibility,walkwayLightVisibility,monumentLightVisibility,
+        signalVisibility,fixtureVisibility;
     std::vector<OpaqueFacade> opaqueFacades;
     std::vector<gfx::Light> lights;
     std::vector<unsigned> streetLights;
+    std::vector<unsigned> walkwayLights;
     std::vector<unsigned> roadsideLightOwners;
     std::vector<unsigned> fuelLights;
     std::vector<unsigned> fixtureLights;
     std::vector<gfx::Light> highwaySignLights;
+    std::vector<gfx::Light> monumentSpots;
     std::vector<gfx::ReflectionProbe> probes;
     std::vector<gfx::ReflectionBox> reflectionBoxes;
     std::array<uint64_t,2> selectedProbes{};

@@ -84,6 +84,26 @@ struct RoadPoint {
     float along{};
 };
 
+enum class DestinationKind { MemorialArch, FoundersColumn, BeaconTower, TreatyPavilion, Hotel, Mall };
+
+struct CityDestination {
+    std::string_view name;
+    DestinationKind kind;
+    RoadPoint approach;
+    V3 front, outward, right;
+    float halfWidth, depth, apron, streetSide;
+    unsigned design;
+
+    V3 at(float x,float z) const { return front+right*x+outward*z; }
+    bool commercial() const { return kind==DestinationKind::Hotel || kind==DestinationKind::Mall; }
+    float throatOffset() const { return kind==DestinationKind::Hotel?17.f:25.5f; }
+    V3 entrance() const { return commercial()?at(throatOffset(),-1.f):at(0.f,-2.5f); }
+    bool occupies(V3,float margin=0.f) const;
+    float laneEdge(V3) const;
+    float pavingWeight(V3) const;
+    float gradingWeight(V3) const;
+};
+
 struct CityPaving {
     float road{}, verge{}, kerb{}, elevation{};
     StreetKind kind=StreetKind::Local;
@@ -93,7 +113,7 @@ struct CityPaving {
     V3 sidewalkUV(V3 position,V3 reference) const;
 };
 
-enum class Facility { Tuning, BodyWorks, Repair, MotorExchange, SelectMotors, GrandTouring, Signature, Count };
+enum class Facility { Tuning, BodyWorks, Repair, MotorExchange, SelectMotors, GrandTouring, Signature, Safehouse, Count };
 enum class DealerTier { Budget, Mainstream, Premium, Exotic };
 struct GarageSite {
     static constexpr std::string_view name="Foundry Garage";
@@ -103,6 +123,7 @@ struct GarageSite {
     static constexpr std::string_view selectName="Meridian Select Motors";
     static constexpr std::string_view grandName="Eastbank Grand Touring";
     static constexpr std::string_view signatureName="Glassport Signature";
+    static constexpr std::string_view safehouseName="Westbank Safehouse";
     static constexpr float halfWidth=9.05f, depth=17.8f, doorHalfWidth=3.45f, entrySpeed=1.4f;
     RoadPoint approach;
     V3 door, outward, right;
@@ -112,9 +133,9 @@ struct GarageSite {
 
     std::string_view label() const {
         if (!branch.empty()) return branch;
-        return std::array{name,bodyShopName,repairName,exchangeName,selectName,grandName,signatureName}[unsigned(kind)];
+        return std::array{name,bodyShopName,repairName,exchangeName,selectName,grandName,signatureName,safehouseName}[unsigned(kind)];
     }
-    bool dealer() const { return kind>=Facility::MotorExchange && kind<Facility::Count; }
+    bool dealer() const { return kind>=Facility::MotorExchange && kind<=Facility::Signature; }
     DealerTier tier() const { return DealerTier(unsigned(kind)-unsigned(Facility::MotorExchange)); }
     float buildingHalfWidth() const { return dealer()?std::array{6.5f,8.35f,9.75f,11.80f}[unsigned(tier())]:halfWidth; }
     float buildingDepth() const { return dealer()?std::array{11.8f,15.f,17.4f,20.2f}[unsigned(tier())]:depth; }
@@ -185,6 +206,7 @@ public:
     const auto& fuelSites() const { return fuelSites_; }
     const FuelSite* nearbyFuel(V3 position) const;
     bool occupiesService(V3 position,float margin=0.f) const;
+    const auto& destinationSites() const { return destinations_; }
     std::span<const unsigned> route(Venue venue) const;
     const CityStreet& streetBetween(unsigned a,unsigned b) const;
     LandUse landUse(V3 position) const;
@@ -215,7 +237,7 @@ private:
     static constexpr int rows=int((bounds_.hi.z-bounds_.lo.z)/cellSize)+1;
     rf::AABB streetBounds_{};
 
-    struct Cell { std::vector<unsigned> roads, junctions, riverSpans, garages, fuel; };
+    struct Cell { std::vector<unsigned> roads, junctions, riverSpans, garages, fuel,destinations; };
     struct GroundLocation {
         const CityStreet* street{};
         const CityJunction* junction{};
@@ -243,10 +265,12 @@ private:
     GroundLocation locate(float x,float z,bool includeSidewalk=false,float* pavedEdge=nullptr) const;
     void placeFuelSites();
     void placeRegionalServices();
+    void placeDestinations();
     void indexGarage(unsigned id);
     void indexFuel(unsigned id);
     const Cell* serviceCell(V3 point) const;
     float fuelLaneEdge(V3) const;
+    float destinationLaneEdge(V3) const;
     float drivewayWeight(V3 position) const;
     float sampleHeight(const GroundLocation&,float x,float z) const;
     SurfaceContact contact(const GroundLocation&,float x,float z) const;
@@ -263,6 +287,7 @@ private:
     Highway highway_;
     std::vector<GarageSite> garages_;
     std::vector<FuelSite> fuelSites_=std::vector<FuelSite>(originalFuelCount);
+    std::vector<CityDestination> destinations_;
     Zone civicSquare_, orchards_, eastFields_;
     rf::AABB metropolitanBounds_{};
     std::array<std::vector<unsigned>,rows> beltwayEdges_;

@@ -62,6 +62,8 @@ float CityLayout::streetElevation(const CityStreet& street,float along,float off
                 const float distance=std::min(std::abs(along-site.approach.along),std::abs(along-site.departure.along));
                 curb*=smooth((distance-site.throatHalfWidth(site.apron))/1.05f);
             }
+            if (!cell->destinations.empty())
+                curb*=smooth(destinationLaneEdge(street.at(along,offset))/1.05f);
         }
     }
     const float arch=std::sin(rf::pi*rf::clamp(along/street.length));
@@ -192,7 +194,7 @@ CityPaving CityLayout::paving(float x,float z) const {
     const auto* road=location.street;
     const float apron=drivewayWeight(p);
     if (apron>0.f) verge=std::min(verge,(.5f-apron)*2.f);
-    const float drivingLane=fuelLaneEdge(p);
+    const float drivingLane=std::min(fuelLaneEdge(p),destinationLaneEdge(p));
     verge=std::min(verge,drivingLane);
     const auto& square=civicSquare_;
     if (x>=square.bounds.lo.x-9.f && x<=square.bounds.hi.x+9.f &&
@@ -287,6 +289,10 @@ float CityLayout::sampleHeight(const GroundLocation& location,float x,float z) c
             const float ramp=rf::dot(position-site.forecourt,site.outward)/site.apron;
             height=rf::mix(height,site.forecourt.y,paving*(1.f-smooth(ramp)));
         }
+        for (const unsigned id:cell->destinations) {
+            const auto& site=destinations_[id];
+            height=rf::mix(height,site.front.y,site.gradingWeight(position));
+        }
     }
     return height;
 }
@@ -313,7 +319,7 @@ float CityLayout::poolDepth(const GroundLocation& g,float x,float z) const {
 SurfaceContact CityLayout::contact(const GroundLocation& g,float x,float z) const {
     const V3 position{x,0.f,z};
     if (drivewayWeight(position)>.50f) {
-        if (fuelLaneEdge(position)<=0.f) return baseContact(Surface::Asphalt);
+        if (std::min(fuelLaneEdge(position),destinationLaneEdge(position))<=0.f) return baseContact(Surface::Asphalt);
         return baseContact(Surface::Concrete);
     }
     auto asphalt=baseContact(Surface::Asphalt);

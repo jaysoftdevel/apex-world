@@ -6,6 +6,8 @@ namespace relay::scenery {
 
 void dealerShowroom(Art& a,const GarageSite& site,bool detail,bool preview=false);
 void driveInGarage(Art& a,const CityLayout& city,const GarageSite& site,bool detail);
+void safehouseExterior(Art&,const CityLayout&,const GarageSite&,bool detail);
+WorldArt buildSafehouseShowroom(gfx::Renderer&);
 void orchardCircuit(Art& a,const CityLayout& city,const Track& track);
 void fuelStation(Art& a,const CityLayout& city,const FuelSite& site);
 

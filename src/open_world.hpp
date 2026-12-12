@@ -19,14 +19,19 @@ struct WorldObstacle {
 
 class PromenadeGround {
 public:
-    struct Top { float height; V3 normal; };
+    struct Top { float height; V3 normal; bool sheltered{}; };
     void addQuad(V3 a,V3 b,V3 c,V3 d);
+    void addStackedQuad(V3 a,V3 b,V3 c,V3 d,bool sheltered,float thickness=0.f);
     std::optional<Top> top(float x,float z) const;
+    std::optional<Top> drivingTop(V3 p) const;
     const auto& triangles() const { return triangles_; }
 
 private:
-    void addTriangle(V3 a,V3 b,V3 c);
+    enum class Deck { Promenade, OpenParking, CoveredParking };
+    void addTriangle(V3 a,V3 b,V3 c,Deck deck);
+    std::optional<Top> sample(float x,float z,std::optional<float> ceiling) const;
     std::vector<V3> triangles_;
+    std::vector<Deck> decks_;
     std::map<std::pair<int,int>,std::vector<unsigned>> cells_;
 };
 

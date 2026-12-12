@@ -5,32 +5,58 @@ namespace {
 int promenadeCell(float coordinate) { return int(std::floor(coordinate/16.f)); }
 }
 
-void PromenadeGround::addTriangle(V3 a,V3 b,V3 c) {
+void PromenadeGround::addTriangle(V3 a,V3 b,V3 c,Deck deck) {
     const float area=rf::cross(b-a,c-a).y;
     if (std::abs(area)<.0001f) return;
     if (area<0.f) std::swap(b,c);
     const auto index=unsigned(triangles_.size());
     triangles_.insert(triangles_.end(),{a,b,c});
+    decks_.push_back(deck);
     for (int x=promenadeCell(std::min({a.x,b.x,c.x}));x<=promenadeCell(std::max({a.x,b.x,c.x}));++x)
         for (int z=promenadeCell(std::min({a.z,b.z,c.z}));z<=promenadeCell(std::max({a.z,b.z,c.z}));++z)
             cells_[{x,z}].push_back(index);
 }
 void PromenadeGround::addQuad(V3 a,V3 b,V3 c,V3 d) {
-    addTriangle(a,b,c);
-    addTriangle(a,c,d);
+    addTriangle(a,b,c,Deck::Promenade);
+    addTriangle(a,c,d,Deck::Promenade);
+}
+void PromenadeGround::addStackedQuad(V3 a,V3 b,V3 c,V3 d,bool sheltered,float thickness) {
+    const auto deck=sheltered?Deck::CoveredParking:Deck::OpenParking;
+    addTriangle(a,b,c,deck);
+    addTriangle(a,c,d,deck);
+    if (thickness<=0.f) return;
+    const V3 slab{0,thickness,0};
+    // Undersides stop the camera and chassis without becoming wheel-support planes.
+    const auto underside=[&](V3 p,V3 q,V3 r) {
+        if (rf::cross(q-p,r-p).y>0.f) std::swap(q,r);
+        triangles_.insert(triangles_.end(),{p-slab,q-slab,r-slab});
+        decks_.push_back(deck);
+    };
+    underside(a,b,c);
+    underside(a,c,d);
 }
 std::optional<PromenadeGround::Top> PromenadeGround::top(float x,float z) const {
+    return sample(x,z,std::nullopt);
+}
+std::optional<PromenadeGround::Top> PromenadeGround::drivingTop(V3 p) const {
+    // Tire patches are projected from the suspension mount and can sit slightly below an inclined ramp.
+    return sample(p.x,p.z,p.y+.35f);
+}
+std::optional<PromenadeGround::Top> PromenadeGround::sample(float x,float z,std::optional<float> ceiling) const {
     const auto cell=cells_.find({promenadeCell(x),promenadeCell(z)});
     if (cell==cells_.end()) return {};
     std::optional<Top> top;
     for (const unsigned index:cell->second) {
+        const auto deck=decks_[index/3u];
+        if (!ceiling && deck!=Deck::Promenade) continue;
         const V3 a=triangles_[index],u=triangles_[index+1]-a,v=triangles_[index+2]-a;
         const V3 normal=rf::cross(u,v),delta{x-a.x,0.f,z-a.z};
         const float s=rf::cross(delta,v).y/normal.y,t=rf::cross(u,delta).y/normal.y;
         constexpr float tolerance=.00002f;
         if (s<-tolerance || t<-tolerance || s+t>1.f+tolerance) continue;
         const float height=a.y+s*u.y+t*v.y;
-        if (!top || height>top->height) top=Top{height,rf::normalized(normal)};
+        if (ceiling && deck!=Deck::Promenade && height>*ceiling) continue;
+        if (!top || height>top->height) top=Top{height,rf::normalized(normal),deck==Deck::CoveredParking};
     }
     return top;
 }
@@ -81,6 +107,11 @@ OpenWorld::OpenWorld() {
         waypoints_.push_back(facilityWaypoint(site));
     for (const auto& site:std::span(fuels).subspan(CityLayout::originalFuelCount))
         waypoints_.push_back(fuelWaypoint(site));
+    waypoints_.push_back(facilityWaypoint(Facility::Safehouse));
+    for (const auto& site:city.destinationSites()) {
+        const auto location=site.commercial()?site.entrance():city.roadPosition(site.approach);
+        waypoints_.push_back({site.name,site.approach,location,false,false,{},{},false,site.kind});
+    }
 }
 Waypoint OpenWorld::facilityWaypoint(Facility kind) const {
     return facilityWaypoint(cityLayout().facility(kind));

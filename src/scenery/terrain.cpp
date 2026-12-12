@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <limits>
 #include <memory>
+#include <frontier/jobs.hpp>
 
 namespace relay::scenery {
 
@@ -37,7 +38,7 @@ void terrain(Art& art,const CityLayout& city) {
     constexpr int stripRows=cells*finest+1;
     struct TileSamples {
         std::vector<unsigned char> resolution;
-        std::vector<bool> bridge;
+        std::vector<unsigned char> bridge;
         std::vector<CachedSample> strip;
         std::vector<std::vector<AsphaltRepair>> repairs;
     };
@@ -57,15 +58,20 @@ void terrain(Art& art,const CityLayout& city) {
         for (int z=south;z<=north;++z) for (int x=west;x<=east;++x)
             samples->repairs[tileIndex(x,z)].push_back(repair);
     }
-    for (int z=0;z<nz;++z) for (int x=0;x<nx;++x) {
-        const auto p=center(x,z);
-        const auto g=city.paving(p.x,p.z);
-        if (g.verge<diagonal+2.6f || g.driveway) {
-            resolution[index(x,z)]=finest;
-            samples->bridge[index(x,z)]=g.kind==StreetKind::Bridge;
+    const auto classifyTerrain=[&](std::size_t first,std::size_t last) {
+        for (auto row=first;row<last;++row) for (int x=0;x<nx;++x) {
+            const auto p=center(x,static_cast<int>(row));
+            const auto g=city.paving(p.x,p.z);
+            const auto cell=row*std::size_t(nx)+x;
+            if (g.verge<diagonal+2.6f || g.driveway) {
+                resolution[cell]=finest;
+                samples->bridge[cell]=g.kind==StreetKind::Bridge;
+            } else if (city.waterDistance(p.x,p.z)<diagonal+16.f) resolution[cell]=3;
         }
-        else if (city.waterDistance(p.x,p.z)<diagonal+16.f) resolution[index(x,z)]=3;
-    }
+    };
+    const auto workers=std::min(3u,rf::availableHardwareThreads()-1u);
+    if (workers) rf::Jobs(workers).parallelFor(std::size_t(nz),24u,classifyTerrain);
+    else classifyTerrain(0,std::size_t(nz));
     const auto divisions=[samples,index,nx,nz](int x,int z) {
         return int(samples->resolution[index(std::clamp(x,0,nx-1),std::clamp(z,0,nz-1))]);
     };
@@ -79,7 +85,7 @@ void terrain(Art& art,const CityLayout& city) {
         bool refinedSoil{};
     };
     const auto tiled=[&art,&city,&paving,samples,center,divisions,index,tileIndex,bridges,x0,z0,dx,dz]
-                     (int tx,int tz,bool full,bool recordPaving,TileProgress& progress,int cellBudget) {
+                     (int tx,int tz,bool full,bool recordPaving,bool emitGeometry,TileProgress& progress,int cellBudget) {
         auto& strip=samples->strip;
         const auto mid=center(tx*cells+cells/2,tz*cells+cells/2);
         const auto& localBridges=progress.localBridges;
@@ -364,19 +370,23 @@ void terrain(Art& art,const CityLayout& city) {
                 const int west=i==0?edgeStep(x-1,z):step,north=j+step==finest?edgeStep(x,z+1):step;
                 const int east=i+step==finest?edgeStep(x+1,z):step,south=j==0?edgeStep(x,z-1):step;
                 if (west==step && north==step && east==step && south==step) {
-                    const auto& p=cellSamples[cellIndex(i,j)];
-                    const auto& q=cellSamples[cellIndex(i,j+step)];
-                    const auto& r=cellSamples[cellIndex(i+step,j+step)];
-                    const auto& s=cellSamples[cellIndex(i+step,j)];
-                    triangle(p,q,r,step>=2);
-                    triangle(p,r,s,step>=2);
+                    if (emitGeometry) {
+                        const auto& p=cellSamples[cellIndex(i,j)];
+                        const auto& q=cellSamples[cellIndex(i,j+step)];
+                        const auto& r=cellSamples[cellIndex(i+step,j+step)];
+                        const auto& s=cellSamples[cellIndex(i+step,j)];
+                        triangle(p,q,r,step>=2);
+                        triangle(p,r,s,step>=2);
+                    }
                     continue;
                 }
                 std::array<Sample,4*finest> rim;
                 unsigned count=0;
                 const auto edge=[&](int u,int v,int ux,int vz,int increment) {
-                    for (int k=0;k<step;k+=increment)
-                        rim[count++]=k==0?cellSamples[cellIndex(u,v)]:grid(x*finest+u+k*ux,z*finest+v+k*vz);
+                    for (int k=0;k<step;k+=increment) {
+                        const auto point=k==0?cellSamples[cellIndex(u,v)]:grid(x*finest+u+k*ux,z*finest+v+k*vz);
+                        if (emitGeometry) rim[count++]=point;
+                    }
                 };
                 edge(i,j,0,1,west); edge(i,j+step,1,0,north);
                 edge(i+step,j+step,0,-1,east); edge(i+step,j,-1,0,south);
@@ -385,6 +395,7 @@ void terrain(Art& art,const CityLayout& city) {
             }
         }
         progress.nextCell=end;
+        if (!emitGeometry) return true;
         // Keep the material buckets together until the whole replacement tile can be published.
         // In driving, give the final indexing and uploads their own scheduler step.
         if (cellBudget<tileCells && first<tileCells) return false;
@@ -428,7 +439,7 @@ void terrain(Art& art,const CityLayout& city) {
     for (int tz=0;tz<tilesZ;++tz) for (int tx=0;tx<tilesX;++tx) {
         TileProgress progress;
         if (!art.deferred) {
-            tiled(tx,tz,true,true,progress,cells*cells);
+            tiled(tx,tz,true,true,true,progress,cells*cells);
             continue;
         }
         const auto middle=center(tx*cells+cells/2,tz*cells+cells/2);
@@ -436,8 +447,13 @@ void terrain(Art& art,const CityLayout& city) {
         for (int z=tz*cells;!refine && z<(tz+1)*cells;++z)
             for (int x=tx*cells;x<(tx+1)*cells;++x)
                 refine|=divisions(x,z)>3;
+        // The entire starting cell is refined before the first driving frame.
+        // Keep the coarse grade samples for street furniture and access paths,
+        // but emit no temporary geometry that the same loading screen would retire.
+        const bool fineAtStartup=refine &&
+            CityVisuals::distance(CityVisuals::cellAt(middle),art.startingDistrict)<=CityVisuals::startupRadius;
         const auto first=art.art.batches.size();
-        tiled(tx,tz,!refine,true,progress,cells*cells);
+        tiled(tx,tz,!refine,true,!fineAtStartup,progress,cells*cells);
         if (!refine) continue;
         const unsigned tile=unsigned(tz*tilesX+tx);
         for (auto i=first;i<art.art.batches.size();++i) {
@@ -445,8 +461,8 @@ void terrain(Art& art,const CityLayout& city) {
             fallback.terrainFallbackTile=tile+1u;
             art.terrainFallbackMeshes[tile].push_back(fallback.mesh);
         }
-        art.deferred->addSteps(middle,[tiled,&art,tx,tz,tile,progress=TileProgress{}]() mutable {
-            if (!tiled(tx,tz,true,false,progress,2)) return false;
+        art.deferred->addSteps(middle,[tiled,&art,tx,tz,tile,progress=TileProgress{}](bool loading) mutable {
+            if (!tiled(tx,tz,true,false,true,progress,loading?cells*cells:2)) return false;
             art.builtTerrainTiles.push_back(tile);
             return true;
         },true);

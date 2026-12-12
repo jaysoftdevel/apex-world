@@ -344,6 +344,7 @@ WorldArt buildShowroom(gfx::Renderer& renderer,Facility facility) {
 }
 
 WorldArt buildGarage(gfx::Renderer& renderer,WorkshopRoom room,const GarageSite* site) {
+    if (site && site->kind==Facility::Safehouse) return buildSafehouseShowroom(renderer);
     const bool bodyShop=room==WorkshopRoom::Body,paint=room==WorkshopRoom::Paint;
     const bool performance=room==WorkshopRoom::Performance;
     const auto role=unsigned(room);

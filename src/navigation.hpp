@@ -12,6 +12,7 @@ struct Waypoint {
     std::optional<Facility> facility{};
     std::optional<Venue> event{};
     bool ramp{};
+    std::optional<DestinationKind> destination{};
 };
 
 struct RouteCue {

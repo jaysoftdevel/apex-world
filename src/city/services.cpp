@@ -149,7 +149,8 @@ void CityLayout::placeRegionalServices() {
         V3 door, outward, right;
         float side, apron;
     };
-    const auto placement=[&](V3 target,float width,float depth,float setback,float lip,float drivewaySeparation=0.f)
+    const auto placement=[&](V3 target,float width,float depth,float setback,float lip,float drivewaySeparation=0.f,
+                             bool regional=true)
         -> std::optional<Frontage> {
         float best=std::numeric_limits<float>::infinity();
         std::optional<Frontage> result;
@@ -169,7 +170,8 @@ void CityLayout::placeRegionalServices() {
                     const auto right=rf::cross({0,1,0},outward);
                     auto door=road.at(along,side*(road.halfWidth+apron));
                     const float score=rf::flatDistance(target,door)+(road.kind==StreetKind::Orchard?18.f:0.f);
-                    if (score>=best || door.x*target.x<=0.f || door.z*target.z<=0.f || insideBeltway(door)) continue;
+                    if (score>=best || door.x*target.x<=0.f || door.z*target.z<=0.f ||
+                        insideBeltway(door)==regional) continue;
                     if (std::ranges::any_of(garages_,[&](const GarageSite& other) {
                             return rf::flatDistance(other.door,door)<115.f;
                         }) || std::ranges::any_of(fuelSites_,[&](const FuelSite& other) {
@@ -207,6 +209,11 @@ void CityLayout::placeRegionalServices() {
         V3 target;
         Facility type;
     };
+    const auto home=placement({-690.f,0.f,480.f},GarageSite::halfWidth+.5f,GarageSite::depth+.5f,4.1f,.075f,
+        0.f,false);
+    if (!home) throw std::logic_error("Missing safehouse frontage");
+    garages_.push_back({home->road,home->door,home->outward,home->right,home->side,home->apron,Facility::Safehouse});
+    indexGarage(unsigned(garages_.size()-1u));
     constexpr Workshop workshops[]{
         {"Beacon Hill Performance",{-2550,0,1800},Facility::Tuning},
         {"Slate End Bodyworks",{-2900,0,2500},Facility::BodyWorks},
@@ -290,6 +297,9 @@ const FuelSite* CityLayout::nearbyFuel(V3 position) const {
 }
 
 bool CityLayout::occupiesService(V3 position,float margin) const {
+    if (std::ranges::any_of(destinations_,[&](const CityDestination& site) {
+        return site.occupies(position,margin);
+    })) return true;
     return highway_.reserves(position,margin) || occupiesGarage(position,margin) || std::any_of(fuelSites_.begin(),fuelSites_.end(),[&](const FuelSite& site) {
         return !site.name.empty() && site.occupies(position,margin);
     });
@@ -300,6 +310,7 @@ float CityLayout::drivewayWeight(V3 position) const {
     if (const auto* cell=serviceCell(position)) {
         for (const unsigned id:cell->garages) weight=std::max(weight,garages_[id].pavingWeight(position));
         for (const unsigned id:cell->fuel) weight=std::max(weight,fuelSites_[id].pavingWeight(position));
+        for (const unsigned id:cell->destinations) weight=std::max(weight,destinations_[id].pavingWeight(position));
     }
     return weight;
 }

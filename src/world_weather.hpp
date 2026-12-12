@@ -76,7 +76,7 @@ public:
     GroundSample tirePatch(V3 position,V3 forward,float radius,float tread) const override;
 private:
     void applyWeather(SurfaceContact&) const;
-    void applyPromenade(float x,float z,GroundSample&) const;
+    static void applyDeck(const PromenadeGround::Top&,GroundSample&);
     const TerrainSurface* base_;
     const PromenadeGround* promenade_{};
     const Highway* highway_{};

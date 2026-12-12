@@ -1,6 +1,7 @@
 #include "scenery/advertising.hpp"
 #include "scenery/art.hpp"
 #include "scenery/city_queue.hpp"
+#include "scenery/city_destinations.hpp"
 #include "scenery/facilities.hpp"
 #include "scenery/furniture.hpp"
 #include "scenery/landmarks.hpp"
@@ -82,6 +83,7 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
     a.finishClusters();
     setStage("Building Glassport's neighbourhoods",.50f);
     const auto lots=cityBlocks(a,city);
+    buildCityDestinations(a,city);
     a.indexStreetWalks();
     neighborhoodStorefronts(a,city);
     a.finishClusters();
@@ -199,7 +201,7 @@ struct CityBuild::Impl {
 
     void finish(Cluster cluster) {
         while (!cluster->second.jobs.empty()) {
-            if (cluster->second.jobs.front()()) cluster->second.jobs.pop_front();
+            if (cluster->second.jobs.front()(true)) cluster->second.jobs.pop_front();
         }
         art.finishClusters();
         if (cluster==active) active=deferred.cells.end();
@@ -233,7 +235,7 @@ CityBuild::CityBuild(gfx::Renderer& renderer,const OpenWorld& world,V3 start,con
     const LoadingProgress districtProgress=loading?LoadingProgress{[&](std::string_view phase,float completion) {
         loading(phase,.94f+.05f*completion);
     }}:LoadingProgress{};
-    impl_->warm(start,173.f,districtProgress);
+    impl_->warm(start,CityVisuals::startupRadius,districtProgress);
     impl_->art.art.indexBatches();
     impl_->publishTerrain();
     impl_->art.renderDispatch={};
@@ -288,7 +290,7 @@ bool CityBuild::advance(V3 eye,std::span<const V3> ahead) {
     const auto first=world().batches.size();
     auto& jobs=state.active->second.jobs;
     for (unsigned i=0;i<48u && !jobs.empty() && std::chrono::steady_clock::now()<deadline;++i) {
-        if (jobs.front()()) jobs.pop_front();
+        if (jobs.front()(false)) jobs.pop_front();
     }
     if (jobs.empty()) {
         for (unsigned i=0;i<24u && !state.art.clusters.empty();++i) {

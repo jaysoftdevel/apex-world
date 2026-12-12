@@ -176,6 +176,11 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         a.art.mapBuildings.back().streetAccess=serviceAccess(entrance,site.approach,site.streetSide);
         ++a.art.buildings;
     }
+    for (const auto& site:city.destinationSites()) {
+        const float reach=site.commercial()?site.apron:0.f;
+        lots.insert({site.at(0.f,(reach-site.depth)*.5f),site.outward,site.right,
+            site.halfWidth*2.f,site.depth+reach});
+    }
     const auto& paddock=city.streetBetween(182,183);
     for (const bool pit:{true,false}) {
         const float side=pit?1.f:-1.f;

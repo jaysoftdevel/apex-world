@@ -1,12 +1,42 @@
 #include "architecture.hpp"
 #include "parcels.hpp"
+#include "skyline_windows.hpp"
 #include "tower_massing.hpp"
 
 namespace relay::scenery {
 namespace {
 
+void wallWindows(std::span<gfx::Vertex> vertices,V3 origin,V3 wall,float floorHeight,float spacing,unsigned seed) {
+    const float span=rf::length(wall);
+    const float bays=std::max(1.f,std::round(span/spacing));
+    const float acrossScale=bays/(span*span);
+    const float column=std::floor(random01(seed+157u)*float(skylineWindowCells));
+    const float row=std::floor(random01(seed+1253u)*float(skylineWindowCells));
+    for (auto& vertex:vertices) {
+        vertex.u=(column+rf::dot(vertex.p-origin,wall)*acrossScale)/float(skylineWindowCells);
+        vertex.v=(row+(vertex.p.y-BuildingDesign::base)/floorHeight)/float(skylineWindowCells);
+    }
+}
+
+void boxWindows(Mesh& vertices,const BuildingDesign& design,float width,float depth,unsigned seed) {
+    const float spacing=design.kind==BuildingKind::Workshop?5.4f:3.4f;
+    for (std::size_t first=0;first<vertices.size();first+=3) {
+        auto triangle=std::span(vertices).subspan(first,3);
+        const auto normal=triangle.front().n;
+        if (std::abs(normal.y)>.5f) {
+            clearSkylineWindowUvs(triangle);
+        } else if (std::abs(normal.z)>.5f) {
+            wallWindows(triangle,{-width*.5f,0,0},{width,0,0},design.floorHeight,
+                spacing,seed+(normal.z>0.f?1u:223u));
+        } else {
+            wallWindows(triangle,{0,0,-depth*.5f},{0,0,depth},design.floorHeight,
+                spacing,seed+(normal.x>0.f?631u:947u));
+        }
+    }
+}
+
 void towerSection(MeshBuilder& mesh,std::span<const TowerCorner> outline,V3 offset,float width,float depth,
-                  float bottom,float top,Color color) {
+                  float bottom,float top,Color color,float floorHeight=0.f,unsigned seed=0u) {
     const auto at=[&](std::size_t i,float y) {
         return offset+V3{outline[i].x*width,y,outline[i].z*depth};
     };
@@ -15,7 +45,12 @@ void towerSection(MeshBuilder& mesh,std::span<const TowerCorner> outline,V3 offs
         const auto next=(side+1u)%outline.size();
         const auto left=at(side,bottom),right=at(next,bottom);
         const auto outward=rf::cross(right-left,V3{0,1,0});
+        const auto first=mesh.vertices.size();
         mesh.quad(left,right,at(next,top),at(side,top),color,outward);
+        const auto wall=std::span(mesh.vertices).subspan(first);
+        if (floorHeight>0.f && !wall.empty())
+            wallWindows(wall,left,right-left,floorHeight,3.0f,
+                seed+unsigned(side)*193u);
         mesh.triangle(roof,at(side,top),at(next,top),colored(color,.81f),{0,1,0});
     }
 }
@@ -72,6 +107,31 @@ void towerCrown(MeshBuilder& mesh,const Mesh& unit,const BuildingDesign& design,
 
 } // namespace
 
+std::vector<unsigned char> makeSkylineWindowMask() {
+    constexpr std::array<std::array<unsigned char,3>,4> colors{{
+        {255,186,114},{242,219,171},{173,207,242},{250,232,207}
+    }};
+    constexpr int edge=skylineWindowMaskEdge;
+    constexpr int cell=skylineWindowCellPixels;
+    std::vector<unsigned char> pixels(std::size_t(edge)*edge*4u);
+    for (std::size_t alpha=3;alpha<pixels.size();alpha+=4) pixels[alpha]=255;
+    for (int row=0;row<skylineWindowCells;++row) {
+        const float occupied=rf::mix(.27f,.73f,random01(unsigned(row)+2207u));
+        for (int column=0;column<skylineWindowCells;++column) {
+            const unsigned seed=unsigned(row*skylineWindowCells+column)+9767u;
+            if (random01(seed)>occupied) continue;
+            const auto& color=colors[unsigned(random01(seed+43u)*float(colors.size()))];
+            const float light=rf::mix(.52f,1.f,random01(seed+8011u));
+            for (int y=1;y<cell-1;++y) for (int x=1;x<cell-1;++x) {
+                const auto pixel=std::size_t((row*cell+y)*edge+column*cell+x)*4u;
+                for (std::size_t channel=0;channel<color.size();++channel)
+                    pixels[pixel+channel]=static_cast<unsigned char>(float(color[channel])*light);
+            }
+        }
+    }
+    return pixels;
+}
+
 void addBuildingSilhouette(Art& a,const Parcel& plot,const BuildingDesign& design,unsigned seed,unsigned tile,bool wing) {
     MeshBuilder local;
     const float w=plot.width,d=plot.depth;
@@ -80,6 +140,7 @@ void addBuildingSilhouette(Art& a,const Parcel& plot,const BuildingDesign& desig
         tower?BuildingDesign::base+design.floorHeight*float(towerPodium(design,seed)):design.height();
     const Color coat=colored(design.color,design.kind==BuildingKind::House?.63f:.57f);
     local.box(a.box,{0,(h-design.foundation)*.5f,0},{w,h+design.foundation,d},coat);
+    boxWindows(local.vertices,design,w,d,seed);
 
     if (tower) {
         const auto massing=towerMassing(seed);
@@ -90,10 +151,13 @@ void addBuildingSilhouette(Art& a,const Parcel& plot,const BuildingDesign& desig
             if (section.floors<=0) continue;
             const float bottom=BuildingDesign::base+float(section.start)*design.floorHeight;
             towerSection(local,outline,section.offset,section.width,section.depth,bottom,
-                bottom+float(section.floors)*design.floorHeight+.38f,glazed);
+                bottom+float(section.floors)*design.floorHeight+.38f,glazed,design.floorHeight,seed);
         }
+        const auto crown=local.vertices.size();
         towerCrown(local,a.box,design,sections.back(),massing,seed,colored(coat,.88f));
+        clearSkylineWindowUvs(std::span(local.vertices).subspan(crown));
     } else {
+        const auto roofStart=local.vertices.size();
         const RoofPlan roof=wing?RoofPlan{design.kind==BuildingKind::Workshop?RoofForm::Gable:RoofForm::Shed,
             false,w*.23f,(random01(seed+4311u)-.5f)*.51f}:design.roof;
         if (slopedRoof(roof)) {
@@ -108,6 +172,7 @@ void addBuildingSilhouette(Art& a,const Parcel& plot,const BuildingDesign& desig
                 (d-depth)*(terrace?-.34f:rf::mix(-.30f,.24f,random01(seed+2491u)))},
                 {width,rise,depth},colored(coat,.83f));
         }
+        clearSkylineWindowUvs(std::span(local.vertices).subspan(roofStart));
     }
     auto& batch=a.buildingSilhouette(tile);
     batch.add(local.vertices,objectBasis(plot.center,std::atan2(plot.front.x,plot.front.z)));

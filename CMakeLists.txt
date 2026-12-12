@@ -1,4 +1,5 @@
 add_library(relay-world STATIC
+    src/city/destination_sites.cpp
     src/city/ground.cpp
     src/city/layout_math.cpp
     src/city/road_markings.cpp
@@ -24,6 +25,8 @@ add_library(relay-world STATIC
     src/scenery/building_silhouettes.cpp
     src/scenery/circuit_facilities.cpp
     src/scenery/city_blocks.cpp
+    src/scenery/city_destinations.cpp
+    src/scenery/destination_parking.cpp
     src/scenery/country_vegetation.cpp
     src/scenery/dealerships.cpp
     src/scenery/direction_signs.cpp
@@ -42,6 +45,7 @@ add_library(relay-world STATIC
     src/scenery/recreation_parks.cpp
     src/scenery/road_signs.cpp
     src/scenery/road_surface.cpp
+    src/scenery/safehouse.cpp
     src/scenery/showcase.cpp
     src/scenery/sign_atlas.cpp
     src/scenery/storefronts.cpp

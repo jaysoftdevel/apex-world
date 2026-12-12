@@ -32,6 +32,7 @@ struct Driveway {
     RoadPoint road;
     V3 mouth, outward, bay;
     const FuelSite* fuel=nullptr;
+    bool outerLane{};
 };
 
 void straight(std::vector<V3>& path,const CityLayout& city,V3 a,V3 b) {
@@ -88,8 +89,9 @@ void followLanes(std::vector<V3>& path,const CityLayout& city,std::span<const Ro
         const float trimOut=i+1<legs.size()?cornerOut:destination?9.f:0.f;
         const float start=leg.start+sign*std::min(trimIn,length*.43f);
         const float end=leg.end-sign*std::min(trimOut,length*.43f);
-        const bool fuelConnection=(i==0 && origin && origin->fuel) || (i+1==legs.size() && destination && destination->fuel);
-        const float lane=road.laneCenter(forward,fuelConnection?road.lanesPerDirection()-1:0);
+        const bool sideConnection=(i==0 && origin && (origin->fuel || origin->outerLane)) ||
+            (i+1==legs.size() && destination && (destination->fuel || destination->outerLane));
+        const float lane=road.laneCenter(forward,sideConnection?road.lanesPerDirection()-1:0);
         const V3 join=road.at(start,lane);
         const V3 tangent=road.heading(start,forward);
         if (i>0) bend(path,city,tail,heading,join,tangent);
@@ -418,7 +420,8 @@ std::vector<std::array<std::optional<HighwayEntranceDirection>,2>> highwayEntran
 
 void Navigation::select(const CityLayout& city,V3 player,Waypoint target) {
     if (target_ && !arrived_ && !unavailable() && target_->garage==target.garage && target_->fuel==target.fuel &&
-        target_->event==target.event && rf::flatDistance(target_->position,target.position)<.25f) {
+        target_->event==target.event && target_->destination==target.destination &&
+        rf::flatDistance(target_->position,target.position)<.25f) {
         update(city,player);
         return;
     }
@@ -508,6 +511,22 @@ void Navigation::update(const CityLayout& city,V3 player) {
         }
         if (site.occupies(player) && std::abs(d.y)<2.f)
             origin=Driveway{site.departure,site.mouth(true),site.outward,site.bay(),&site};
+    }
+    if (target_->destination==DestinationKind::Hotel || target_->destination==DestinationKind::Mall) {
+        const auto& sites=city.destinationSites();
+        const auto site=std::ranges::find_if(sites,[&](const CityDestination& place) {
+            return place.name==target_->name && place.kind==target_->destination;
+        });
+        if (site!=sites.end()) {
+            const auto entrance=site->entrance();
+            const auto mouth=site->at(site->throatOffset(),0.f);
+            destination=Driveway{site->approach,mouth,site->outward,entrance,nullptr,true};
+            const V3 d=player-mouth;
+            const float depth=rf::dot(d,site->outward);
+            parked=distanceToTarget<3.4f && std::abs(player.y-entrance.y)<2.f;
+            onApproach=std::abs(d.y)<2.f && depth>=-2.f && depth<=site->apron &&
+                std::abs(rf::dot(d,site->right))<3.4f;
+        }
     }
     const bool atTarget=destination?parked:distanceToTarget<3.4f && std::abs(player.y-target_->position.y)<3.2f;
     if (atTarget) {

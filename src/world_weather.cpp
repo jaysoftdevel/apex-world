@@ -170,33 +170,37 @@ float WeatherSurface::elevation(float x,float z) const {
     return deck?std::max(deck->height,base):base;
 }
 float WeatherSurface::elevationAt(V3 p) const {
-    const auto deck=highway_?highway_->contact(p):std::nullopt;
-    return deck?std::max(deck->height,elevation(p.x,p.z)):elevation(p.x,p.z);
+    float height=base_->elevation(p.x,p.z);
+    if (promenade_) if (const auto deck=promenade_->drivingTop(p)) height=std::max(height,deck->height);
+    if (highway_) if (const auto deck=highway_->contact(p)) height=std::max(height,deck->height);
+    return height;
 }
-void WeatherSurface::applyPromenade(float x,float z,GroundSample& sample) const {
-    const auto top=promenade_?promenade_->top(x,z):std::nullopt;
-    if (top && top->height>sample.height) {
-        const auto& material=surfaceSpec(Surface::Concrete);
-        sample={top->height,top->normal,{Surface::Concrete,material.grip,material.rolling,material.loose,
-            material.peakRatio,material.peakAngle,material.slidingGrip,0.f,.16f}};
-    }
+void WeatherSurface::applyDeck(const PromenadeGround::Top& top,GroundSample& sample) {
+    const auto& material=surfaceSpec(Surface::Concrete);
+    sample={top.height,top.normal,{Surface::Concrete,material.grip,material.rolling,material.loose,
+        material.peakRatio,material.peakAngle,material.slidingGrip,0.f,.16f}};
 }
 GroundSample WeatherSurface::ground(float x,float z,bool withNormal) const {
     auto sample=base_->ground(x,z,withNormal);
-    applyPromenade(x,z,sample);
+    if (promenade_) if (const auto top=promenade_->top(x,z); top && top->height>sample.height) applyDeck(*top,sample);
     if (!withNormal) sample.normal={0,1,0};
     if (liveWeather_) applyWeather(sample.material);
     return sample;
 }
 GroundSample WeatherSurface::tirePatch(V3 position,V3 forward,float radius,float tread) const {
     auto sample=base_->tirePatch(position,forward,radius,tread);
-    applyPromenade(position.x,position.z,sample);
+    bool sheltered=false;
+    if (promenade_) if (const auto top=promenade_->drivingTop(position); top && top->height>sample.height) {
+        sheltered=top->sheltered;
+        applyDeck(*top,sample);
+    }
     if (const auto deck=highway_?highway_->contact(position):std::nullopt; deck && deck->height>=sample.height-.03f) {
         const auto& material=surfaceSpec(Surface::Asphalt);
         sample={deck->height,deck->normal,{Surface::Asphalt,material.grip,material.rolling,material.loose,
             material.peakRatio,material.peakAngle,material.slidingGrip,0.f,.09f}};
+        sheltered=false;
     }
-    if (liveWeather_) applyWeather(sample.material);
+    if (liveWeather_ && !sheltered) applyWeather(sample.material);
     return sample;
 }
 void WeatherSurface::applyWeather(SurfaceContact& m) const {

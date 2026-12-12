@@ -303,6 +303,7 @@ CityLayout::CityLayout() : cells_(columns*rows) {
     addSuburbanStreets();
     placeRegionalServices();
     addFrontageStreets();
+    placeDestinations();
     roadMarkings_=buildApproachMarkings(*this);
     for (const auto& section:highway_.sections()) {
         for (const auto& station:section.stations) {

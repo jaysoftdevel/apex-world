@@ -95,6 +95,77 @@ void wasteBin(Art& a,V3 base,float yaw,unsigned design) {
     ++a.art.wasteBins;
 }
 
+namespace {
+
+void lightSidewalks(Art& a,const CityLayout& city) {
+    constexpr float height=3.12f;
+    constexpr V3 lens{0,height,.31f};
+    const auto first=a.art.batches.size();
+    a.cyl(CastIron,{0,.12f,0},{.21f,.24f,.21f});
+    a.cyl(CastIron,{0,1.56f,0},{.098f,3.12f,.098f});
+    a.rounded(CastIron,lens+V3{0,.064f,-.13f},{.25f,.095f,.63f});
+    a.cube(WarmDiffuser,lens+V3{0,.013f,0},{.19f,.021f,.34f});
+    a.flushRoadside(~0u);
+    std::vector<StaticBatch> model(a.art.batches.begin()+first,a.art.batches.end());
+    a.art.batches.resize(first);
+
+    const auto neutral=gfx::lightColorTemperature(3500.f);
+    const auto warm=gfx::lightColorTemperature(2900.f);
+    const auto& roads=city.streets();
+    for (unsigned index=0;index<roads.size();++index) {
+        const auto& road=roads[index];
+        const bool avenue=road.kind==StreetKind::Avenue;
+        const auto middle=road.at(road.length*.5f);
+        const float density=city.urbanDensity(middle);
+        if ((road.kind!=StreetKind::Local && !avenue) || road.rampDirection ||
+            density<.29f || road.sidewalk<2.04f) continue;
+        const float start=city.junctions()[road.junctions[0]].radius+8.f;
+        const float end=road.length-city.junctions()[road.junctions[1]].radius-8.f;
+        const float spacing=avenue?21.f:27.f;
+        const bool bothSides=density>.65f || avenue;
+        const auto district=districtAt(city,middle);
+        const bool white=district==District::Civic || district==District::Eastbank;
+        for (const float side:{-1.f,1.f}) {
+            if (!bothSides && side!=(index%2u?1.f:-1.f)) continue;
+            // Stagger the two pedestrian circuits. The pole stays at the back of the walk.
+            const float lead=(side>0.f?spacing*.34f:0.f)+random01(index*257u+797u)*4.f;
+            for (float station=start+lead;station<end;station+=spacing) {
+                auto foot=road.at(station,side*(road.halfWidth+road.sidewalk-.32f));
+                foot.y=a.pavingGrid.elevation(city,foot)+.011f;
+                if (city.nearestRoad(foot).street!=index || city.sidewalkClearance(foot)>-.19f ||
+                    !streetFixtureFits(a,city,foot,.23f) ||
+                    !clearAboveRoad(city.highway(),foot,height+.18f,~0u)) continue;
+                const auto inward=road.lateral(station)*(-side);
+                const auto yaw=std::atan2(inward.x,inward.z);
+                const auto pose=objectBasis(foot,yaw);
+                const auto source=rf::transformPoint(pose,lens);
+                if (city.roadClearance(source)<=1.f || city.sidewalkClearance(source)>=0.f) continue;
+                const auto appearance=a.roadsideProp(foot+V3{0,height*.5f,0},
+                    {.19f,height,.19f},yaw,RoadsideKind::StreetLight);
+                const float sine=std::abs(std::sin(yaw)),cosine=std::abs(std::cos(yaw));
+                for (auto part:model) {
+                    if (part.lampDiffuser && white) part.material=a.finish[NeutralDiffuser];
+                    part.model=pose;
+                    part.center=rf::transformPoint(pose,part.center);
+                    const auto e=part.halfExtent;
+                    part.halfExtent={e.x*cosine+e.z*sine,e.y,e.x*sine+e.z*cosine};
+                    part.roadsideSign=appearance;
+                    part.detailRange=137.f;
+                    a.art.batches.push_back(std::move(part));
+                }
+                auto light=stripLight(source,inward*.43f+V3{0,-1,0},inward*.14f,.085f,
+                    avenue?570.f:450.f,12.f,.49f,1.02f,white?neutral:warm);
+                light.fogScattering=.06f;
+                light.contactShadowReach=0.f;
+                a.art.walkwayLights.push_back(unsigned(a.art.lights.size()));
+                a.roadsideLight(light,appearance);
+            }
+        }
+    }
+}
+
+} // namespace
+
 void streetAmenities(Art& a,const CityLayout& city) {
     const auto available=[&](V3 center,float radius) { return streetFixtureFits(a,city,center,radius); };
     for (unsigned i=0;i<city.streets().size();++i) {
@@ -273,6 +344,7 @@ void sidewalkFurniture(Art& a,const CityLayout& city) {
         a.flush();
         ++a.art.streetFixtures;
     }
+    lightSidewalks(a,city);
 }
 
 void sidewalkWalks(Art& a,const CityLayout& city) {

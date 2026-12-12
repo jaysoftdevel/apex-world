@@ -12,9 +12,11 @@ namespace relay::scenery {
 
 struct CityVisuals {
     static constexpr float cellSize=106.f;
+    static constexpr float startupRadius=173.f;
     struct Cell {
-        // A step returns true once its geometry has been published.
-        std::deque<std::function<bool()>> jobs;
+        // A step returns true once its geometry has been published. Loading can
+        // finish a whole tile at once; driving uses the normal incremental slices.
+        std::deque<std::function<bool(bool loading)>> jobs;
         bool critical{};
     };
     using Grid=std::map<std::pair<int,int>,Cell>;
@@ -22,7 +24,7 @@ struct CityVisuals {
 
     template <class Build>
     void add(V3 position,Build&& build,bool critical=false) {
-        addSteps(position,[build=std::forward<Build>(build)]() mutable {
+        addSteps(position,[build=std::forward<Build>(build)](bool) mutable {
             build();
             return true;
         },critical);
@@ -30,10 +32,13 @@ struct CityVisuals {
 
     template <class Build>
     void addSteps(V3 position,Build&& build,bool critical=false) {
-        const auto key=std::pair{int(std::floor(position.x/cellSize)),int(std::floor(position.z/cellSize))};
-        auto& cell=cells[key];
+        auto& cell=cells[cellAt(position)];
         cell.critical|=critical;
         cell.jobs.emplace_back(std::forward<Build>(build));
+    }
+
+    static std::pair<int,int> cellAt(V3 position) {
+        return {int(std::floor(position.x/cellSize)),int(std::floor(position.z/cellSize))};
     }
 
     static float distance(std::pair<int,int> cell,V3 position) {

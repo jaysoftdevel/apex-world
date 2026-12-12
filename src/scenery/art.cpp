@@ -1,5 +1,6 @@
 #include "art.hpp"
 #include "mesh_lettering.hpp"
+#include "skyline_windows.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -202,6 +203,13 @@ void Art::finishBuildingLods() {
     // The resident shell also blocks sunlight while the full building meshes stream in.
     material.castLocalShadow=false;
     material.receiveShadow=false;
+    if (!buildingSilhouettes_.empty()) {
+        const auto mask=makeSkylineWindowMask();
+        material.emissiveTexture=uploadToRenderer([&](auto& renderer) {
+            return renderer.createTexture(skylineWindowMaskEdge,skylineWindowMaskEdge,mask,false);
+        });
+        material.emissive=skylineWindowRadiance;
+    }
     for (unsigned tile=0;tile<buildingSilhouettes_.size();++tile) {
         const auto& vertices=buildingSilhouettes_[tile].vertices;
         if (vertices.empty()) throw std::logic_error("Missing city building silhouette");

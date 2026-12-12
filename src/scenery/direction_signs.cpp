@@ -167,7 +167,8 @@ void advanceDirectionSigns(Art& art,const CityLayout& city) {
     suburb("BEACON HILL",survey::BeaconHill);
     for (const auto& site:city.garages()) {
         if (site.dealer()) continue;
-        const auto name=site.kind==Facility::Tuning?"PERFORMANCE":site.kind==Facility::BodyWorks?"BODY WORKS":"REPAIR";
+        const auto name=site.kind==Facility::Tuning?"PERFORMANCE":site.kind==Facility::BodyWorks?"BODY WORKS":
+            site.kind==Facility::Safehouse?"SAFEHOUSE":"REPAIR";
         add(name,site.approach,true);
     }
     for (const auto& station:city.fuelSites()) add("FUEL",station.approach,true);
