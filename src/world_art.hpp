@@ -40,6 +40,7 @@ struct StaticBatch {
 struct BuildingLod {
     V3 center, halfExtent;
     std::vector<gfx::MeshId> streamedMeshes;
+    std::vector<gfx::TextureId> facadeColors;
     bool detailed{};
 };
 struct SignalHead { V3 position; float yaw; unsigned junction; bool alternate; unsigned roadsideSign=~0u; };
@@ -93,6 +94,8 @@ struct MapBuilding {
     bool suburbanHouse{};
     std::optional<MapStreetAccess> streetAccess{};
     bool commercial{};
+    bool industrial{};
+    bool palisadeRow{};
 };
 struct MapRecreation {
     V3 center,front,right;
@@ -104,6 +107,11 @@ struct SidewalkWalk {
     V3 start, end;
     unsigned seed;
     bool elevated{};
+};
+struct IndustrialChimney {
+    V3 outlet;
+    float radius,phase;
+    bool masonry;
 };
 struct PavingGrid {
     float x0{},z0{},dx{},dz{};
@@ -152,9 +160,12 @@ struct WorldArt {
     std::vector<RoadsideSignArt> roadsideSigns;
     unsigned waterBatches{};
     std::vector<gfx::FogVolume> plumes;
+    std::vector<IndustrialChimney> industrialChimneys;
+    std::optional<V3> industrialDistrict;
     std::vector<WorldObstacle> obstacles;
     PromenadeGround promenade;
     std::vector<MapBuilding> mapBuildings;
+    std::optional<V3> palisadeCenter;
     std::vector<MapRecreation> mapRecreation;
     std::vector<SidewalkWalk> sidewalkWalks;
     gfx::Environment environment;

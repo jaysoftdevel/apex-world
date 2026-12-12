@@ -190,9 +190,17 @@ unsigned Art::buildingTile(V3 position) {
 }
 
 void Art::finishBuildingLods() {
+    for (const auto& batch:art.batches) {
+        if (!batch.facadeAtlas || batch.buildingLod==~0u) continue;
+        auto& colors=art.buildingLods[batch.buildingLod].facadeColors;
+        for (const auto texture:{batch.material.albedoTexture,batch.material.emissiveTexture}) {
+            if (texture.value && std::ranges::find(colors,texture)==colors.end()) colors.push_back(texture);
+        }
+    }
     gfx::Material material;
     material.roughness=.91f;
-    material.castShadow=false;
+    // The resident shell also blocks sunlight while the full building meshes stream in.
+    material.castLocalShadow=false;
     material.receiveShadow=false;
     for (unsigned tile=0;tile<buildingSilhouettes_.size();++tile) {
         const auto& vertices=buildingSilhouettes_[tile].vertices;

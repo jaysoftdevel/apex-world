@@ -350,7 +350,8 @@ void neighborhoodStorefronts(Art& art,const CityLayout& city) {
     std::vector<V3> shops;
     shops.reserve(160);
     for (const auto& plot:art.art.mapBuildings) {
-        if (!plot.commercial || !plot.sourceStreet || !plot.streetAccess || plot.halfWidth<2.8f) continue;
+        if (!plot.commercial || plot.palisadeRow || !plot.sourceStreet || !plot.streetAccess || plot.halfWidth<2.8f)
+            continue;
         const auto& road=city.streets()[*plot.sourceStreet];
         const auto& access=*plot.streetAccess;
         const V3 front=plot.front,right=rf::cross({0,1,0},front);

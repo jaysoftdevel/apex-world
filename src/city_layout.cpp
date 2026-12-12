@@ -303,6 +303,7 @@ CityLayout::CityLayout() : cells_(columns*rows) {
     addSuburbanStreets();
     placeRegionalServices();
     addFrontageStreets();
+    roadMarkings_=buildApproachMarkings(*this);
     for (const auto& section:highway_.sections()) {
         for (const auto& station:section.stations) {
             const float edge=std::max(-section.edge(station,-1.f),section.edge(station,1.f))+6.f;

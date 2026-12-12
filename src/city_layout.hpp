@@ -2,6 +2,7 @@
 
 #include "track.hpp"
 #include "highway.hpp"
+#include "road_markings.hpp"
 #include <span>
 #include <utility>
 
@@ -161,6 +162,7 @@ public:
     const auto& streets() const { return streets_; }
     std::span<const CityStreet> frontageStreets() const { return std::span(streets_).subspan(frontageStreetBegin_); }
     const auto& junctions() const { return junctions_; }
+    const ApproachMarkings& roadMarkings(unsigned street,bool first) const { return roadMarkings_[street][first?0:1]; }
     const auto& river() const { return river_; }
     V3 riverBank(std::size_t station,float side) const {
         const auto& row=river_[station];
@@ -252,6 +254,7 @@ private:
 
     std::vector<CityJunction> junctions_;
     std::vector<CityStreet> streets_;
+    std::vector<std::array<ApproachMarkings,2>> roadMarkings_;
     unsigned frontageStreetBegin_{};
     std::vector<RiverStation> river_;
     std::vector<V3> lake_;

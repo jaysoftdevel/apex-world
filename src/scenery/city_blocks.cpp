@@ -3,7 +3,9 @@
 #include "architecture.hpp"
 #include "city_queue.hpp"
 #include "facilities.hpp"
+#include "industrial.hpp"
 #include "landmarks.hpp"
+#include "palisade_row.hpp"
 #include "props.hpp"
 #include "roads.hpp"
 #include "sign_atlas.hpp"
@@ -311,6 +313,102 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         place(*plot,SceneryLayer::CloseDetail,[&] { streetElevationFront(a,plot->width,plot->depth,design,seed); },buildingLod);
         ++a.art.refinedFronts;
         recordBuilding(*plot,{*plot,{}},design,*access,seed,streetId(road),buildingLod);
+    }
+
+    // Foundry Works occupies the connected factory streets west of the canal.
+    constexpr std::array<std::array<unsigned,2>,12> foundryFrontage{{
+        {4,5},{5,39},{3,39},{3,4},{3,40},{2,4},{4,23},{5,6},{6,7},{7,26},{23,26},{36,40}
+    }};
+    V3 industrialCenter{};
+    unsigned industrialLots=0;
+    for (unsigned arm=0;arm<foundryFrontage.size();++arm) {
+        const auto [from,to]=foundryFrontage[arm];
+        const auto& road=city.streetBetween(from,to);
+        const auto roadId=streetId(road);
+        for (const float side:{-1.f,1.f}) {
+            const auto& plant=industrialPlants[(arm+unsigned(side>0.f))%industrialPlants.size()];
+            const unsigned seed=26891u+roadId*2039u+unsigned(side>0.f)*149u;
+            BuildingDesign design{BuildingKind::Workshop,plant.color,1,plant.height,1.f,TowerStyle::Standard,plant.roof};
+            std::optional<Parcel> plot;
+            std::optional<Frontage> access;
+            for (float scale:{1.f,.82f,.68f}) {
+                for (const float station:{.38f,.64f,.51f,.27f,.76f}) {
+                    auto lot=streetSide(road,road.length*station,side,plant.width*scale,plant.depth*scale,4.7f);
+                    if (city.landUse(lot.center)!=LandUse::City || !fits(lot) || !prepareFoundation(lot,design))
+                        continue;
+                    const auto grid=facadeGrid(lot.width,BuildingKind::Workshop,seed);
+                    access=accessFor(lot,road,grid.bay(grid.door).center(),13.f,.86f);
+                    if (access) {
+                        plot=lot;
+                        break;
+                    }
+                }
+                if (plot) break;
+            }
+            if (!plot) continue;
+
+            const auto buildingLod=a.buildingTile(plot->center);
+            place(*plot,SceneryLayer::Buildings,[&] { buildIndustrialPlant(a,*plot,design,plant,seed,false); },
+                buildingLod);
+            place(*plot,SceneryLayer::ArchitectureDetail,[&] {
+                buildIndustrialPlant(a,*plot,design,plant,seed,true);
+            },buildingLod);
+            recordBuilding(*plot,{*plot,{}},design,*access,seed,roadId,buildingLod);
+            a.art.mapBuildings.back().industrial=true;
+            addIndustrialSilhouette(a,*plot,design,plant,buildingLod);
+            industrialCenter+=plot->center;
+            ++industrialLots;
+        }
+    }
+    if (industrialLots) a.art.industrialDistrict=industrialCenter/float(industrialLots);
+
+    // Reserve the connected Palisade Row frontages before generic infill claims them.
+    const auto palisadeHub=city.junctions()[77].position;
+    float palisadeDistance=1e12f;
+    for (const auto& site:palisadeStreets) {
+        const auto& road=city.streetBetween(site.from,site.to);
+        const auto street=streetId(road);
+        const float first=city.junctions()[road.junctions[0]].radius+6.6f;
+        const float last=road.length-city.junctions()[road.junctions[1]].radius-6.6f;
+        if (last-first<11.f) continue;
+        const int slots=std::max(1,int(std::round((last-first)/19.f)));
+        const float spacing=(last-first)/float(slots);
+        for (int slot=0;slot<slots;++slot) for (const float side:{-1.f,1.f}) {
+            const unsigned variant=unsigned(slot)+unsigned(side>0.f)*2u+site.to;
+            auto lot=palisadeLot(street*35291u+unsigned(slot)*5947u+unsigned(side>0.f)*9811u,site.shops,variant);
+            const float width=std::min(lot.width,spacing-1.6f);
+            if (width<7.9f) continue;
+            const float offset=rf::mix(.42f,.58f,random01(lot.seed+719u));
+            const float along=first+(float(slot)+offset)*spacing;
+            auto plot=streetSide(road,along,side,width,lot.depth,lot.setback);
+            if (city.landUse(plot.center)!=LandUse::City || !fits(plot) || !prepareFoundation(plot,lot.design))
+                continue;
+            const auto access=accessFor(plot,road,lot.doorOffset(width));
+            if (!access) continue;
+            const bool shop=lot.design.kind==BuildingKind::Shop;
+            const float distance=rf::flatDistance(plot.center,palisadeHub);
+            const bool districtSign=shop && distance<palisadeDistance;
+            if (districtSign) {
+                a.art.palisadeCenter=access->line.sidewalk;
+                palisadeDistance=distance;
+            }
+            const auto buildingLod=a.buildingTile(plot.center);
+            place(plot,SceneryLayer::Buildings,[&] {
+                building(a,width,plot.depth,lot.design,lot.seed,true,false,false);
+                palisadeFront(a,width,plot.depth,lot.design,lot.seed,districtSign);
+            },buildingLod);
+            const auto details=[&a,plot,lot,buildingLod] {
+                placeParcel(a,plot,SceneryLayer::ArchitectureDetail,[&] {
+                    building(a,plot.width,plot.depth,lot.design,lot.seed,true,true,false);
+                    palisadeDetails(a,plot.width,plot.depth,lot.design,lot.seed);
+                },buildingLod);
+            };
+            if (a.deferred) a.deferred->add(plot.center,details);
+            else details();
+            recordBuilding(plot,{plot,{}},lot.design,*access,lot.seed,street,buildingLod,true);
+            a.art.mapBuildings.back().palisadeRow=true;
+            ++a.art.refinedFronts;
+        }
     }
     for (int pass=0;pass<3;++pass) {
         for (unsigned i=0;i<city.streets().size();++i) {

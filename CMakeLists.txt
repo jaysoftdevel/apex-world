@@ -31,10 +31,12 @@ add_library(relay-world STATIC
     src/scenery/garage_workshop.cpp
     src/scenery/highway.cpp
     src/scenery/highway_signs.cpp
+    src/scenery/industrial.cpp
     src/scenery/junctions.cpp
     src/scenery/landmarks.cpp
     src/scenery/material_upload.cpp
     src/scenery/neighborhood_models.cpp
+    src/scenery/palisade_row.cpp
     src/scenery/parcel_access.cpp
     src/scenery/props.cpp
     src/scenery/recreation_parks.cpp
