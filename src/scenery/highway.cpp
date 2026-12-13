@@ -1,6 +1,7 @@
 #include "roads.hpp"
 #include "road_surface.hpp"
 #include "bridge_structure.hpp"
+#include "highway_concrete.hpp"
 #include "signs.hpp"
 #include "props.hpp"
 
@@ -14,6 +15,7 @@ void highwayNetwork(Art& art,const CityLayout& city) {
     const Color asphalt{.70f,.72f,.75f,1}, shoulder{.60f,.62f,.65f,1},
         concrete{.61f,.65f,.67f,1}, white{.91f,.93f,.90f,1},
         amber{.94f,.66f,.30f,1};
+    const float concreteUnit=1.f/art.finish[BoardConcrete].textureScale;
     constexpr float edgeInset=.096f,edgeHalfWidth=.085f;
     const auto terminalBlend=[](const HighwaySection& section,const HighwayStation& station) {
         if (!section.mainline() || section.ring()) return 1.f;
@@ -80,6 +82,10 @@ void highwayNetwork(Art& art,const CityLayout& city) {
     highwayGuideSigns(art,road);
     for (unsigned index=0;index<sections.size();++index) {
         const auto& section=sections[index];
+        const float concretePhase=random01(104729u*index+317u);
+        const auto concreteU=[&](float station) {
+            return concreteUnit*highwayConcreteU(station,section.length(),concretePhase,section.ring());
+        };
         const float laneWidth=section.mainline()?Highway::laneWidth:Highway::rampLaneWidth;
         const float crown=section.laneHalfWidth();
         const auto top=[&](V3 p,float distance) {
@@ -123,7 +129,8 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                     return gfx::Vertex{p,n,shade,uv.x,uv.z};
                 }
                 if (finish==RoadPaint) return roadPaintVertex(p,n,color,.31f);
-                return gfx::Vertex{p,underside?n*-1.f:n,color,sample.u/4.2f,sample.v/4.2f};
+                return gfx::Vertex{p,underside?n*-1.f:n,highwayConcreteColor(p,color,.32f),
+                    concreteU(sample.u),sample.v*(concreteUnit/3.2f)};
             };
             for (const auto& face:faces) {
                 const auto first=vertex(face.front());
@@ -187,11 +194,17 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                 span(CityAsphalt,a,b,{aLane,aEdge},{bLane,bEdge},0.f,shoulder);
                 const V3 from=a.at(aEdge),to=b.at(bEdge);
                 for (const auto& [first,last]:road.exposedEdge(index,unsigned(i-1),from,to)) {
-                    const auto start=top(rf::mix(from,to,first),rf::mix(a.distance,b.distance,first));
-                    const auto end=top(rf::mix(from,to,last),rf::mix(a.distance,b.distance,last));
-                    art.bucket[BoardConcrete].quad(start,end,end-V3{0,Highway::deckThickness,0},
-                        start-V3{0,Highway::deckThickness,0},
-                        concrete,rf::normalized(a.right+b.right)*side);
+                    const float fromStation=rf::mix(a.distance,b.distance,first);
+                    const float toStation=rf::mix(a.distance,b.distance,last);
+                    const auto start=top(rf::mix(from,to,first),fromStation);
+                    const auto end=top(rf::mix(from,to,last),toStation);
+                    const V3 thickness{0,Highway::deckThickness,0};
+                    const float u=concreteU(fromStation)+side*concreteUnit*.29f;
+                    const float v=concreteU(toStation)+side*concreteUnit*.29f;
+                    const float depth=Highway::deckThickness*(concreteUnit/1.7f);
+                    highwayConcreteQuad(art.bucket[BoardConcrete],{start,end,end-thickness,start-thickness},
+                        rf::normalized(a.right+b.right)*side,concrete,{{{u,0},{v,0},{v,-depth},{u,-depth}}},
+                        {.11f,.11f,.56f,.56f});
                 }
                 outline(a,b,side);
                 if (section.mainline()) {
@@ -211,7 +224,11 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                 for (const auto& [first,last]:road.exposedEdge(index,adjacent,from,to)) {
                     const auto a=rf::mix(from,to,first),b=rf::mix(from,to,last);
                     const V3 thickness{0,Highway::deckThickness,0};
-                    art.bucket[BoardConcrete].quad(a,b,b-thickness,a-thickness,concrete,outward);
+                    const float width=rf::flatDistance(from,to)*(concreteUnit/4.85f);
+                    const float depth=Highway::deckThickness*(concreteUnit/1.7f);
+                    const float u=concreteU(end.distance)+width*first,v=concreteU(end.distance)+width*last;
+                    highwayConcreteQuad(art.bucket[BoardConcrete],{a,b,b-thickness,a-thickness},outward,concrete,
+                        {{{u,0},{v,0},{v,-depth},{u,-depth}}},{.11f,.11f,.56f,.56f});
                 }
             }
         }
@@ -337,20 +354,58 @@ void highwayNetwork(Art& art,const CityLayout& city) {
     highwayBridgeGirders(art,road,structure,concrete);
 
     for (const auto& wall:road.walls()) {
-        const auto draw=[&](const HighwayWallFace& face,float shade,float length) {
-            const auto& [a,b,c,d]=face.corners;
-            art.bucket[BoardConcrete].quad(a,b,c,d,colored(concrete,shade),face.normal,length/2.9f,.22f);
+        std::vector<float> stations(wall.joints.size());
+        for (std::size_t n=1;n<stations.size();++n)
+            stations[n]=stations[n-1]+rf::flatDistance(wall.joints[n-1].center,wall.joints[n].center);
+        if (stations.empty() || stations.back()<=0.f) continue;
+        const auto origin=wall.joints.front().center;
+        const float phase=concreteWeatherField(origin,.05f,8181u);
+        const auto uAt=[&](float along,float edge) {
+            return concreteUnit*(highwayConcreteU(along,stations.back(),phase,wall.closed)+edge);
+        };
+        const auto vAt=[&](V3 p,V3 joint) { return (p.y-joint.y)*(concreteUnit/1.7f); };
+        const auto drainage=[&](V3 p,V3 joint) { return 1.f-rf::clamp((p.y-joint.y)/.58f); };
+        const auto draw=[&](const HighwayWallFace& face,float shade,const std::array<UV,4>& coordinates,
+                            const std::array<float,4>& runOff) {
+            highwayConcreteQuad(art.bucket[BoardConcrete],face.corners,face.normal,colored(concrete,shade),
+                coordinates,runOff);
         };
         constexpr std::array shade{.72f,.91f,.99f,1.f,.72f,.91f,.99f,1.f,1.08f};
         for (std::size_t n=1;n<wall.joints.size();++n) {
             const auto faces=wall.span(n-1);
-            const float length=rf::flatDistance(wall.joints[n-1].center,wall.joints[n].center);
-            for (unsigned face=0;face<faces.size();++face) draw(faces[face],shade[face],length);
+            for (unsigned face=0;face<faces.size();++face) {
+                const auto& panel=faces[face];
+                const auto& [a,b,c,d]=panel.corners;
+                const bool reverse=face>=4u && face<8u;
+                const auto first=reverse?n:n-1,last=reverse?n-1:n;
+                const auto aJoint=wall.joints[first].center,bJoint=wall.joints[last].center;
+                const float side=reverse?.41f:0.f;
+                const float u=uAt(stations[first],side),v=uAt(stations[last],side);
+                // Continue the grain over the cap without collapsing the top UVs.
+                const float crown=face==8u?wall.halfWidth*(concreteUnit*.6f):0.f;
+                draw(panel,shade[face],{{{u,vAt(a,aJoint)},{v,vAt(b,bJoint)},
+                    {v,vAt(c,bJoint)+crown},{u,vAt(d,aJoint)+crown}}},
+                    {drainage(a,aJoint),drainage(b,bJoint),drainage(c,bJoint),drainage(d,aJoint)});
+            }
             if (n%16u==0u) art.flush();
         }
         if (!wall.closed)
-            for (const bool start:{true,false})
-                for (const auto& face:wall.cap(start)) draw(face,.88f,1.f);
+            for (const bool start:{true,false}) {
+                const auto end=start?std::size_t(0):stations.size()-1u;
+                const V3 joint=wall.joints[end].center;
+                const float u=uAt(stations[end],0.f);
+                const V3 across=rf::normalized(wall.joints[end].across);
+                for (const auto& face:wall.cap(start)) {
+                    std::array<UV,4> uv;
+                    std::array<float,4> runOff;
+                    for (unsigned i=0;i<face.corners.size();++i) {
+                        const auto p=face.corners[i];
+                        uv[i]={u+rf::dot(p-joint,across)*concreteUnit,vAt(p,joint)};
+                        runOff[i]=drainage(p,joint);
+                    }
+                    draw(face,.88f,uv,runOff);
+                }
+            }
         art.flush();
     }
 

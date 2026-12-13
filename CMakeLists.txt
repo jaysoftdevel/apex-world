@@ -26,6 +26,7 @@ add_library(relay-world STATIC
     src/scenery/circuit_facilities.cpp
     src/scenery/city_blocks.cpp
     src/scenery/city_destinations.cpp
+    src/scenery/city_monuments.cpp
     src/scenery/destination_parking.cpp
     src/scenery/country_vegetation.cpp
     src/scenery/dealerships.cpp
@@ -38,6 +39,7 @@ add_library(relay-world STATIC
     src/scenery/junctions.cpp
     src/scenery/landmarks.cpp
     src/scenery/material_upload.cpp
+    src/scenery/monument_lights.cpp
     src/scenery/neighborhood_models.cpp
     src/scenery/palisade_row.cpp
     src/scenery/parcel_access.cpp

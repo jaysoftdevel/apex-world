@@ -75,8 +75,9 @@ PreparedFinish preparedFinish(Art& art,const std::filesystem::path& materials,st
         if (channel==0 && compressColor) format=blocks.empty()?gfx::TextureBlocks::BC1:prepared.albedoBlocks;
         if (channel==1 && !blocks.empty()) format=gfx::TextureBlocks::BC5Normal;
         if (format==gfx::TextureBlocks::None) blocks.clear();
-        // Keep enough of the baked window grid in the base mip for camera cuts and fast turns.
-        const int baseEdge=occupancy.columns && (channel==0 || channel==3)?std::max(coarseEdge,128):coarseEdge;
+        // Share a readable window layout across the city before driving starts. The renderer
+        // still caps the base mip to the selected quality and streams finer material detail.
+        const int baseEdge=occupancy.columns && (channel==0 || channel==3)?std::max(coarseEdge,256):coarseEdge;
         const auto texture=art.uploadToRenderer([&](auto& renderer) {
             return renderer.stageTextureMips(edge,edge,std::move(levels),channel==0,format,
                 baseEdge,std::move(blocks));

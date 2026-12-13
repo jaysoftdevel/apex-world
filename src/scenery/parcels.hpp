@@ -106,6 +106,7 @@ void placeParcel(Art& a,const Parcel& plot,SceneryLayer layer,const auto& build,
         face.horizontal=rf::rotate(face.horizontal,yaw);
         face.vertical=rf::rotate(face.vertical,yaw);
         face.normal=rf::rotate(face.normal,yaw);
+        face.buildingLod=buildingLod;
     }
     a.flush(layer,false,buildingLod);
 }
