@@ -97,7 +97,7 @@ public:
         for (const auto& face:model.facades)
             art_.art.opaqueFacades.push_back({rf::transformPoint(transform,face.corner),
                 rf::transformVector(transform,face.horizontal),rf::transformVector(transform,face.vertical),
-                rf::rotate(face.normal,yaw)});
+                rf::rotate(face.normal,yaw),buildingLod});
         for (const auto& obstacle:model.obstacles) {
             const auto local=obstacle.position;
             auto center=rf::transformPoint(transform,local),extent=scaled(obstacle.halfExtent);

@@ -7,6 +7,7 @@ namespace relay {
 
 struct OpaqueFacade {
     rf::V3 corner,horizontal,vertical,normal;
+    unsigned buildingLod=~0u;
 };
 
 class OcclusionGrid {

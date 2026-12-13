@@ -25,6 +25,8 @@ struct WeatherFrame {
     unsigned elapsedDays{};
     int minuteOfDay() const { return std::clamp(int(hours*60.f),0,1439); }
     V3 sunDirection() const;
+    V3 moonDirection() const;
+    Mat4 starOrientation() const;
 };
 
 class WorldWeather {

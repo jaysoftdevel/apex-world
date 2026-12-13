@@ -1,10 +1,12 @@
 #include "city_destinations.hpp"
+#include "city_monuments.hpp"
+#include "monument_lights.hpp"
 #include "parcels.hpp"
 
 namespace relay::scenery {
 namespace {
 
-constexpr Color limestone{.93f,.87f,.73f,1}, sandstone{.86f,.70f,.53f,1};
+constexpr Color limestone{.93f,.87f,.73f,1};
 constexpr Color bronze{.48f,.65f,.56f,1}, trim{.71f,.78f,.76f,1};
 constexpr Color warmWhite{.92f,.88f,.74f,1}, roadWhite{.85f,.88f,.81f,1};
 
@@ -18,151 +20,6 @@ void nameboard(Art& a,std::string_view label,V3 center,float width,float height,
 void wheelLine(Art& a,float x,float z,float width,float length,Color color=roadWhite) {
     const V3 p{x,.039f,z},u{width*.5f,0,0},v{0,0,length*.5f};
     a.bucket[RoadPaint].quad(p-u-v,p-u+v,p+u+v,p+u-v,color,{0,1,0});
-}
-
-void monumentSpots(Art& a,const CityDestination& site,float x,float z,float height) {
-    const bool tall=height>13.f;
-    for (float side:{-1.f,1.f}) for (float depth:{-1.f,1.f}) {
-        const V3 housing{side*x,.21f,depth*z-12.f};
-        const auto aim=V3{side*x*.53f,height*(depth>0.f?.60f:.49f),-12.f};
-        const V3 direction=rf::normalized(aim-housing);
-        a.rounded(WeatheredMetal,housing,{.44f,.42f,.47f},{.73f,.70f,.63f,1});
-        a.cube(WarmDiffuser,housing+V3{0,.216f,0},{.31f,.032f,.30f});
-        a.obstacle(housing,{.44f,.42f,.47f});
-        const auto source=site.at(housing.x,housing.z)+V3{0,.46f,0};
-        const V3 beam=site.right*direction.x+V3{0,direction.y,0}+site.outward*direction.z;
-        // The narrow cone keeps the stone bright at short throw with a softer highlight.
-        auto spotlight=gfx::spotLightLumens(source,beam,tall?285.f:155.f,
-            tall?32.f:22.f,.255f,.57f,gfx::lightColorTemperature(depth>0.f?2960.f:3450.f));
-        spotlight.fogScattering=.18f;
-        a.art.monumentSpots.push_back(spotlight);
-    }
-}
-
-void memorialArch(Art& a,const CityDestination& site) {
-    constexpr float base=-12.f,spring=5.1f,inner=3.45f,outer=4.98f,front=1.62f;
-    for (float side:{-1.f,1.f}) {
-        const float x=side*4.28f;
-        for (int course=0;course<9;++course) {
-            const float size=course==0?2.36f:1.75f;
-            a.rounded(RusticatedStone,{x,.29f+float(course)*.565f,base},{size,.568f,front*2.f+.14f},
-                colored(limestone,.88f+.10f*random01(unsigned(course)*27u+117u)));
-        }
-        a.obstacle({x,2.52f,base},{1.91f,5.04f,3.55f});
-        a.rounded(FoundryStone,{x,4.92f,base},{2.18f,.31f,3.51f},sandstone);
-        for (float z:{-1.f,1.f}) {
-            a.rounded(FoundryStone,{x,2.46f,base+z*front},{.88f,3.43f,.39f},limestone);
-            a.rounded(OxidizedZinc,{x,2.95f,base+z*(front+.205f)},{.70f,1.08f,.062f},bronze);
-        }
-    }
-    auto& ring=a.bucket[FoundryStone];
-    constexpr unsigned stones=19;
-    const auto at=[&](float radius,float theta,float z) {
-        return V3{radius*std::cos(theta),spring+radius*std::sin(theta),base+z};
-    };
-    for (unsigned i=0;i<stones;++i) {
-        const float begin=rf::pi*float(i)/stones+.003f,end=rf::pi*float(i+1u)/stones-.003f;
-        const float depth=i==stones/2u?front+.14f:front;
-        const Color stone=colored(limestone,.86f+.12f*random01(i*39u+25u));
-        for (float face:{-1.f,1.f})
-            ring.quad(at(inner,begin,face*depth),at(outer,begin,face*depth),
-                at(outer,end,face*depth),at(inner,end,face*depth),stone,{0,0,face});
-        ring.quad(at(inner,begin,-depth),at(inner,end,-depth),at(inner,end,depth),at(inner,begin,depth),
-            sandstone,{-std::cos((begin+end)*.5f),-std::sin((begin+end)*.5f),0});
-        ring.quad(at(outer,begin,-depth),at(outer,end,-depth),at(outer,end,depth),at(outer,begin,depth),
-            sandstone,{std::cos((begin+end)*.5f),std::sin((begin+end)*.5f),0});
-    }
-    a.rounded(FoundryStone,{0,9.79f,base},{10.24f,.53f,3.71f},limestone);
-    a.rounded(FoundryStone,{0,10.18f,base},{10.62f,.34f,3.88f},sandstone);
-    a.rounded(CopperPanel,{0,10.44f,base},{9.32f,.21f,3.02f},bronze);
-    nameboard(a,"MARINERS' MEMORIAL  1874",{0,9.60f,base+1.93f},7.4f,.55f);
-    monumentSpots(a,site,6.85f,4.2f,10.55f);
-}
-
-void foundersColumn(Art& a,const CityDestination& site) {
-    constexpr V3 center{0,0,-12};
-    for (int stair=0;stair<5;++stair) {
-        const float width=8.6f-.82f*float(stair);
-        a.rounded(FoundryStone,center+V3{0,.11f+float(stair)*.22f,0},{width,.224f,width},limestone);
-    }
-    for (float side:{-1.f,1.f}) {
-        a.rounded(FoundryStone,center+V3{0,1.51f+side*.38f,0},{4.24f,.31f,4.24f},sandstone);
-        a.cyl(FoundryStone,center+V3{0,2.65f+side*.37f,0},{3.47f,.20f,3.47f},limestone);
-    }
-    a.rounded(RusticatedStone,center+V3{0,1.49f,0},{3.84f,1.32f,3.84f},limestone);
-    a.obstacle(center+V3{0,.60f,0},{6.95f,1.20f,6.95f});
-    a.cyl(FoundryStone,center+V3{0,8.52f,0},{2.74f,11.44f,2.74f},limestone);
-    for (unsigned flute=0;flute<16u;++flute) {
-        const float phase=2.f*rf::pi*float(flute)/16.f;
-        const auto offset=V3{1.35f*std::cos(phase),0,1.35f*std::sin(phase)};
-        a.cyl(RusticatedStone,center+offset+V3{0,8.43f,0},{.17f,10.96f,.17f},sandstone);
-    }
-    for (float collar:{3.07f,13.43f,14.01f,14.35f})
-        a.cyl(FoundryStone,center+V3{0,collar,0},{3.15f,.25f,3.15f},limestone);
-    a.rounded(FoundryStone,center+V3{0,14.64f,0},{3.20f,.34f,3.20f},sandstone);
-    a.cyl(OxidizedZinc,center+V3{0,14.91f,0},{1.72f,.24f,1.72f},bronze);
-    a.pipe(CopperPanel,std::array{center+V3{0,15,0},center+V3{0,17.4f,0}},.14f,bronze);
-    for (float side:{-1.f,1.f}) {
-        const V3 p=center+V3{0,15.38f,0},q=center+V3{0,17.28f,0};
-        a.bucket[CopperPanel].triangle(p,q,center+V3{side*1.03f,15.38f,0},{.73f,.70f,.48f,1},{0,0,side});
-    }
-    nameboard(a,"FOUNDERS' COLUMN  1828",{0,1.57f,center.z+2.10f},3.45f,.73f);
-    monumentSpots(a,site,5.2f,4.95f,17.4f);
-}
-
-void beaconTower(Art& a,const CityDestination& site) {
-    constexpr V3 center{0,0,-12};
-    a.rounded(RusticatedStone,center+V3{0,1.28f,0},{6.6f,2.56f,6.6f},sandstone);
-    a.obstacle(center+V3{0,1.35f,0},{6.58f,2.70f,6.58f});
-    a.rounded(FoundryStone,center+V3{0,6.06f,0},{4.83f,9.68f,4.83f},limestone);
-    a.cyl(RusticatedStone,center+V3{0,14.30f,0},{5.22f,8.98f,5.22f},limestone);
-    for (float level:{2.50f,10.83f,18.48f})
-        a.rounded(FoundryStone,center+V3{0,level,0},{5.44f,.43f,5.44f},sandstone);
-    a.cyl(CopperPanel,center+V3{0,18.76f,0},{7.25f,.31f,7.25f},bronze);
-    for (unsigned bay=0;bay<12u;++bay) {
-        const float phase=float(bay)*rf::pi/6.f;
-        const auto edge=rf::rotate({0,0,2.52f},phase);
-        a.cyl(OxidizedZinc,center+edge+V3{0,20.02f,0},{.23f,2.86f,.23f},bronze);
-        a.cyl(Steel,center+edge*1.34f+V3{0,19.24f,0},{.082f,.95f,.082f},trim);
-        a.beam(Steel,center+edge*1.34f+V3{0,19.73f,0},
-            center+rf::rotate(edge,rf::pi/6.f)*1.34f+V3{0,19.73f,0},.091f,.091f,trim);
-    }
-    a.cyl(WarmWindow,center+V3{0,20.11f,0},{4.80f,2.44f,4.80f},{.98f,.80f,.58f,1});
-    a.cyl(CopperPanel,center+V3{0,21.58f,0},{5.60f,.30f,5.60f},bronze);
-    a.bucket[CopperPanel].add(a.crown,rf::compose(center+V3{0,21.68f,0},{},{4.96f,2.08f,4.96f}),bronze);
-    a.cyl(CopperPanel,center+V3{0,23.12f,0},{.18f,1.43f,.18f},bronze);
-    nameboard(a,"EASTBANK BEACON  1891",{0,1.44f,center.z+3.41f},5.35f,1.f);
-    monumentSpots(a,site,4.85f,4.85f,23.8f);
-}
-
-void treatyPavilion(Art& a,const CityDestination& site) {
-    constexpr V3 center{0,0,-12};
-    for (unsigned tier=0;tier<3u;++tier) {
-        const float width=11.2f-.73f*float(tier);
-        a.cyl(FoundryStone,center+V3{0,.106f+.21f*float(tier),0},{width,.224f,width},limestone);
-    }
-    a.obstacle(center+V3{0,.31f,0},{8.9f,.62f,8.9f});
-    for (unsigned column=0;column<10u;++column) {
-        const float angle=2.f*rf::pi*float(column)/10.f;
-        const auto pier=center+rf::rotate({0,0,4.25f},angle);
-        a.cyl(FoundryStone,pier+V3{0,2.69f,0},{.47f,4.08f,.47f},limestone);
-        for (float level:{.76f,4.78f}) a.cyl(FoundryStone,pier+V3{0,level,0},{.79f,.25f,.79f},sandstone);
-    }
-    a.cyl(FoundryStone,center+V3{0,5.05f,0},{10.22f,.46f,10.22f},limestone);
-    a.cyl(CopperPanel,center+V3{0,5.38f,0},{9.68f,.27f,9.68f},bronze);
-    a.bucket[CopperPanel].add(a.crown,rf::compose(center+V3{0,5.51f,0},{},{9.30f,4.6f,9.30f}),bronze);
-    for (unsigned rib=0;rib<10u;++rib) {
-        std::array<V3,11> roof;
-        for (unsigned point=0;point<roof.size();++point) {
-            const float theta=rf::pi*.5f*float(point)/float(roof.size()-1u);
-            roof[point]=center+rf::rotate({0,5.51f+2.32f*std::sin(theta),4.66f*std::cos(theta)},
-                2.f*rf::pi*float(rib)/10.f);
-        }
-        a.pipe(OxidizedZinc,roof,.055f,{.80f,.72f,.57f,1});
-    }
-    a.cyl(CopperPanel,center+V3{0,8.23f,0},{.29f,.95f,.29f},bronze);
-    nameboard(a,"TREATY GARDEN  1912",{0,.82f,center.z+4.0f},2.70f,.61f);
-    monumentSpots(a,site,5.65f,4.95f,8.8f);
 }
 
 void windowBay(Art& a,V3 center,float width,float height,float yaw,unsigned seed,Color border) {
@@ -308,10 +165,11 @@ void buildCityDestinations(Art& a,const CityLayout& city) {
         const Parcel plot{site.front,site.outward,site.right,site.halfWidth*2.f,site.depth};
         placeParcel(a,plot,SceneryLayer::Buildings,[&] {
             switch (site.kind) {
-            case DestinationKind::MemorialArch: memorialArch(a,site); break;
-            case DestinationKind::FoundersColumn: foundersColumn(a,site); break;
-            case DestinationKind::BeaconTower: beaconTower(a,site); break;
-            case DestinationKind::TreatyPavilion: treatyPavilion(a,site); break;
+            case DestinationKind::MemorialArch: case DestinationKind::FoundersColumn:
+            case DestinationKind::BeaconTower: case DestinationKind::TreatyPavilion:
+                buildCityMonument(a,site.kind,false);
+                buildMonumentLights(a,site);
+                break;
             case DestinationKind::Hotel: cityHotel(a,site); break;
             case DestinationKind::Mall: cityMall(a,site); break;
             }
@@ -328,7 +186,10 @@ void buildCityDestinations(Art& a,const CityLayout& city) {
             markBuilding(a,city,site,26.5f,-33.f,50.f,50.f,site.at(26.5f,-7.77f));
             a.art.reflectionBoxes.push_back({site.at(-42.3f,-32.4f)+V3{0,6.4f,0},{12.f,6.4f,25.7f},yaw,
                 {.43f,.47f,.49f,1},.16f});
-        } else markBuilding(a,city,site,0.f,-12.f,9.f,9.f,site.at(0.f,-7.45f));
+        } else {
+            placeParcel(a,plot,SceneryLayer::ArchitectureDetail,[&] { buildCityMonument(a,site.kind,true); });
+            markBuilding(a,city,site,0.f,-12.f,9.f,9.f,site.at(0.f,-7.45f));
+        }
     }
     a.finishClusters();
 }

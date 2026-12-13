@@ -52,6 +52,15 @@ float smooth(float x) {
 float wetnessTarget(float rain) {
     return rain>.001f?rf::clamp(.26f+.98f*rain):0.f;
 }
+
+const V3 celestialEast{std::cos(.54f),0.f,std::sin(.54f)};
+
+V3 meridian(float rise) {
+    const float horizontal=std::sqrt(1.f-rise*rise);
+    return {-celestialEast.z*horizontal,rise,celestialEast.x*horizontal};
+}
+
+float dailyOrbit(float hours) { return (hours-6.f)*(rf::pi/12.f); }
 }
 
 std::string_view weatherName(Weather weather) { return forecasts[unsigned(weather)].name; }
@@ -60,11 +69,25 @@ std::string_view debugTimeName(DebugTimeOfDay time) { return timePresets[unsigne
 #endif
 
 V3 WeatherFrame::sunDirection() const {
-    const float orbit=(hours-6.f)*(rf::pi/12.f);
-    const float y=std::sin(orbit)*.86f;
-    const float horizontal=std::sqrt(1.f-y*y);
-    const float azimuth=orbit+.54f;
-    return {std::cos(azimuth)*horizontal,y,std::sin(azimuth)*horizontal};
+    const float orbit=dailyOrbit(hours);
+    return celestialEast*std::cos(orbit)+meridian(.86f)*std::sin(orbit);
+}
+
+V3 WeatherFrame::moonDirection() const {
+    // A night-favouring lunar cycle keeps the moon above the evening and late-night skyline.
+    const double day=double(elapsedDays)+double(hours)/24.;
+    const float monthlyPhase=float(2.*rf::pi*std::fmod(day,29.53)/29.53);
+    const float lag=.38f+.21f*std::sin(monthlyPhase);
+    const float orbit=dailyOrbit(hours)-rf::pi-lag;
+    return celestialEast*std::cos(orbit)+meridian(.82f+.045f*std::cos(monthlyPhase))*std::sin(orbit);
+}
+
+Mat4 WeatherFrame::starOrientation() const {
+    const auto polarAxis=rf::cross(celestialEast,meridian(.86f));
+    const double day=double(elapsedDays)+double(hours)/24.;
+    const float starAngle=float(-2.*rf::pi*std::fmod(day*1.0027379,1.));
+    const float sine=std::sin(starAngle*.5f);
+    return rf::compose({}, {polarAxis.x*sine,polarAxis.y*sine,polarAxis.z*sine,std::cos(starAngle*.5f)});
 }
 
 WorldWeather::WorldWeather(uint32_t seed,double startHour)

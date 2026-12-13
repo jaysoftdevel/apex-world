@@ -42,6 +42,7 @@ struct BuildingLod {
     std::vector<gfx::MeshId> streamedMeshes;
     std::vector<gfx::TextureId> facadeColors;
     bool detailed{};
+    float detailHoldSeconds{};
 };
 struct SignalHead { V3 position; float yaw; unsigned junction; bool alternate; unsigned roadsideSign=~0u; };
 enum class CitySignType { Storefront, Blade, Rooftop, Shelter, StreetPoster, DistrictBoard, BeltwayBillboard, IlluminatedBillboard, Count };
@@ -108,6 +109,10 @@ struct SidewalkWalk {
     unsigned seed;
     bool elevated{};
 };
+struct MonumentSpot {
+    gfx::Light light;
+    bool accent{};
+};
 struct IndustrialChimney {
     V3 outlet;
     float radius,phase;
@@ -152,7 +157,7 @@ struct WorldArt {
     std::vector<unsigned> fuelLights;
     std::vector<unsigned> fixtureLights;
     std::vector<gfx::Light> highwaySignLights;
-    std::vector<gfx::Light> monumentSpots;
+    std::vector<MonumentSpot> monumentSpots;
     std::vector<gfx::ReflectionProbe> probes;
     std::vector<gfx::ReflectionBox> reflectionBoxes;
     std::array<uint64_t,2> selectedProbes{};
