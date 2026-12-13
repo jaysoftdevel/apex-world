@@ -106,6 +106,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         if (high-low>3.1f) return false;
         plot.center.y=high-.16f;
         design.foundation=high-low+.44f;
+        design.facadeOrdinal=unsigned(a.art.mapBuildings.size())+1u;
         return true;
     };
     const auto recordBuilding=[&](const Parcel& lot,const ParcelLayout& layout,const BuildingDesign& design,
@@ -117,6 +118,8 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         mapBuilding(plot,false,street);
         a.art.mapBuildings.back().streetAccess=access.line;
         a.art.mapBuildings.back().commercial=dressBusiness && design.kind==BuildingKind::Shop;
+        const auto exterior=buildingFacadeAppearance(design,seed);
+        a.art.mapBuildings.back().facadeSeed=exterior.seed;
         paveAccess(access);
         if (layout.rearWing) {
             const auto& wing=*layout.rearWing;
@@ -128,7 +131,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         ++a.art.buildingRoofForms[unsigned(design.roof.form)];
         if (city.landUse(plot.center)==LandUse::City || city.landUse(plot.center)==LandUse::Civic) {
             const bool glazed=tower || design.kind==BuildingKind::Office;
-            const auto finish=glazed?Color{.21f,.31f,.38f,1.f}:colored(design.color,.57f);
+            const auto finish=glazed?tint(exterior.color,{.29f,.42f,.48f,1.f}):colored(exterior.color,.57f);
             const float yaw=std::atan2(plot.front.x,plot.front.z);
             const auto proxy=[&](V3 center,float w,float h,float d) {
                 a.art.reflectionBoxes.push_back({plot.center+rf::rotate(center,yaw),
@@ -159,9 +162,21 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         for (const bool detail:{false,true})
             place({garage.door,garage.outward,garage.right,2.f*w,d},
                 detail?SceneryLayer::ArchitectureDetail:SceneryLayer::Buildings,[&] { driveInGarage(a,city,garage,detail); });
-        mapBuilding({garage.at(0.f,-d*.5f),garage.outward,garage.right,2.f*w,d},true,garage.approach.street);
+        const float bayWidth=garage.residence()?GarageSite::homeGarageHalfWidth:w;
+        const float bayDepth=garage.residence()?GarageSite::homeGarageDepth:d;
+        mapBuilding({garage.at(0.f,-bayDepth*.5f),garage.outward,garage.right,2.f*bayWidth,bayDepth},
+            true,garage.approach.street);
         a.art.mapBuildings.back().streetAccess=serviceAccess(garage.door,garage.approach,garage.streetSide);
         ++a.art.buildings;
+        if (garage.residence()) {
+            const auto& road=city.streets()[garage.approach.street];
+            const auto entry=garage.at(GarageSite::cottageX,GarageSite::cottageZ+GarageSite::cottageHalfDepth+1.7f);
+            const RoadPoint frontage{garage.approach.street,road.project(entry).along};
+            mapBuilding({garage.at(GarageSite::cottageX,GarageSite::cottageZ),garage.outward,garage.right,
+                2.f*GarageSite::cottageHalfWidth,2.f*GarageSite::cottageHalfDepth},true,frontage.street);
+            a.art.mapBuildings.back().streetAccess=serviceAccess(entry,frontage,garage.streetSide);
+            ++a.art.buildings;
+        }
     }
     for (const auto& site:city.fuelSites()) {
         if (site.name.empty()) continue;

@@ -191,12 +191,16 @@ unsigned Art::buildingTile(V3 position) {
 }
 
 void Art::finishBuildingLods() {
+    const auto collect=[](auto& textures,gfx::TextureId texture) {
+        if (texture.value && std::ranges::find(textures,texture)==textures.end()) textures.push_back(texture);
+    };
     for (const auto& batch:art.batches) {
         if (!batch.facadeAtlas || batch.buildingLod==~0u) continue;
-        auto& colors=art.buildingLods[batch.buildingLod].facadeColors;
-        for (const auto texture:{batch.material.albedoTexture,batch.material.emissiveTexture}) {
-            if (texture.value && std::ranges::find(colors,texture)==colors.end()) colors.push_back(texture);
-        }
+        auto& lod=art.buildingLods[batch.buildingLod];
+        collect(lod.facadeColors,batch.material.albedoTexture);
+        collect(lod.facadeColors,batch.material.emissiveTexture);
+        collect(lod.facadeSurfaces,batch.material.normalTexture);
+        collect(lod.facadeSurfaces,batch.material.ormTexture);
     }
     gfx::Material material;
     material.roughness=.91f;
@@ -225,6 +229,7 @@ void Art::finishBuildingLods() {
         auto& batch=art.batches.back();
         batch.layer=SceneryLayer::Skyline;
         batch.buildingLod=tile;
+        batch.windowEmission=true;
     }
     buildingTiles_.clear();
     buildingSilhouettes_.clear();
@@ -295,6 +300,9 @@ void Art::upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool i
     art.batches.back().ledDisplay=(i>=ShopLed && i<=AdLedQuay) ||
         (i>=BillboardLed && i<=BillboardLedQuay) || i==FuelDiffuser;
     art.batches.back().facadeAtlas=facadeAtlas(i);
+    // The simple pane finishes also appear on street furniture. Only panes in
+    // the building layer and the dedicated facade or room finishes fade.
+    art.batches.back().windowEmission=windowLightFinish(i,type==SceneryLayer::Buildings);
     if (stream && type==SceneryLayer::Buildings && buildingLod!=~0u)
         art.buildingLods[buildingLod].streamedMeshes.push_back(handle);
     vertices.clear();
@@ -379,11 +387,6 @@ District districtAt(const CityLayout& city,V3 p) {
     if (p.x>-335.f) return District::Civic;
     if (p.z<7.f || city.waterDistance(p.x,p.z)<58.f) return District::Foundry;
     return District::Westbank;
-}
-
-Finish facadeVariant(FacadeGroup group,unsigned seed) {
-    const auto& choices=facadeMaterials[unsigned(group)];
-    return choices[std::size_t(random01(seed)*float(choices.size()))].finish;
 }
 
 void lettering(Art& a,Finish slot,std::string_view text,V3 center,V3 right,V3 up,float size,Color col) {

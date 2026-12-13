@@ -8,21 +8,74 @@ bool modernFacade(BuildingKind kind,unsigned seed) {
     return unsigned(random01(seed+18879u)*100.f)<variation[unsigned(kind)];
 }
 
+bool modernFacade(const BuildingDesign& design,unsigned seed) {
+    switch (design.roof.form) {
+    case RoofForm::Butterfly: return true;
+    case RoofForm::Saltbox:
+    case RoofForm::Gambrel:
+    case RoofForm::Mansard: return false;
+    default: return modernFacade(design.kind,seed);
+    }
+}
+
 bool brickRetrofit(BuildingKind kind,bool modern) {
     return !modern && (kind==BuildingKind::Rowhouse || kind==BuildingKind::Apartments || kind==BuildingKind::Shop);
 }
 
+BuildingFacadeAppearance buildingFacadeAppearance(const BuildingDesign& design,unsigned layoutSeed) {
+    // A bijective integer mix keeps the placement identity distinct even where
+    // two procedural parcels happened to use the same geometric seed.
+    uint32_t key=design.facadeOrdinal?design.facadeOrdinal:layoutSeed;
+    key=(key^(key>>16u))*0x7feb352du;
+    key=(key^(key>>15u))*0x846ca68bu;
+    key^=key>>16u;
+    const auto kind=design.kind;
+    const auto group=kind==BuildingKind::House?FacadeGroup::Residential:
+        kind==BuildingKind::Workshop?FacadeGroup::Industrial:
+        kind==BuildingKind::Office || (kind==BuildingKind::Tower && layoutSeed%5u!=0u) ||
+        (kind!=BuildingKind::Tower && modernFacade(design,layoutSeed) && key%5u<2u)?
+            FacadeGroup::Office:FacadeGroup::Masonry;
+    const auto& styles=facadeMaterials[unsigned(group)];
+    const auto& finish=styles[(key>>16u)%styles.size()];
+    constexpr std::array mineral{
+        Color{.87f,.82f,.72f,1},Color{.75f,.63f,.52f,1},Color{.62f,.70f,.69f,1},Color{.61f,.61f,.60f,1},
+        Color{.86f,.76f,.67f,1},Color{.78f,.80f,.76f,1},Color{.67f,.66f,.59f,1},Color{.83f,.85f,.86f,1}
+    };
+    constexpr std::array paint{
+        Color{.91f,.86f,.72f,1},Color{.69f,.83f,.79f,1},Color{.76f,.80f,.89f,1},Color{.84f,.72f,.63f,1},
+        Color{.76f,.81f,.68f,1},Color{.89f,.86f,.84f,1},Color{.63f,.70f,.74f,1},Color{.84f,.76f,.82f,1}
+    };
+    constexpr std::array metal{
+        Color{.78f,.84f,.88f,1},Color{.66f,.73f,.80f,1},Color{.77f,.76f,.65f,1},Color{.56f,.67f,.70f,1},
+        Color{.83f,.82f,.79f,1},Color{.67f,.77f,.76f,1},Color{.74f,.79f,.84f,1},Color{.81f,.76f,.71f,1}
+    };
+    const auto& palette=group==FacadeGroup::Residential?paint:group==FacadeGroup::Masonry?mineral:metal;
+    const auto tone=palette[(key>>8u)%palette.size()];
+    const float weight=group==FacadeGroup::Office?.24f:.36f;
+    const float grade=rf::mix(.83f,1.10f,float(key&255u)/255.f);
+    const auto& color=design.color;
+    return {finish.finish,finish.cladding,{
+        rf::mix(color.r,tone.r,weight)*grade,rf::mix(color.g,tone.g,weight)*grade,
+        rf::mix(color.b,tone.b,weight)*grade,color.a},key};
+}
+
 RoofPlan planRoof(BuildingKind kind,float w,float d,unsigned seed,bool rural) {
     const unsigned style=seed/271u%6u;
+    const unsigned subtype=seed/3907u%10u;
     RoofForm form;
     switch (kind) {
     case BuildingKind::House:
         form=std::array{RoofForm::Gable,RoofForm::Hip,RoofForm::Shed,RoofForm::Gable,
             RoofForm::Hip,rural?RoofForm::Gable:RoofForm::Terrace}[style];
+        if (subtype<2u) form=RoofForm::Saltbox;
+        else if (subtype<4u) form=RoofForm::Gambrel;
+        else if (!rural && subtype==4u) form=RoofForm::Butterfly;
         break;
     case BuildingKind::Rowhouse:
         form=std::array{RoofForm::Gable,RoofForm::Hip,RoofForm::Shed,RoofForm::Terrace,
             RoofForm::Flat,RoofForm::Terrace}[style];
+        if (subtype<3u) form=RoofForm::Mansard;
+        else if (subtype==3u) form=RoofForm::Butterfly;
         break;
     case BuildingKind::Workshop:
         form=std::array{RoofForm::Sawtooth,RoofForm::Shed,RoofForm::Shed,RoofForm::Gable,
@@ -35,7 +88,7 @@ RoofPlan planRoof(BuildingKind kind,float w,float d,unsigned seed,bool rural) {
         form=style<4u?RoofForm::Terrace:RoofForm::Flat;
         break;
     }
-    return {form,seed/773u%2u==0u,std::min(w,d)*rf::mix(.15f,.29f,random01(seed+1229u)),
+    return {form,form!=RoofForm::Mansard && seed/773u%2u==0u,std::min(w,d)*rf::mix(.15f,.29f,random01(seed+1229u)),
         (random01(seed+3571u)-.5f)*.38f};
 }
 

@@ -66,7 +66,7 @@ HighwayBridgePlan Highway::bridgePlan(const CityLayout& city) const {
             return covered>=.28f;
         };
         const auto elevated=[&](float distance) {
-            const auto station=road.at(distance);
+            const auto station=road.atRouteDistance(distance);
             if (joined(station)) return false;
             unsigned raised=0;
             for (float part:{-.50f,0.f,.50f}) {
@@ -77,7 +77,7 @@ HighwayBridgePlan Highway::bridgePlan(const CityLayout& city) const {
         };
         const auto fit=[&](float distance,float tributary)->std::optional<HighwaySupport> {
             if (!elevated(distance)) return {};
-            const auto station=road.at(distance);
+            const auto station=road.atRouteDistance(distance);
             const auto forward=tangent(station);
             const float width=road.edge(station,1.f)-road.edge(station,-1.f);
             const float altitude=station.center.y-city.elevation(station.center.x,station.center.z);
@@ -85,7 +85,7 @@ HighwayBridgePlan Highway::bridgePlan(const CityLayout& city) const {
             // Approximate increased tributary load and taller-pier slenderness within the game scale.
             const float demand=rf::mix(.81f,1.21f,rf::clamp((tributary-17.f)/43.f))*scale;
             const float slenderness=rf::mix(1.f,1.30f,rf::clamp((altitude-5.f)/22.f));
-            HighwaySupport support{index,road.station(distance),width*(mainline?.41f:.385f),
+            HighwaySupport support{index,station.distance,width*(mainline?.41f:.385f),
                 (mainline?2.36f:1.88f)*demand,(mainline?.82f:.66f)*demand,
                 (mainline?1.67f:1.35f)*demand*slenderness};
             const float capTop=station.center.y-deckThickness-HighwaySupport::bearingHeight;
@@ -189,18 +189,20 @@ HighwayBridgePlan Highway::bridgePlan(const CityLayout& city) const {
             float clear=depth;
             float overhead=100.f;
             const auto closedEdges=[&](float distance) {
-                const auto at=road.at(distance);
+                const auto at=road.atRouteDistance(distance);
                 return hasBarrier(index,at.distance,-1.f) && hasBarrier(index,at.distance,1.f);
             };
             float trussStart=first,trussEnd=last;
             // End steel members before a merge shoulder peels away. The intervening
             // short diaphragm transfers their load into the joined deck.
-            while (trussStart-first<10.f && !closedEdges(trussStart)) trussStart+=.50f;
-            while (last-trussEnd<10.f && !closedEdges(trussEnd)) trussEnd-=.50f;
-            bool trussClear=length>spacing*1.68f && trussEnd-trussStart>length*.80f &&
+            constexpr float minimumTrussFraction=.80f,maxTransferLength=15.f;
+            const float allowedTrim=std::min(maxTransferLength,length*(1.f-minimumTrussFraction));
+            while (trussStart-first<allowedTrim && !closedEdges(trussStart)) trussStart+=.50f;
+            while (last-trussEnd<allowedTrim && !closedEdges(trussEnd)) trussEnd-=.50f;
+            bool trussClear=length>spacing*1.68f && trussEnd-trussStart>length*minimumTrussFraction &&
                 closedEdges(trussStart) && closedEdges(trussEnd);
             for (float distance=first;distance<last+1.25f;distance+=1.25f) {
-                const auto at=road.at(std::min(distance,last));
+                const auto at=road.atRouteDistance(std::min(distance,last));
                 const auto roomBelow=[&](float lateral) {
                     const auto sample=at.at(lateral);
                     const float bottom=sample.y-deckThickness;

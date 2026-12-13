@@ -3,6 +3,7 @@
 from argparse import ArgumentParser
 from dataclasses import dataclass
 from pathlib import Path
+import re
 from zlib import crc32
 
 import numpy as np
@@ -465,51 +466,138 @@ URBAN_FACADES = {
         FacadePattern("blue-steel", "steel", (.40, .52, .66), (.59, .78, .96), (.059, .095, .957), 3, .81, .21),
         FacadePattern("bronze-louvers", "louvers", (.69, .54, .38), (.94, .80, .61), (.105, .180, .869), 2, .65, .25),
         FacadePattern("jade-spandrel", "spandrel", (.44, .64, .57), (.69, .95, .86), (.032, .273, .965), 2, .64, .19),
+        FacadePattern("smoked-mullion", "fins", (.29, .33, .39), (.64, .70, .83), (.067, .071, .929), 4, .77, .16),
+        FacadePattern("opal-glass", "porcelain", (.82, .88, .91), (.92, .99, 1.0), (.052, .197, .953), 2, .93, .38),
+        FacadePattern("copper-fins", "fins", (.79, .53, .36), (.93, .88, .79), (.167, .095, .932), 1, .61, .24),
+        FacadePattern("silver-ribbon", "ribbon", (.72, .79, .84), (.78, .91, .99), (.037, .329, .877), 4, .81, .24),
+        FacadePattern("midnight-glass", "spandrel", (.21, .29, .37), (.43, .66, .90), (.034, .136, .937), 3, .66, .14),
+        FacadePattern("porcelain-grid", "porcelain", (.76, .83, .78), (.90, .95, .87), (.19, .113, .935), 2, .74, .22),
     ),
     "brick": (
         FacadePattern("terracotta", "brick", (.85, .54, .38), (.83, .91, .94), (.171, .170, .912), 2, .52, .29),
         FacadePattern("limestone", "ashlar", (.90, .85, .71), (.84, .89, .95), (.154, .143, .860), 3, .71, .31),
         FacadePattern("glazed-ceramic", "tile", (.45, .58, .63), (.72, .87, .96), (.119, .151, .885), 2, .61, .24),
+        FacadePattern("red-sandstone", "sandstone", (.78, .46, .33), (.91, .86, .73), (.193, .151, .916), 3, .68, .28),
+        FacadePattern("basalt-ashlar", "splitface", (.39, .43, .47), (.77, .86, .97), (.166, .243, .873), 2, .72, .29),
+        FacadePattern("cream-glazed-brick", "glazed-brick", (.92, .84, .62), (.89, .88, .81), (.141, .189, .844), 2, .54, .27),
+        FacadePattern("fluted-limestone", "fluted", (.87, .80, .67), (.81, .88, .94), (.257, .151, .925), 1, .75, .30),
+        FacadePattern("yellow-stock", "stock-brick", (.83, .69, .43), (.84, .89, .85), (.166, .156, .861), 3, .64, .32),
+        FacadePattern("blue-faience", "porcelain", (.36, .51, .65), (.84, .90, .96), (.127, .213, .898), 2, .73, .24),
     ),
     "home": (
         FacadePattern("cream-clapboard", "clapboard", (.91, .89, .77), (.92, .91, .85), (.176, .213, .784), 3, .55, .28),
         FacadePattern("sage-shutters", "shutters", (.74, .82, .72), (.79, .91, .88), (.271, .182, .865), 2, .43, .30),
         FacadePattern("lime-arch", "render", (.94, .91, .85), (.91, .92, .95), (.192, .142, .941), 2, .72, .32),
+        FacadePattern("cedar-shingle", "shingles", (.76, .55, .39), (.88, .86, .78), (.225, .185, .814), 2, .52, .29),
+        FacadePattern("painted-batten", "batten", (.54, .64, .75), (.87, .93, .99), (.200, .212, .907), 2, .53, .27),
+        FacadePattern("ivory-roughcast", "roughcast", (.88, .84, .73), (.92, .88, .83), (.193, .149, .868), 2, .74, .35),
+        FacadePattern("brick-arch", "arched-brick", (.73, .44, .40), (.88, .85, .80), (.167, .200, .944), 2, .72, .30),
+        FacadePattern("seafoam-siding", "siding", (.58, .77, .71), (.81, .93, .91), (.172, .255, .842), 2, .64, .27),
+        FacadePattern("slate-hung", "slate", (.45, .51, .58), (.86, .92, .97), (.248, .210, .905), 2, .74, .31),
     ),
     "industrial": (
         FacadePattern("zinc-clerestory", "zinc", (.59, .68, .75), (.76, .88, .92), (.093, .582, .926), 4, .58, .34),
         FacadePattern("warehouse", "clapboard", (.70, .62, .52), (.88, .81, .71), (.123, .245, .807), 3, .60, .35),
         FacadePattern("precast-ribbon", "precast", (.76, .78, .76), (.76, .82, .92), (.043, .359, .690), 4, .84, .33),
+        FacadePattern("ribbed-aluminum", "ribbed", (.63, .73, .79), (.87, .93, .96), (.116, .405, .704), 5, .76, .28),
+        FacadePattern("weathering-steel", "corten", (.64, .36, .25), (.85, .82, .70), (.182, .463, .829), 2, .64, .34),
+        FacadePattern("sawtooth-clerestory", "sawtooth", (.55, .61, .62), (.87, .95, .96), (.077, .593, .947), 4, .92, .31),
+        FacadePattern("enamel-trim", "enamel", (.35, .50, .48), (.85, .93, .89), (.136, .298, .734), 3, .66, .30),
+        FacadePattern("splitface-block", "splitface", (.60, .57, .51), (.84, .87, .87), (.237, .284, .877), 3, .78, .35),
+        FacadePattern("insulated-panel", "insulated", (.77, .78, .70), (.90, .93, .90), (.056, .367, .774), 5, .58, .32),
     ),
 }
 
 
 def urban_cladding(t, x, y, detail, grain):
-    if detail in ("brick", "ashlar", "tile"):
-        columns, rows, ridge = {"brick": (6, 9, .044), "ashlar": (2, 4, .081), "tile": (4, 6, .069)}[detail]
+    masonry = {
+        "brick": (6, 9, .044), "ashlar": (2, 4, .081), "tile": (4, 6, .069),
+        "sandstone": (3, 5, .10), "splitface": (3, 4, .12), "glazed-brick": (5, 8, .064),
+        "stock-brick": (6, 11, .049), "arched-brick": (5, 8, .060), "porcelain": (3, 4, .083),
+    }
+    if detail in masonry:
+        columns, rows, ridge = masonry[detail]
         course = y * rows
-        brick = (x * columns + (np.floor(course) % 2) * (.5 if detail != "tile" else 0)) % 1
+        stagger = 0 if detail in ("tile", "porcelain") else .5
+        brick = (x * columns + (np.floor(course) % 2) * stagger) % 1
         joint = np.minimum(np.minimum(brick, 1 - brick), abs(np.sin(course * PI)) * .27)
-        return ramp(joint + (grain - .5) * .014, .012, ridge)
-    if detail == "render":
-        return .67 + .33 * grain
-    if detail == "clapboard":
-        phase = (y * 9 + .04) % 1
+        rugged = .052 if detail in ("sandstone", "splitface", "stock-brick") else .014
+        relief = ramp(joint + (grain - .5) * rugged, .012, ridge)
+        if detail in ("sandstone", "splitface", "stock-brick"):
+            relief *= .68 + .27 * grain + .05 * t.noise(124, 163)
+        return relief
+    if detail in ("render", "roughcast"):
+        return .67 + .33 * grain if detail == "render" else .49 + .34 * grain + .17 * t.noise(221, 193)
+    if detail in ("clapboard", "siding"):
+        phase = (y * (9 if detail == "clapboard" else 6) + .04) % 1
         return (.60 + .40 * ramp(phase, 0, .19)) * (1 - .24 * phase)
+    if detail in ("shingles", "slate"):
+        course = y * (6 if detail == "shingles" else 4)
+        edge = abs((x * (4 if detail == "shingles" else 3) + .5 * np.floor(course)) % 1 - .5)
+        course -= np.floor(course)
+        split = ramp(edge + (grain - .5) * .014, .432, .47)
+        fiber = t.noise(189, 12) if detail == "shingles" else grain
+        return (.56 + .31 * ramp(course, .025, .24) + .13 * fiber) * (1 - .27 * split)
     if detail == "shutters":
         span = np.maximum(1 - ramp(abs(x - .18), .084, .113), 1 - ramp(abs(x - .82), .084, .113))
         return .68 + .32 * span * (.5 + .5 * np.sin(y * 36 * PI))
+    if detail in ("batten", "fins", "fluted", "ribbed", "sawtooth"):
+        count, sharpness = {"batten": (6, 14), "fins": (4, 13), "fluted": (9, 3), "ribbed": (10, 7),
+                            "sawtooth": (5, 4)}[detail]
+        phase = (x * count) % 1
+        ridge = np.sin(PI * phase) ** sharpness
+        if detail == "sawtooth":
+            ridge = phase * (1 - ramp(phase, .89, .99))
+        return .48 + .45 * ridge + .07 * grain
     if detail == "zinc":
         return .64 + .36 * np.cos(x * 13 * PI) ** 16
     if detail == "louvers":
         return .52 + .48 * np.cos(y * 12 * PI) ** 8
     join = ramp(np.minimum(x, 1 - x), .013, .054)
+    if detail in ("ribbon", "insulated"):
+        band = ramp(np.minimum(y, 1 - y), .014, .060)
+        panel = band if detail == "ribbon" else ramp(abs((y * 3) % 1 - .5), .414, .474)
+        return .46 + .17 * join + .30 * panel + .07 * grain
+    if detail == "corten":
+        oxide = t.noise(62, 18)
+        fasteners = 1 - ramp(np.hypot(abs(x - .5) - .41, abs(y - .5) - .37), .028, .072)
+        return .42 + .33 * oxide + .15 * join + .10 * fasteners
+    if detail == "enamel":
+        trim = 1 - ramp(abs(y - .18), .021, .051)
+        return .57 + .25 * join + .18 * trim
     if detail == "precast":
         anchor = 1 - ramp(np.hypot(abs(x - .5) - .34, y - .18), .021, .046)
         return (.68 + .32 * join - .18 * anchor) * (1 - .22 * (1 - ramp(abs(y - .25), .010, .039)))
     if detail == "spandrel":
         return .66 + .19 * join + .15 * ramp(abs(y - .27), .011, .06)
     return .66 + .21 * join + .13 * t.noise(117, 9)
+
+
+def residential_dividers(u, v, seed):
+    source = Path(__file__).resolve().parents[1] / "src/residential_window_layouts.inc"
+    layouts = [line.partition("//")[0].strip() for line in source.read_text(encoding="utf-8").splitlines()]
+    layouts = [layout for layout in layouts if layout]
+    choice = (seed * len(layouts)).astype(int)
+    grid = np.zeros_like(u)
+    left = np.zeros_like(u)
+    right = np.ones_like(u)
+    for index, layout in enumerate(layouts):
+        prefix, bars = layout.split(",", 1)
+        gauge = float(prefix.removeprefix("windowLayout(").removesuffix("f"))
+        cell = choice == index
+        for kind, arguments in re.findall(r"(mullion|transom)\(([^()]*)\)", bars):
+            coordinates = [float(value.strip().removesuffix("f")) for value in arguments.split(",")]
+            position, begin, end = coordinates + [0., 1.][len(coordinates) - 1:]
+            vertical = kind == "mullion"
+            axis, length = (u, v) if vertical else (v, u)
+            edge = 1 - ramp(abs(axis - position), gauge * .38, gauge * .69)
+            span = ramp(length, begin - .012, begin + .012) * (1 - ramp(length, end - .012, end + .012))
+            grid = np.maximum(grid, edge * span * cell)
+            if vertical:
+                meets = cell & (v >= begin) & (v <= end)
+                left = np.where(meets & (u > position), np.maximum(left, position), left)
+                right = np.where(meets & (u <= position), np.minimum(right, position), right)
+    return grid, np.clip((u - left) / (right - left), 0, 1)
 
 
 def facade_array(t, style, revision, pattern=None):
@@ -533,7 +621,7 @@ def facade_array(t, style, revision, pattern=None):
         margin += (revision - 1) * .022
     px = x - middle + .5
     arch = (.15 * np.sqrt(np.clip(1 - ((px - .5) / (.5 - margin)) ** 2, 0, 1)) - .15
-            if pattern and pattern.cladding == "render" else 0)
+            if pattern and pattern.cladding in ("render", "arched-brick") else 0)
     distance = np.minimum(np.minimum(px - margin, 1 - margin - px), np.minimum(y - sill, head + arch - y))
     interior_mask = ramp(distance, .010, .034)
     frame = ramp(distance, -.047, .019) * (1 - interior_mask)
@@ -543,19 +631,17 @@ def facade_array(t, style, revision, pattern=None):
     rain_marks = rectangle(px, y, margin - .048, 1 - margin + .048, .052, sill - .038) * run
     frame_pin = (1 - ramp(np.hypot(np.abs(px - .5) - (1 - 2 * margin) * .54,
                                     np.minimum(abs(y - sill), abs(y - head)) - .014), .009, .029)) * frame
-    if pattern:
-        pane_u = ((px - margin) / (1 - 2 * margin) * pattern.panes) % 1
-    else:
-        pane_u = (px * (3 if industrial else 2)) % 1
-    divider = 1 - ramp(np.minimum(pane_u, 1 - pane_u), .011, .045)
-    transom_height = (.81, .49, .69)[revision] if curtain or style == "brick" else .48
-    if pattern:
-        transom_height = pattern.transom
-    transom = 1 - ramp(abs(y - blend(sill, head, transom_height)), .008, .023)
-    mullion = np.maximum(divider, transom) * interior_mask
-
     u = (px - margin) / (1 - 2 * margin)
     v = (y - sill) / (head - sill)
+    if style == "home":
+        divider, pane_u = residential_dividers(u, v, seed)
+    else:
+        pane_u = (u * pattern.panes if pattern else px * (3 if industrial else 2)) % 1
+        vertical = 1 - ramp(np.minimum(pane_u, 1 - pane_u), .011, .045)
+        transom_height = pattern.transom if pattern else (.81, .49, .69)[revision] if curtain or style == "brick" else .48
+        transom = 1 - ramp(abs(y - blend(sill, head, transom_height)), .008, .023)
+        divider = np.maximum(vertical, transom)
+    mullion = divider * interior_mask
     choice = np.floor(seed * 7).astype(int)
     back = .36 + .20 * (1 - np.abs(u - .5)) + .14 * v
     desk = rectangle(u, v, .11, .93, .22, .29)
@@ -649,13 +735,14 @@ def facade_array(t, style, revision, pattern=None):
     wall_roughness = .86 + .11 * grain + .07 * pores - .12 * sill_edge
     if industrial or curtain:
         wall_roughness -= .18 + .14 * cladding
-    if pattern and pattern.cladding == "tile":
+    if pattern and pattern.cladding in ("tile", "porcelain", "glazed-brick", "enamel"):
         wall_roughness -= .41 * cladding
     rough = blend(wall_roughness, glass_roughness, interior_mask * (1 - mullion))
     ao = .95 - .30 * interior_mask + .065 * frame + .10 * mullion - .10 * gasket - .11 * (1 - cladding) * (1 - interior_mask)
     # Glass and painted, cementitious and ceramic cladding are dielectric.
     # Only exposed metal panels and hardware use the metallic BRDF.
-    metal_cladding = curtain or (industrial and (not pattern or pattern.cladding == "zinc"))
+    metal_cladding = (curtain and (not pattern or pattern.cladding != "porcelain")) or (
+        industrial and (not pattern or pattern.cladding in ("zinc", "ribbed", "corten", "sawtooth")))
     metal_wall = (.58 + .24 * cladding) * (1 - .31 * downwash) if metal_cladding else 0
     metal = np.maximum(metal_wall * (1 - interior_mask), .77 * np.maximum(frame, mullion))
     return color, relief, rough, ao, metal, 1, emission
@@ -992,7 +1079,7 @@ def bake(target, only=None):
         for style in ("curtain", "brick", "home", "industrial") for revision in range(3)
     )
     recipes.extend(
-        (f"facade-urban-{pattern.name}", 512, facade_array, style, revision, pattern)
+        (f"facade-urban-{pattern.name}", 512, facade_array, style, revision % 3, pattern)
         for style, patterns in URBAN_FACADES.items() for revision, pattern in enumerate(patterns)
     )
     recipes.extend(

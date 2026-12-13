@@ -21,16 +21,18 @@ bool GarageSite::parked(V3 position) const {
 bool GarageSite::occupies(V3 position,float margin) const {
     const V3 d=position-door;
     const float z=rf::dot(d,outward);
-    const float width=z>1.f?doorHalfWidth+1.1f:buildingHalfWidth();
+    const float width=z>1.f?entranceHalfWidth()+1.1f:buildingHalfWidth();
     return std::abs(rf::dot(d,right))<width+margin && z>-buildingDepth()-margin && z<apron+margin;
 }
 
 float GarageSite::pavingWeight(V3 position) const {
     const V3 d=position-door;
     const float z=rf::dot(d,outward), x=std::abs(rf::dot(d,right));
-    if (z>=apron || z<=-buildingDepth()-1.0f || x>=buildingHalfWidth()+1.0f) return 0.f;
-    const float width=rf::mix(buildingHalfWidth(),doorHalfWidth+.43f,smooth(z+.75f));
-    return smooth((width+.72f-x)/.72f)*smooth(z+buildingDepth()+1.f)*smooth((apron-z)/2.35f);
+    const float bayWidth=residence()?homeGarageHalfWidth:buildingHalfWidth();
+    const float bayDepth=residence()?homeGarageDepth:buildingDepth();
+    if (z>=apron || z<=-bayDepth-1.0f || x>=bayWidth+1.0f) return 0.f;
+    const float width=rf::mix(bayWidth,entranceHalfWidth()+.43f,smooth(z+.75f));
+    return smooth((width+.72f-x)/.72f)*smooth(z+bayDepth+1.f)*smooth((apron-z)/2.35f);
 }
 
 float FuelSite::throatHalfWidth(float out) const {
@@ -150,13 +152,14 @@ void CityLayout::placeRegionalServices() {
         float side, apron;
     };
     const auto placement=[&](V3 target,float width,float depth,float setback,float lip,float drivewaySeparation=0.f,
-                             bool regional=true)
+                             bool countryside=false)
         -> std::optional<Frontage> {
         float best=std::numeric_limits<float>::infinity();
         std::optional<Frontage> result;
         for (unsigned id=0;id<streets_.size();++id) {
             const auto& road=streets_[id];
             if (road.rampDirection || road.kind==StreetKind::Bridge || road.circuit!=CircuitSection::None) continue;
+            if (countryside && (!road.outskirts || road.lanesPerDirection()!=1u)) continue;
             const float reserve=width+8.f;
             const float start=junctions_[road.junctions[0]].radius+reserve;
             const float end=road.length-junctions_[road.junctions[1]].radius-reserve;
@@ -171,7 +174,7 @@ void CityLayout::placeRegionalServices() {
                     auto door=road.at(along,side*(road.halfWidth+apron));
                     const float score=rf::flatDistance(target,door)+(road.kind==StreetKind::Orchard?18.f:0.f);
                     if (score>=best || door.x*target.x<=0.f || door.z*target.z<=0.f ||
-                        insideBeltway(door)==regional) continue;
+                        insideBeltway(door)==countryside) continue;
                     if (std::ranges::any_of(garages_,[&](const GarageSite& other) {
                             return rf::flatDistance(other.door,door)<115.f;
                         }) || std::ranges::any_of(fuelSites_,[&](const FuelSite& other) {
@@ -185,13 +188,15 @@ void CityLayout::placeRegionalServices() {
                     // grade across the two mouths so neither driveway becomes a steep ramp.
                     if (std::abs(streetElevation(road,along-drivewaySeparation,edge)-door.y)>.25f ||
                         std::abs(streetElevation(road,along+drivewaySeparation,edge)-door.y)>.25f) continue;
-                    const auto columns=unsigned(std::ceil(width/3.f)),rows=unsigned(std::ceil(depth/6.f));
+                    const auto samplesX=unsigned(std::ceil(width/3.f)),samplesZ=unsigned(std::ceil(depth/6.f));
+                    const float gradeTolerance=countryside?.70f:1.8f;
                     bool clear=true;
-                    for (unsigned x=0;x<=columns && clear;++x) for (unsigned z=0;z<=rows;++z) {
-                        const auto point=door+right*rf::mix(-width,width,float(x)/float(columns))-
-                            outward*(depth*float(z)/float(rows));
+                    for (unsigned x=0;x<=samplesX && clear;++x) for (unsigned z=0;z<=samplesZ;++z) {
+                        const auto point=door+right*rf::mix(-width,width,float(x)/float(samplesX))-
+                            outward*(depth*float(z)/float(samplesZ));
                         if (cellIndex(point.x,point.z)<0 || sidewalkClearance(point)<.65f ||
-                            waterDistance(point.x,point.z)<14.f || std::abs(landElevation(point.x,point.z)-door.y)>1.8f) {
+                            waterDistance(point.x,point.z)<14.f || std::abs(landElevation(point.x,point.z)-door.y)>gradeTolerance ||
+                            (countryside && landUse(point)!=LandUse::Meadow)) {
                             clear=false;
                             break;
                         }
@@ -208,31 +213,33 @@ void CityLayout::placeRegionalServices() {
         std::string_view name;
         V3 target;
         Facility type;
+        WorkshopBranch branch;
     };
-    const auto home=placement({-690.f,0.f,480.f},GarageSite::halfWidth+.5f,GarageSite::depth+.5f,4.1f,.075f,
-        0.f,false);
+    const auto home=placement({-2700.f,0.f,1080.f},GarageSite::homeLotHalfWidth+.5f,GarageSite::homeLotDepth+.5f,
+        3.8f,.065f,0.f,true);
     if (!home) throw std::logic_error("Missing safehouse frontage");
     garages_.push_back({home->road,home->door,home->outward,home->right,home->side,home->apron,Facility::Safehouse});
     indexGarage(unsigned(garages_.size()-1u));
     constexpr Workshop workshops[]{
-        {"Beacon Hill Performance",{-2550,0,1800},Facility::Tuning},
-        {"Slate End Bodyworks",{-2900,0,2500},Facility::BodyWorks},
-        {"Moorland Auto Repair",{-2950,0,480},Facility::Repair},
-        {"Highridge Performance",{1550,0,2350},Facility::Tuning},
-        {"Northwood Bodyworks",{540,0,3050},Facility::BodyWorks},
-        {"Hollow End Auto Repair",{2950,0,1670},Facility::Repair},
-        {"Glasshouse Performance",{2950,0,-580},Facility::Tuning},
-        {"East Mill Bodyworks",{2240,0,-2360},Facility::BodyWorks},
-        {"Granary Auto Repair",{680,0,-2960},Facility::Repair},
-        {"Vine Farm Performance",{-650,0,-2460},Facility::Tuning},
-        {"Fen Cross Bodyworks",{-2450,0,-1915},Facility::BodyWorks},
-        {"West Marsh Auto Repair",{-3000,0,-730},Facility::Repair},
+        {"Beacon Hill Performance",{-2550,0,1800},Facility::Tuning,WorkshopBranch::BeaconHill},
+        {"Slate End Bodyworks",{-2900,0,2500},Facility::BodyWorks,WorkshopBranch::SlateEnd},
+        {"Moorland Auto Repair",{-2950,0,480},Facility::Repair,WorkshopBranch::Moorland},
+        {"Highridge Performance",{1550,0,2350},Facility::Tuning,WorkshopBranch::Highridge},
+        {"Northwood Bodyworks",{540,0,3050},Facility::BodyWorks,WorkshopBranch::Northwood},
+        {"Hollow End Auto Repair",{2950,0,1670},Facility::Repair,WorkshopBranch::HollowEnd},
+        {"Glasshouse Performance",{2950,0,-580},Facility::Tuning,WorkshopBranch::Glasshouse},
+        {"East Mill Bodyworks",{2240,0,-2360},Facility::BodyWorks,WorkshopBranch::EastMill},
+        {"Granary Auto Repair",{680,0,-2960},Facility::Repair,WorkshopBranch::Granary},
+        {"Vine Farm Performance",{-650,0,-2460},Facility::Tuning,WorkshopBranch::VineFarm},
+        {"Fen Cross Bodyworks",{-2450,0,-1915},Facility::BodyWorks,WorkshopBranch::FenCross},
+        {"West Marsh Auto Repair",{-3000,0,-730},Facility::Repair,WorkshopBranch::WestMarsh},
     };
     for (const auto& workshop:workshops) {
         const auto frontage=placement(workshop.target,GarageSite::halfWidth+.5f,GarageSite::depth+.5f,3.8f,.092f);
         if (!frontage) throw std::logic_error(std::string("Missing regional workshop frontage for ")+std::string(workshop.name));
         const auto& site=*frontage;
-        garages_.push_back({site.road,site.door,site.outward,site.right,site.side,site.apron,workshop.type,workshop.name});
+        garages_.push_back({site.road,site.door,site.outward,site.right,site.side,site.apron,workshop.type,workshop.name,
+            workshop.branch});
         indexGarage(unsigned(garages_.size()-1u));
     }
     struct FuelStop {

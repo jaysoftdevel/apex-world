@@ -89,9 +89,9 @@ void highwayNetwork(Art& art,const CityLayout& city) {
         const float laneWidth=section.mainline()?Highway::laneWidth:Highway::rampLaneWidth;
         const float crown=section.laneHalfWidth();
         const auto top=[&](V3 p,float distance) {
-            if (!section.mainline() && !section.connector() && distance<5.f) {
+            if (!section.mainline() && !section.connector() && distance<Highway::rampGroundBlendLength) {
                 const float ground=art.pavingGrid.elevation(city,p)+.011f;
-                p.y=rf::mix(ground,p.y,smooth(distance/5.f));
+                p.y=rf::mix(ground,p.y,smooth(distance/Highway::rampGroundBlendLength));
             }
             return p;
         };

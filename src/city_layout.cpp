@@ -344,6 +344,14 @@ std::span<const unsigned> CityLayout::route(Venue venue) const {
     case Venue::VineyardSprint: return survey::vineyardSprint;
     case Venue::BeaconRidgeCircuit: return survey::beaconRidgeCircuit;
     case Venue::MoorlandEndurance: return survey::moorlandEndurance;
+    case Venue::CrownPasturesCircuit: return survey::crownPasturesCircuit;
+    case Venue::HedgerowSprint: return survey::hedgerowSprint;
+    case Venue::CopperHillEndurance: return survey::copperHillEndurance;
+    case Venue::CharterFieldsSprint: return survey::charterFieldsSprint;
+    case Venue::MeadowgateCircuit: return survey::meadowgateCircuit;
+    case Venue::OldMillSprint: return survey::oldMillSprint;
+    case Venue::FenlandSprint: return survey::fenlandSprint;
+    case Venue::SlateHillsEndurance: return survey::slateHillsEndurance;
     case Venue::Count: break;
     }
     throw std::invalid_argument("Unknown Glassport route");

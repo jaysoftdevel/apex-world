@@ -15,8 +15,8 @@ void buildSlopedRoof(Art& a,float w,float d,float h,Finish wall,Color coat,unsig
     };
     const V3 along=plan.across?V3{1,0,0}:V3{0,0,1};
     const V3 across=plan.across?V3{0,0,-1}:V3{1,0,0};
-    const bool industrial=plan.form==RoofForm::Sawtooth || plan.form==RoofForm::Shed;
-    const auto tile=industrial?StandingSeamRoof:
+    const bool seams=plan.form==RoofForm::Sawtooth || plan.form==RoofForm::Shed || plan.form==RoofForm::Butterfly;
+    const auto tile=seams?StandingSeamRoof:plan.form==RoofForm::Gambrel?TerracottaRoof:
         trim?std::array{RoofTile,TerracottaRoof,RoofTile,StandingSeamRoof}[seed%4u]:RoofTile;
     const Color slate=tile==TerracottaRoof?Color{.94f,.81f,.72f,1}:Color{.70f,.75f,.79f,1};
     const auto mesh=[&](Finish slot)->MeshBuilder& { return silhouette?*silhouette:a.bucket[slot]; };
@@ -27,6 +27,51 @@ void buildSlopedRoof(Art& a,float w,float d,float h,Finish wall,Color coat,unsig
         mesh(wall).triangle(at(l,0,z),at(r,0,z),at(top,height,z),coat,along*std::copysign(1.f,z),
             {l,h},{r,h},{top,h+height});
     };
+    // The profile is proportional to the eaves height so the same contours
+    // survive the vertically scaled neighbourhood meshes and distant shells.
+    const auto profile=[&](const auto& points) {
+        for (std::size_t i=1;i<points.size();++i) {
+            const auto [l,low]=points[i-1];
+            const auto [r,high]=points[i];
+            plane(at(l,low,-run),at(l,low,run),at(r,high,run),at(r,high,-run));
+            for (float z:{-run,run})
+                mesh(wall).quad(at(l,0,z),at(r,0,z),at(r,high,z),at(l,low,z),coat,along*std::copysign(1.f,z));
+        }
+        for (auto [x,y]:{points.front(),points.back()}) {
+            if (y>0.f)
+                mesh(wall).quad(at(x,0,-run),at(x,0,run),at(x,y,run),at(x,y,-run),coat,across*std::copysign(1.f,x));
+            if (trim)
+                a.beam(WeatheredMetal,at(x,y-.07f,-run),at(x,y-.07f,run),.13f,.106f,colored(slate,.75f));
+        }
+    };
+    if (plan.form==RoofForm::Saltbox) {
+        profile(std::array{std::pair{-half,0.f},std::pair{half*.42f,h*.51f},std::pair{half,h*.13f}});
+        return;
+    }
+    if (plan.form==RoofForm::Gambrel) {
+        profile(std::array{std::pair{-half,0.f},std::pair{-half*.62f,h*.39f},std::pair{0.f,h*.57f},
+            std::pair{half*.62f,h*.39f},std::pair{half,0.f}});
+        return;
+    }
+    if (plan.form==RoofForm::Butterfly) {
+        profile(std::array{std::pair{-half,h*.28f},std::pair{0.f,h*.046f},std::pair{half,h*.39f}});
+        return;
+    }
+    if (plan.form==RoofForm::Mansard) {
+        const auto ring=[&](float scale,float y) {
+            const float x=scale*half,z=scale*run;
+            return std::array{at(-x,y,-z),at(-x,y,z),at(x,y,z),at(x,y,-z)};
+        };
+        const auto lower=ring(1.f,0.f),breakLine=ring(.82f,h*.235f),cap=ring(.57f,h*.29f);
+        for (std::size_t side=0;side<lower.size();++side) {
+            const auto next=(side+1u)%lower.size();
+            plane(lower[side],lower[next],breakLine[next],breakLine[side]);
+            plane(breakLine[side],breakLine[next],cap[next],cap[side]);
+            if (trim) a.beam(WeatheredMetal,breakLine[side],breakLine[next],.078f,.082f,colored(slate,.76f));
+        }
+        plane(cap[0],cap[1],cap[2],cap[3]);
+        return;
+    }
     if (plan.form==RoofForm::Sawtooth) {
         const unsigned teeth=half>=7.f?3u:2u;
         const float rise=peak*.64f;
@@ -116,14 +161,15 @@ void towerShaft(Art& a,float w,float d,const BuildingDesign& design,int podium,u
     const auto massing=towerMassing(seed);
     const auto outline=towerOutline(massing);
     const bool stone=seed%5u==0u;
+    const auto appearance=buildingFacadeAppearance(design,seed);
     const auto frame=stone?FoundryStone:TowerBand;
     // Glazing grades retain a light tint. The sun and environment provide the dominant color.
     const auto palette=std::array<Color,5>{{{.70f,.76f,.82f,1},{.69f,.76f,.75f,1},
         {.73f,.76f,.79f,1},{.78f,.74f,.68f,1},{.62f,.68f,.75f,1}}};
     const auto glaze=palette[seed/37u%palette.size()];
     const float tint=stone?.63f:.91f;
-    const Color coat{rf::mix(design.color.r,glaze.r,tint),rf::mix(design.color.g,glaze.g,tint),
-        rf::mix(design.color.b,glaze.b,tint),1.f};
+    const Color coat{rf::mix(appearance.color.r,glaze.r,tint),rf::mix(appearance.color.g,glaze.g,tint),
+        rf::mix(appearance.color.b,glaze.b,tint),1.f};
     const Color metal=stone?Color{.83f,.81f,.76f,1}:Color{.64f,.69f,.72f,1};
     const auto section=[&](float width,float depth,int first,int levels,V3 position,bool ribs) {
         const float bottom=BuildingDesign::base+float(first)*floor;
@@ -142,11 +188,12 @@ void towerShaft(Art& a,float w,float d,const BuildingDesign& design,int podium,u
             const V3 face=left+edge*.5f-V3{0,bottom,0};
             const bool major=span>=std::min(width,depth)*.45f;
             const int bays=std::max(1,int(std::round(span/(stone?3.08f:2.91f))));
-            const auto atlas=facadeVariant(stone?FacadeGroup::Masonry:FacadeGroup::Office,seed+unsigned(first)*2693u);
-            const FacadeUV uv(atlas,seed+unsigned(side)*13u,seed/7u+unsigned(side)*3u+unsigned(first));
-            const unsigned faceSeed=seed+unsigned(side)*2357u;
+            const auto atlas=appearance.atlas;
+            const unsigned faceSeed=appearance.seed+unsigned(side)*43117u;
+            const FacadeUV uv(atlas,faceSeed,unsigned(first));
+            const FacadeExposure exposure(faceSeed,!stone);
             const auto cornerColor=[&](float x,float y) {
-                return facadeExposure(coat,faceSeed,x,(y-BuildingDesign::base)/(design.height()-BuildingDesign::base),!stone);
+                return exposure(coat,x,(y-BuildingDesign::base)/(design.height()-BuildingDesign::base));
             };
             const float uEnd=uv.u(float(bays)),vEnd=uv.v(float(levels));
             a.bucket[atlas].smoothQuad({left,normal,cornerColor(0.f,bottom),uv.u(),uv.v()},

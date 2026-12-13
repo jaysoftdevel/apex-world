@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 
 namespace relay {
@@ -32,6 +33,8 @@ constexpr WindowLayout windowLayout(float gauge,Dividers... dividers) {
     return {{dividers...},sizeof...(dividers),gauge};
 }
 
+inline constexpr unsigned originalWindowLayoutCount=20;
+inline constexpr unsigned residentialWindowLayoutCount=15;
 inline constexpr std::array streetWindowLayouts{
     windowLayout(.021f,transom(.65f)),                                       // hung sash
     windowLayout(.019f,mullion(.28f)),                                        // offset casement
@@ -53,18 +56,28 @@ inline constexpr std::array streetWindowLayouts{
     windowLayout(.016f,transom(.26f),transom(.52f),transom(.79f),mullion(.68f,.26f,.79f)), // stair tower glazing
     windowLayout(.020f,mullion(.24f),transom(.20f,.24f),transom(.76f,0.f,.24f)), // screened side bay
     windowLayout(.019f,mullion(.27f,.67f),mullion(.73f,.67f),transom(.67f),transom(.22f)), // clear center with triple crown
+#include "residential_window_layouts.inc"
 };
 
 static_assert([] {
-    if (streetWindowLayouts.size()!=20) return false;
+    if (streetWindowLayouts.size()!=originalWindowLayoutCount+residentialWindowLayoutCount) return false;
+    std::array<std::uint64_t,streetWindowLayouts.size()> topology{};
+    const auto coordinate=[](float value) { return std::uint32_t(value*1000.f+.5f); };
     for (std::size_t i=0;i<streetWindowLayouts.size();++i) {
         const auto& layout=streetWindowLayouts[i];
-        for (const auto& line:layout.lines())
+        std::uint64_t fingerprint=0;
+        for (const auto& line:layout.lines()) {
             if (!(line.position>0.f && line.position<1.f && line.begin>=0.f &&
                 line.end<=1.f && line.begin<line.end)) return false;
-        for (std::size_t j=0;j<i;++j)
-            if (std::ranges::is_permutation(layout.lines(),streetWindowLayouts[j].lines())) return false;
+            const auto code=(std::uint32_t(line.vertical)<<30u)|(coordinate(line.position)<<20u)|
+                (coordinate(line.begin)<<10u)|coordinate(line.end);
+            // Mix each divider before summing so declaration order has no effect.
+            const auto mixed=std::uint64_t(code)*0x9e3779b97f4a7c15ull;
+            fingerprint+=(mixed^(mixed>>31u))*0xbf58476d1ce4e5b9ull;
+        }
+        topology[i]=fingerprint;
     }
-    return true;
+    std::sort(topology.begin(),topology.end());
+    return std::adjacent_find(topology.begin(),topology.end())==topology.end();
 }());
 }

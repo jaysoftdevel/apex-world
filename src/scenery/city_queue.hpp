@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <deque>
+#include <frontier/culling.hpp>
 #include <functional>
 #include <map>
 #include <utility>
@@ -46,6 +47,29 @@ struct CityVisuals {
         const float dx=std::max({x-position.x,0.f,position.x-x-cellSize});
         const float dz=std::max({z-position.z,0.f,position.z-z-cellSize});
         return std::hypot(dx,dz);
+    }
+
+    Grid::iterator nextReadAheadCell(V3 eye,const rf::CullingFrustum& guard) {
+        constexpr float reach=1500.f,halfCell=.5f*cellSize;
+        constexpr int horizontalPlanes=0b000011;
+        const auto [lowX,lowZ]=cellAt(eye-V3{reach,0.f,reach});
+        const auto [highX,highZ]=cellAt(eye+V3{reach,0.f,reach});
+        float nearest=reach*reach;
+        auto best=cells.end();
+        for (auto it=cells.lower_bound({lowX-1,lowZ-1});it!=cells.end() && it->first.first<=highX;++it) {
+            const auto [x,z]=it->first;
+            if (z<lowZ-1 || z>highZ) continue;
+            // Foresee the horizontal coverage of a tile. The renderer still
+            // uses the full volume and occlusion tests on its individual draws.
+            const rf::VisibilityBounds footprint{{(float(x)+.5f)*cellSize,eye.y,(float(z)+.5f)*cellSize},
+                {halfCell,0.f,halfCell}};
+            const float distanceSquared=footprint.distanceSquared(eye);
+            if (distanceSquared>nearest || guard.clip(footprint,horizontalPlanes)==rf::CullingFrustum::outside)
+                continue;
+            nearest=distanceSquared;
+            best=it;
+        }
+        return best;
     }
 };
 

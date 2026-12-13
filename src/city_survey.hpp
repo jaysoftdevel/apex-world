@@ -855,4 +855,14 @@ constexpr unsigned eastfieldSprint[]={GreenhouseWest,EastFarmstead,EastVillage,E
 constexpr unsigned vineyardSprint[]={GranaryEast,SouthSilo,Easthope,SouthMeadowCross,VineFarm,SouthVillage};
 constexpr unsigned beaconRidgeCircuit[]={WestPaddock,BeaconHill,BeaconRidge,WestOutside};
 constexpr unsigned moorlandEndurance[]={WestMarsh,WestPaddock,BeaconHill,Moorlook,SlateEnd,BeaconRidge,WestOutside,MarshCross};
+constexpr unsigned crownPasturesCircuit[]={NorthFarm,HeatherCross,Highridge};
+constexpr unsigned hedgerowSprint[]={NorthOutside,Hedgerow,CrownFarm,NorthWhiteBarn,Northwood,HeatherCross,NorthFarm};
+constexpr unsigned copperHillEndurance[]={HollowEnd,EastMill,OldStoneFarm,MillCross,Glasshouse,CopperHill};
+constexpr unsigned charterFieldsSprint[]={HollowEnd,CopperHill,EastFarmstead,EastVillage,EastFieldCross,EastPaddock,
+    CharterEnd,FirCrescent,190};
+constexpr unsigned meadowgateCircuit[]={SouthPasture,SouthMill,SouthSilo,Easthope};
+constexpr unsigned oldMillSprint[]={SouthMill,MillMeadow,GranaryEast,SouthSilo,Easthope,SouthMeadowCross,VineFarm,SouthVillage};
+constexpr unsigned fenlandSprint[]={WestOutside,MarshCross,WestMarsh,WestPaddock,BeaconHill,BeaconRidge,WestLea,
+    WestCommon,FenCross,MoorEnd,WestFarm};
+constexpr unsigned slateHillsEndurance[]={SlateEnd,Moorlook,BeaconHill,BeaconRidge};
 }

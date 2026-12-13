@@ -493,7 +493,7 @@ void Navigation::update(const CityLayout& city,V3 player) {
             destination=driveway;
             parked=garage.parked(player);
             onApproach=std::abs(d.y)<2.f && depth>=0.f && depth<=garage.apron+city.streets()[garage.approach.street].halfWidth &&
-                std::abs(rf::dot(d,garage.right))<GarageSite::doorHalfWidth;
+                std::abs(rf::dot(d,garage.right))<garage.entranceHalfWidth();
         }
         if (depth<garage.apron && garage.occupies(player) && std::abs(d.y)<2.f) origin=driveway;
     }

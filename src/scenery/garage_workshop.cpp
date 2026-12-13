@@ -2,6 +2,7 @@
 #include "props.hpp"
 #include "materials.hpp"
 #include "studio_lighting.hpp"
+#include "workshop_interiors.hpp"
 
 #include <cstdio>
 #include <frontier/platform.hpp>
@@ -345,12 +346,13 @@ WorldArt buildShowroom(gfx::Renderer& renderer,Facility facility) {
 
 WorldArt buildGarage(gfx::Renderer& renderer,WorkshopRoom room,const GarageSite* site) {
     if (site && site->kind==Facility::Safehouse) return buildSafehouseShowroom(renderer);
+    if (site) return buildWorkshopInterior(renderer,*site,room);
     const bool bodyShop=room==WorkshopRoom::Body,paint=room==WorkshopRoom::Paint;
     const bool performance=room==WorkshopRoom::Performance;
     const auto role=unsigned(room);
     GarageSite defaultSite;
     defaultSite.kind=performance?Facility::Tuning:room==WorkshopRoom::Repair?Facility::Repair:Facility::BodyWorks;
-    const auto& location=site?*site:defaultSite;
+    const auto& location=defaultSite;
     const auto plan=workshopLayout(location);
     const V3 offices{plan.officeOffset,3.54f,-11.68f+plan.officeSetback*.32f};
     const float roofHeight=std::max(10.46f,offices.y+plan.floorHeight*float(plan.floors)+.48f);

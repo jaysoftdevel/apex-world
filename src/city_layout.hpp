@@ -115,6 +115,11 @@ struct CityPaving {
 
 enum class Facility { Tuning, BodyWorks, Repair, MotorExchange, SelectMotors, GrandTouring, Signature, Safehouse, Count };
 enum class DealerTier { Budget, Mainstream, Premium, Exotic };
+enum class WorkshopBranch {
+    Foundry, BeaconHill, Highridge, Glasshouse, VineFarm,
+    Canal, SlateEnd, Northwood, EastMill, FenCross,
+    Harbor, Moorland, HollowEnd, Granary, WestMarsh, Count
+};
 struct GarageSite {
     static constexpr std::string_view name="Foundry Garage";
     static constexpr std::string_view bodyShopName="Canal Body Works";
@@ -123,13 +128,17 @@ struct GarageSite {
     static constexpr std::string_view selectName="Meridian Select Motors";
     static constexpr std::string_view grandName="Eastbank Grand Touring";
     static constexpr std::string_view signatureName="Glassport Signature";
-    static constexpr std::string_view safehouseName="Westbank Safehouse";
+    static constexpr std::string_view safehouseName="Moorland Safehouse";
     static constexpr float halfWidth=9.05f, depth=17.8f, doorHalfWidth=3.45f, entrySpeed=1.4f;
+    static constexpr float homeLotHalfWidth=12.8f,homeLotDepth=12.05f;
+    static constexpr float homeGarageHalfWidth=3.45f,homeGarageDepth=11.6f,homeGarageOpening=2.35f;
+    static constexpr float cottageX=8.45f,cottageZ=-6.22f,cottageHalfWidth=4.f,cottageHalfDepth=4.8f;
     RoadPoint approach;
     V3 door, outward, right;
     float streetSide{}, apron{};
     Facility kind=Facility::Tuning;
     std::string_view branch{};
+    WorkshopBranch architecture=WorkshopBranch::Count;
 
     std::string_view label() const {
         if (!branch.empty()) return branch;
@@ -137,8 +146,28 @@ struct GarageSite {
     }
     bool dealer() const { return kind>=Facility::MotorExchange && kind<=Facility::Signature; }
     DealerTier tier() const { return DealerTier(unsigned(kind)-unsigned(Facility::MotorExchange)); }
-    float buildingHalfWidth() const { return dealer()?std::array{6.5f,8.35f,9.75f,11.80f}[unsigned(tier())]:halfWidth; }
-    float buildingDepth() const { return dealer()?std::array{11.8f,15.f,17.4f,20.2f}[unsigned(tier())]:depth; }
+    bool residence() const { return kind==Facility::Safehouse; }
+    WorkshopBranch workshopBranch() const {
+        if (architecture!=WorkshopBranch::Count) return architecture;
+        if (kind==Facility::Tuning) return WorkshopBranch::Foundry;
+        if (kind==Facility::BodyWorks) return WorkshopBranch::Canal;
+        if (kind==Facility::Repair) return WorkshopBranch::Harbor;
+        return WorkshopBranch::Count;
+    }
+    const std::pair<float,float>& workshopFootprint() const {
+        static constexpr std::array<std::pair<float,float>,unsigned(WorkshopBranch::Count)+1u> sizes{{
+            {9.05f,17.8f},{7.55f,13.40f},{8.64f,17.10f},{8.95f,17.65f},{6.80f,14.45f},
+            {8.75f,17.50f},{7.55f,15.10f},{8.05f,16.0f},{9.02f,17.85f},{6.95f,13.25f},
+            {8.35f,16.75f},{7.15f,13.95f},{7.84f,16.55f},{7.64f,17.3f},{6.70f,13.35f},
+            {halfWidth,depth}
+        }};
+        return sizes[unsigned(workshopBranch())];
+    }
+    float buildingHalfWidth() const { return residence()?homeLotHalfWidth:dealer()?
+        std::array{6.5f,8.35f,9.75f,11.80f}[unsigned(tier())]:workshopFootprint().first; }
+    float buildingDepth() const { return residence()?homeLotDepth:dealer()?
+        std::array{11.8f,15.f,17.4f,20.2f}[unsigned(tier())]:workshopFootprint().second; }
+    float entranceHalfWidth() const { return residence()?homeGarageOpening:doorHalfWidth; }
     V3 at(float x,float z) const { return door+right*x+outward*z; }
     V3 stall() const { return at(0.f,-7.6f); }
     bool parked(V3 position) const;

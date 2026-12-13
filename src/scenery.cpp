@@ -248,7 +248,7 @@ WorldArt& CityBuild::world() { return impl_->art.art; }
 
 std::size_t CityBuild::pendingClusters() const { return impl_->deferred.cells.size(); }
 
-bool CityBuild::advance(V3 eye,std::span<const V3> ahead) {
+bool CityBuild::advance(V3 eye,std::span<const V3> ahead,const rf::CullingFrustum* textureGuard) {
     auto& state=*impl_;
     const auto end=state.deferred.cells.end();
     const auto deadline=std::chrono::steady_clock::now()+std::chrono::microseconds(1250);
@@ -285,6 +285,8 @@ bool CityBuild::advance(V3 eye,std::span<const V3> ahead) {
                 distance=score;
             }
         }
+        // Fill distant visible cells only after the nearer view and road work.
+        if (state.active==end && textureGuard) state.active=state.deferred.nextReadAheadCell(eye,*textureGuard);
     }
     if (state.active==end) return false;
     const auto first=world().batches.size();
@@ -309,9 +311,18 @@ void CityBuild::warm(V3 center,float radius,const LoadingProgress& loading) {
     const LoadingProgress districtProgress=loading?LoadingProgress{[&](std::string_view phase,float completion) {
         loading(phase,.94f*completion);
     }}:LoadingProgress{};
-    impl_->warm(center,radius,districtProgress);
-    world().indexNewBatches();
-    impl_->publishTerrain();
+    const auto publish=[&] {
+        world().indexNewBatches();
+        impl_->publishTerrain();
+    };
+    try {
+        impl_->warm(center,radius,districtProgress);
+    } catch (...) {
+        // Progress can interrupt between completed clusters. Keep their meshes indexed.
+        publish();
+        throw;
+    }
+    publish();
     if (loading) loading("Ready to drive",1.f);
 }
 

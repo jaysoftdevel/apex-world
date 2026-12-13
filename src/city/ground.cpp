@@ -54,7 +54,7 @@ float CityLayout::streetElevation(const CityStreet& street,float along,float off
             for (const unsigned id:cell->garages) {
                 const auto& garage=garages_[id];
                 if (&street==&streets_[garage.approach.street] && offset*garage.streetSide>0.f)
-                    curb*=smooth((std::abs(along-garage.approach.along)-GarageSite::doorHalfWidth)/1.1f);
+                    curb*=smooth((std::abs(along-garage.approach.along)-garage.entranceHalfWidth())/1.1f);
             }
             for (const unsigned id:cell->fuel) {
                 const auto& site=fuelSites_[id];

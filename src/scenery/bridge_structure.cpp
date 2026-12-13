@@ -194,15 +194,18 @@ void highwayBridgeGirders(Art& art,const Highway& highway,const HighwayBridgePla
             const auto panels=std::max(3u,unsigned(std::ceil((span.trussEnd-span.trussStart)/7.f)));
             const float radius=road.mainline()?.38f:.29f;
             const bool crossBraced=span.trussHeight>=6.35f;
+            const auto panelStation=[&](unsigned panel) {
+                return road.atRouteDistance(rf::mix(span.trussStart,span.trussEnd,float(panel)/float(panels)));
+            };
             const auto at=[&](unsigned panel,float side,float height) {
-                const auto station=road.at(rf::mix(span.trussStart,span.trussEnd,float(panel)/float(panels)));
+                const auto station=panelStation(panel);
                 return station.at(road.edge(station,side)-side*.34f)+up*height;
             };
             for (unsigned panel=0;panel<=panels;++panel) {
                 for (const float side:{-1.f,1.f}) {
                     const auto low=at(panel,side,.37f),high=at(panel,side,span.trussHeight);
                     art.beam(BridgeSteel,low,high,radius*.98f,radius*.98f,steel);
-                    const auto station=road.at(rf::mix(span.trussStart,span.trussEnd,float(panel)/float(panels)));
+                    const auto station=panelStation(panel);
                     const float yaw=std::atan2(-station.right.z,station.right.x);
                     art.cube(PressedSteel,low-up*.15f,{radius*1.6f,.22f,radius*1.72f},gusset,yaw);
                     art.cube(PressedSteel,high,{radius*1.38f,radius*1.18f,radius*1.38f},gusset,yaw);
@@ -235,7 +238,7 @@ void highwayBridgeGirders(Art& art,const Highway& highway,const HighwayBridgePla
             }
         } else if (span.underDeckDepth>.15f) {
             const auto panels=std::max(1u,unsigned(std::ceil(length/5.5f)));
-            const auto drawBox=[&](const HighwayStation& a,const HighwayStation& b,float offset) {
+            const auto drawBox=[&](const HighwayStation& a,const HighwayStation& b,float offset,float alongA,float alongB) {
                 // The reinforced web grows toward the pier and is inset from the slab edge.
                 const V3 start=a.at(offset)-up*Highway::deckThickness,end=b.at(offset)-up*Highway::deckThickness;
                 const float beamWidth=road.mainline()?1.07f:.68f;
@@ -247,8 +250,8 @@ void highwayBridgeGirders(Art& art,const Highway& highway,const HighwayBridgePla
                 const auto bBotR=end+b.right*beamWidth*.25f-up*span.underDeckDepth;
                 auto& mesh=art.bucket[BoardConcrete];
                 const float phase=offset*.081f+random01(104729u*span.section+317u);
-                const float u=textureUnit*highwayConcreteU(a.distance,road.length(),phase,road.ring());
-                const float v=textureUnit*highwayConcreteU(b.distance,road.length(),phase,road.ring());
+                const float u=textureUnit*highwayConcreteU(alongA,road.length(),phase,road.ring());
+                const float v=textureUnit*highwayConcreteU(alongB,road.length(),phase,road.ring());
                 const float depth=span.underDeckDepth*textureUnit/1.7f;
                 const float width=beamWidth*.5f*textureUnit/1.7f;
                 highwayConcreteQuad(mesh,{aTopL,bTopL,bBotL,aBotL},rf::normalized((a.right+b.right)*-.80f-up*.30f),
@@ -259,11 +262,13 @@ void highwayBridgeGirders(Art& art,const Highway& highway,const HighwayBridgePla
                     {{{u,-depth},{v,-depth},{v,-depth-width},{u,-depth-width}}},{.42f,.42f,.42f,.42f});
             };
             for (unsigned panel=1;panel<=panels;++panel) {
-                const auto a=road.at(rf::mix(span.start,span.end,float(panel-1u)/float(panels)));
-                const auto b=road.at(rf::mix(span.start,span.end,float(panel)/float(panels)));
+                const float alongA=rf::mix(span.start,span.end,float(panel-1u)/float(panels));
+                const float alongB=rf::mix(span.start,span.end,float(panel)/float(panels));
+                const auto a=road.atRouteDistance(alongA);
+                const auto b=road.atRouteDistance(alongB);
                 for (float side:{-1.f,1.f}) {
-                    drawBox(a,b,side*road.halfWidth*(road.mainline()?.62f:.44f));
-                    if (road.mainline()) drawBox(a,b,side*road.halfWidth*.245f);
+                    drawBox(a,b,side*road.halfWidth*(road.mainline()?.62f:.44f),alongA,alongB);
+                    if (road.mainline()) drawBox(a,b,side*road.halfWidth*.245f,alongA,alongB);
                 }
             }
         }

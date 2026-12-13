@@ -68,6 +68,7 @@ OpenWorld::OpenWorld() {
     // Existing checkpoints store the destination's index in this list.
     constexpr unsigned firstFuel=9;
     constexpr unsigned originalEvents=unsigned(Venue::OrchardEndurance)+1u;
+    constexpr unsigned previousRegionalEvents=unsigned(Venue::MoorlandEndurance)+1u;
     constexpr unsigned firstRegionalInterchange=18;
     waypoints_.resize(firstFuel+CityLayout::originalFuelCount);
     waypoints_[0]=facilityWaypoint(Facility::Tuning);
@@ -101,7 +102,7 @@ OpenWorld::OpenWorld() {
     waypoints_.push_back(facilityWaypoint(Facility::GrandTouring));
     waypoints_.push_back(facilityWaypoint(Facility::Signature));
 
-    for (unsigned i=originalEvents;i<events_.size();++i) waypoints_.push_back(eventWaypoint(i));
+    for (unsigned i=originalEvents;i<previousRegionalEvents;++i) waypoints_.push_back(eventWaypoint(i));
     ramps(true);
     for (const auto& site:std::span(city.garages()).subspan(unsigned(Facility::Count)))
         waypoints_.push_back(facilityWaypoint(site));
@@ -112,6 +113,7 @@ OpenWorld::OpenWorld() {
         const auto location=site.commercial()?site.entrance():city.roadPosition(site.approach);
         waypoints_.push_back({site.name,site.approach,location,false,false,{},{},false,site.kind});
     }
+    for (unsigned i=previousRegionalEvents;i<events_.size();++i) waypoints_.push_back(eventWaypoint(i));
 }
 Waypoint OpenWorld::facilityWaypoint(Facility kind) const {
     return facilityWaypoint(cityLayout().facility(kind));

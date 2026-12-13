@@ -68,7 +68,9 @@ PreparedFinish preparedFinish(Art& art,const std::filesystem::path& materials,st
                               bool virtualize,bool emissive,int coarseEdge,bool compressColor,
                               FacadeOccupancy occupancy) {
     if (art.loadHeartbeat) art.loadHeartbeat();
-    auto prepared=jsd::loadMaterialMipmaps(materials/(std::string(name)+".png"),emissive?4u:3u,art.textureSourceLimit);
+    const auto storage=compressColor && !virtualize?
+        jsd::MaterialAlbedoStorage::PreferBlocks:jsd::MaterialAlbedoStorage::Pixels;
+    auto prepared=jsd::loadMaterialMipmaps(materials/(std::string(name)+".png"),emissive?4u:3u,art.textureSourceLimit,storage);
     const int size=prepared.edge;
     const auto upload=[&](int edge,gfx::PreparedMipChain levels,unsigned channel,gfx::PreparedMipChain blocks={}) {
         auto format=gfx::TextureBlocks::None;
@@ -77,7 +79,7 @@ PreparedFinish preparedFinish(Art& art,const std::filesystem::path& materials,st
         if (format==gfx::TextureBlocks::None) blocks.clear();
         // Share a readable window layout across the city before driving starts. The renderer
         // still caps the base mip to the selected quality and streams finer material detail.
-        const int baseEdge=occupancy.columns && (channel==0 || channel==3)?std::max(coarseEdge,256):coarseEdge;
+        const int baseEdge=occupancy.columns && (channel==0 || channel==3)?std::max(coarseEdge,128):coarseEdge;
         const auto texture=art.uploadToRenderer([&](auto& renderer) {
             return renderer.stageTextureMips(edge,edge,std::move(levels),channel==0,format,
                 baseEdge,std::move(blocks));

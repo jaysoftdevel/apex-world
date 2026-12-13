@@ -36,11 +36,13 @@ struct StaticBatch {
     unsigned terrainFallbackTile{};
     unsigned roadsideSign=~0u,nextRoadsideBatch=~0u;
     unsigned buildingLod=~0u;
+    bool windowEmission{};
 };
 struct BuildingLod {
     V3 center, halfExtent;
     std::vector<gfx::MeshId> streamedMeshes;
     std::vector<gfx::TextureId> facadeColors;
+    std::vector<gfx::TextureId> facadeSurfaces;
     bool detailed{};
     float detailHoldSeconds{};
 };
@@ -97,6 +99,7 @@ struct MapBuilding {
     bool commercial{};
     bool industrial{};
     bool palisadeRow{};
+    unsigned facadeSeed{};
 };
 struct MapRecreation {
     V3 center,front,right;
@@ -179,7 +182,7 @@ struct WorldArt {
     gfx::Environment environment;
     gfx::EnvironmentId sunset;
     unsigned buildings{}, outerBuildings{}, towers{}, highRises{}, refinedFronts{};
-    std::array<unsigned,6> buildingRoofForms{};
+    std::array<unsigned,10> buildingRoofForms{};
     unsigned steppedTowers{};
     uint16_t roomBackdropStyles{};
     unsigned downtownTrees{}, riverParkTrees{};
@@ -197,6 +200,8 @@ private:
 };
 WorldArt buildCity(gfx::Renderer&,const OpenWorld&,const LoadingProgress& loading={});
 enum class WorkshopRoom { Performance, Body, Paint, Repair, Count };
+struct WorkshopCameraBounds { V3 minimum,maximum; };
+WorkshopCameraBounds workshopCameraBounds(const GarageSite&);
 WorldArt buildGarage(gfx::Renderer&,WorkshopRoom=WorkshopRoom::Performance,const GarageSite* site=nullptr);
 WorldArt buildShowroom(gfx::Renderer&,Facility);
 WorldArt buildShowcase(gfx::Renderer&);
@@ -212,7 +217,7 @@ public:
     ~CityBuild();
     WorldArt& world();
     std::size_t pendingClusters() const;
-    bool advance(V3 eye,std::span<const V3> ahead);
+    bool advance(V3 eye,std::span<const V3> ahead,const rf::CullingFrustum* textureGuard=nullptr);
     void warm(V3 center,float radius,const LoadingProgress& loading={});
 
 private:

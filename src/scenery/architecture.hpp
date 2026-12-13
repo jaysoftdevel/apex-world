@@ -4,14 +4,20 @@
 
 namespace relay::scenery {
 
-inline Color facadeExposure(Color coat,unsigned seed,float across,float height,bool glazed) {
-    const float stain=rf::mix(.045f,.17f,random01(seed+463u));
-    const float washed=rf::mix(random01(seed+2221u),random01(seed+6407u),rf::clamp(across));
-    const float deposit=(1.f-rf::clamp(height))*stain*(.57f+.43f*washed)*(glazed?.42f:1.f);
-    // Broad grade and runoff discoloration sit in the existing wall vertices.
-    // The compressed atlas remains responsible for small joints, staining and glass.
-    return tint(coat,{1.f-deposit,1.f-1.10f*deposit,1.f-1.30f*deposit,1.f});
-}
+struct FacadeExposure {
+    float stain,left,right;
+
+    FacadeExposure(unsigned seed,bool glazed)
+        :stain(rf::mix(.045f,.17f,random01(seed+463u))*(glazed?.42f:1.f)),
+         left(random01(seed+2221u)),right(random01(seed+6407u)) {}
+
+    Color operator()(Color coat,float across,float height) const {
+        const float washed=rf::mix(left,right,rf::clamp(across));
+        const float deposit=(1.f-rf::clamp(height))*stain*(.57f+.43f*washed);
+        // The compressed atlas supplies the smaller joints, stains and panes.
+        return tint(coat,{1.f-deposit,1.f-1.10f*deposit,1.f-1.30f*deposit,1.f});
+    }
+};
 
 struct Parcel;
 

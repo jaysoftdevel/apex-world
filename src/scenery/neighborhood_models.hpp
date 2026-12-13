@@ -9,8 +9,7 @@
 namespace relay::scenery {
 
 void buildRearWing(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,bool detailed=true);
-Finish neighborhoodFacade(BuildingKind kind,unsigned seed);
-void neighborhoodBuilding(Art& a,float width,float depth,const BuildingDesign& design,unsigned seed,bool compact,Finish atlas);
+void neighborhoodBuilding(Art& a,float width,float depth,const BuildingDesign& design,unsigned seed,bool compact);
 
 inline float neighborhoodWindowBays(float span,BuildingKind kind) {
     const float bay=kind==BuildingKind::House?3.60f:kind==BuildingKind::Workshop?4.65f:3.18f;
@@ -26,9 +25,8 @@ public:
         const auto form=wing?RoofForm::Shed:design.roof.form;
         const bool across=!wing && design.roof.across;
         const unsigned style=seed%4u;
-        const auto atlas=neighborhoodFacade(design.kind,seed);
-        const bool narrowGrid=!wing && !compact && facadeColumns(atlas)==8;
-        const auto key=std::tuple{design.kind,wing?1:design.floors,form,across,style,wing,compact,narrowGrid};
+        const auto appearance=buildingFacadeAppearance(design,seed);
+        const auto key=std::tuple{design.kind,wing?1:design.floors,form,across,style,wing,compact};
         auto [found,inserted]=models_.try_emplace(key);
         auto& model=found->second;
         if (inserted) {
@@ -41,7 +39,7 @@ public:
             prototype.roof=planRoof(prototype.kind,prototypeWidth,prototypeDepth,seeds[style],false);
             prototype.roof.form=form;
             prototype.roof.across=across;
-            cacheParts(model,prototype,seeds[style],wing,compact,atlas);
+            cacheParts(model,prototype,seeds[style],wing,compact);
         }
 
         const float yaw=std::atan2(plot.front.x,plot.front.z);
@@ -57,14 +55,16 @@ public:
             return V3{v.x*c+v.z*s,v.y,v.x*s+v.z*c};
         };
         for (const auto& part:model.parts) {
-            const bool cladding=facadeAtlas(part.finish);
-            const unsigned finish=cladding?unsigned(atlas):part.finish;
-            if (compact && cladding) {
-                auto& mesh=art_.bucket[finish];
+            if (facadeAtlas(part.finish)) {
+                auto& mesh=art_.bucket[appearance.atlas];
                 const auto start=mesh.vertices.size();
-                mesh.add(part.vertices,transform,design.color);
+                mesh.add(part.vertices,transform,appearance.color);
                 const float frontBays=neighborhoodWindowBays(plot.width,design.kind);
                 const float sideBays=neighborhoodWindowBays(plot.depth,design.kind);
+                const bool glazed=design.kind==BuildingKind::Office || design.kind==BuildingKind::Tower;
+                const auto faceSeed=[&](unsigned side) { return appearance.seed+side*43117u; };
+                const std::array exposure{FacadeExposure(faceSeed(0),glazed),FacadeExposure(faceSeed(1),glazed),
+                    FacadeExposure(faceSeed(2),glazed),FacadeExposure(faceSeed(3),glazed)};
                 for (std::size_t i=0;i<part.vertices.size();++i) {
                     const auto& original=part.vertices[i];
                     auto& vertex=mesh.vertices[start+i];
@@ -74,26 +74,24 @@ public:
                     const float span=frontOrBack?prototypeWidth:prototypeDepth;
                     const float acrossWall=rf::dot(across,original.p)/span+.5f;
                     const float bay=acrossWall*(frontOrBack?frontBays:sideBays);
-                    const FacadeUV uv(finish,seed/23u+side*7u,seed/317u+side*3u);
+                    const FacadeUV uv(appearance.atlas,faceSeed(side));
                     // Stretch the whole window grid with the building, without cutting panes at corners.
                     vertex.u=uv.u(bay);
                     vertex.v=uv.v((original.p.y-BuildingDesign::base)/prototypeFloorHeight);
-                    const float relativeHeight=original.p.y/(BuildingDesign::base+levels*prototypeFloorHeight);
-                    const bool glazed=design.kind==BuildingKind::Office || design.kind==BuildingKind::Tower;
-                    vertex.c=facadeExposure(vertex.c,seed+side*7933u,acrossWall,relativeHeight,glazed);
+                    const float relativeHeight=(original.p.y-BuildingDesign::base)/(levels*prototypeFloorHeight);
+                    vertex.c=exposure[side](vertex.c,acrossWall,relativeHeight);
                 }
                 continue;
             }
-            auto material=art_.finish[finish];
-            material.albedo={material.albedo.r*design.color.r,material.albedo.g*design.color.g,
-                material.albedo.b*design.color.b,material.albedo.a};
+            auto material=art_.finish[part.finish];
+            material.albedo=tint(material.albedo,appearance.color);
             const bool fixture=material.emissive.r>0.f || material.emissive.g>0.f || material.emissive.b>0.f;
             art_.art.batches.push_back({part.mesh,material,rf::transformPoint(transform,part.center),
                 extents(part.halfExtent),{},0.f,SceneryLayer::Buildings,ReflectiveSurface::None,0.f,fixture,false,transform});
-            art_.art.batches.back().facadeAtlas=cladding;
             art_.art.batches.back().buildingLod=buildingLod;
+            art_.art.batches.back().windowEmission=windowLightFinish(part.finish,true);
         }
-        if (compact) art_.flush(SceneryLayer::Buildings,false,buildingLod);
+        if (!wing) art_.flush(SceneryLayer::Buildings,false,buildingLod);
         for (const auto& face:model.facades)
             art_.art.opaqueFacades.push_back({rf::transformPoint(transform,face.corner),
                 rf::transformVector(transform,face.horizontal),rf::transformVector(transform,face.vertical),
@@ -125,12 +123,12 @@ private:
     };
     static constexpr float prototypeWidth=11.5f,prototypeDepth=12.f,prototypeFloorHeight=3.25f;
     Art& art_;
-    std::map<std::tuple<BuildingKind,int,RoofForm,bool,unsigned,bool,bool,bool>,Model> models_;
+    std::map<std::tuple<BuildingKind,int,RoofForm,bool,unsigned,bool,bool>,Model> models_;
 
-    void cacheParts(Model& model,const BuildingDesign& design,unsigned seed,bool wing,bool compact,Finish atlas) {
+    void cacheParts(Model& model,const BuildingDesign& design,unsigned seed,bool wing,bool compact) {
         const auto facadeStart=art_.art.opaqueFacades.size(),obstacleStart=art_.art.obstacles.size();
         if (wing) buildRearWing(art_,prototypeWidth,prototypeDepth,design,seed,false);
-        else neighborhoodBuilding(art_,prototypeWidth,prototypeDepth,design,seed,compact,atlas);
+        else neighborhoodBuilding(art_,prototypeWidth,prototypeDepth,design,seed,compact);
         auto& facades=art_.art.opaqueFacades;
         auto& obstacles=art_.art.obstacles;
         model.facades.assign(facades.begin()+facadeStart,facades.end());
@@ -142,7 +140,7 @@ private:
             if (vertices.empty()) continue;
             const auto [low,high]=Art::limits(vertices);
             gfx::MeshId mesh{};
-            const bool individualWindows=compact && facadeAtlas(finish);
+            const bool individualWindows=facadeAtlas(finish);
             if (!individualWindows) {
                 const auto indexed=gfx::indexTriangleSoup(vertices);
                 mesh=art_.uploadToRenderer([&](auto& renderer) {

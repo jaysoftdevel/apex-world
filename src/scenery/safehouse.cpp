@@ -7,19 +7,22 @@
 namespace relay::scenery {
 namespace {
 
-constexpr float width=GarageSite::halfWidth;
-constexpr float depth=GarageSite::depth;
-constexpr float opening=GarageSite::doorHalfWidth;
-constexpr float garageCeiling=4.08f;
+constexpr float width=GarageSite::homeGarageHalfWidth;
+constexpr float depth=GarageSite::homeGarageDepth;
+constexpr float opening=GarageSite::homeGarageOpening;
+constexpr float garageCeiling=3.12f;
+constexpr float cottageX=GarageSite::cottageX,cottageZ=GarageSite::cottageZ;
+constexpr float cottageSide=GarageSite::cottageHalfWidth,cottageEnd=GarageSite::cottageHalfDepth;
 constexpr Color stone{.72f,.68f,.61f,1}, cedar{.59f,.42f,.29f,1};
 constexpr Color steel{.31f,.37f,.37f,1}, teal{.48f,.84f,.72f,1};
+constexpr Color siding{.66f,.80f,.82f,1},trim{.91f,.89f,.82f,1},slate{.55f,.61f,.67f,1};
 
 void storageWall(Art& art,float z) {
     art.cube(InteriorOak,{0,1.52f,z},{12.7f,3.04f,.32f},cedar);
     for (float x=-6.1f;x<=6.1f;x+=.40f)
         art.cube(AnodizedTrim,{x,1.52f,z+.167f},{.021f,2.88f,.022f},steel);
     art.cube(SignHousing,{0,2.41f,z+.194f},{4.24f,.56f,.085f},steel);
-    lettering(art,NeutralDiffuser,"WESTBANK GARAGE",{0,2.41f,z+.245f},{1,0,0},{0,1,0},.030f,teal);
+    lettering(art,NeutralDiffuser,"MOORLAND GARAGE",{0,2.41f,z+.245f},{1,0,0},{0,1,0},.030f,teal);
     for (const float x:{-4.9f,4.9f}) {
         art.rounded(Charcoal,{x,.47f,z+.47f},{2.5f,.94f,.7f},steel);
         art.cube(InteriorOak,{x,.98f,z+.49f},{2.56f,.095f,.75f},cedar);
@@ -28,75 +31,148 @@ void storageWall(Art& art,float z) {
     }
 }
 
+void gable(Art& art,V3 center,float halfWidth,float halfDepth,float rise,Finish endFinish,Color endColor) {
+    const auto at=[&](float x,float y,float z){ return center+V3{x,y,z}; };
+    for (const float side:{-1.f,1.f}) {
+        const float edge=side*(halfWidth+.28f),extent=halfDepth+.28f;
+        art.bucket[RoofTile].quad(at(edge,-.12f,-extent),at(edge,-.12f,extent),at(0,rise,extent),
+            at(0,rise,-extent),slate,{0,1,0});
+        art.beam(WeatheredMetal,at(edge,-.18f,-extent),at(edge,-.18f,extent),.14f,.14f,steel);
+        art.bucket[endFinish].triangle(at(-halfWidth,0,side*halfDepth),at(halfWidth,0,side*halfDepth),
+            at(0,rise,side*halfDepth),endColor,{0,0,side});
+        for (const float across:{-1.f,1.f})
+            art.beam(Timber,at(across*(halfWidth+.23f),-.10f,side*extent),at(0,rise,side*extent),.125f,.14f,trim);
+    }
+    art.beam(RoofTile,at(0,rise,-halfDepth-.29f),at(0,rise,halfDepth+.29f),.18f,.094f,slate);
+}
+
+void cottageWindow(Art& art,V3 center,float width,float height,float yaw,bool lit) {
+    const auto at=[&](V3 p){ return center+rf::rotate(p,yaw); };
+    art.cube(Timber,center,{width+.23f,height+.21f,.16f},trim,yaw);
+    art.cube(lit?WarmWindow:SpandrelGlass,at({0,0,.088f}),{width,height,.024f},
+        lit?Color{.70f,.57f,.43f,1}:Color{.64f,.75f,.79f,1},yaw);
+    for (float x:{-.5f,0.f,.5f})
+        art.cube(Timber,at({x*width,0,.111f}),{.059f,height+.045f,.058f},trim,yaw);
+    art.cube(Timber,at({0,0,.115f}),{width,.051f,.058f},trim,yaw);
+    art.cube(FoundryStone,at({0,-height*.5f-.09f,.082f}),{width+.27f,.10f,.26f},stone,yaw);
+}
+
 }
 
 void safehouseExterior(Art& art,const CityLayout& city,const GarageSite& site,bool detail) {
+    const auto cottage=site.at(cottageX,cottageZ);
+    const float ground=city.elevation(cottage.x,cottage.z)-site.door.y;
+    const float sill=ground+.29f,eaves=sill+2.86f,front=cottageZ+cottageEnd,rear=cottageZ-cottageEnd;
+    const auto surface=[&](Finish finish,float left,float right,float frontEdge,float rearEdge,float lift,Color color) {
+        const auto at=[&](float x,float z) {
+            const auto corner=site.at(x,z);
+            return V3{x,city.elevation(corner.x,corner.z)-site.door.y+lift,z};
+        };
+        art.bucket[finish].quad(at(left,frontEdge),at(right,frontEdge),at(right,rearEdge),at(left,rearEdge),color,{0,1,0});
+    };
     if (detail) {
-        storageWall(art,-depth+.52f);
-        for (const float side:{-1.f,1.f}) {
-            const float edge=side*(opening+.28f);
-            art.cyl(WeatheredMetal,{edge,.49f,.69f},{.18f,.98f,.18f},steel);
-            art.cyl(NeutralDiffuser,{edge,.86f,.69f},{.19f,.065f,.19f},teal);
-            art.obstacle({edge,.49f,.69f},{.19f,.98f,.19f});
+        const float benchZ=-depth+.80f;
+        art.rounded(WeatheredMetal,{-1.58f,.46f,benchZ},{2.36f,.91f,.69f},steel);
+        art.cube(InteriorOak,{-1.58f,.96f,benchZ},{2.51f,.11f,.77f},cedar);
+        art.cube(InteriorStock,{-1.58f,1.63f,benchZ-.31f},{2.42f,1.14f,.060f},cedar);
+        art.rounded(WeatheredMetal,{-2.15f,1.13f,benchZ+.02f},{.58f,.26f,.37f},{.54f,.23f,.16f,1});
+        for (unsigned handle=0;handle<7;++handle) {
+            const float x=-2.51f+.29f*float(handle);
+            const float length=.24f+.08f*float(handle%3u);
+            art.cube(AnodizedTrim,{x,1.42f+.04f*float(handle%2u),benchZ-.25f},{.063f,length,.052f},steel);
+            art.cube(WeatheredMetal,{x,1.55f+.05f*float(handle%3u),benchZ-.23f},{.116f,.074f,.088f});
         }
-        for (const float z:{-3.48f,-8.22f,-13.1f}) {
+        for (unsigned shelf=0;shelf<2;++shelf) {
+            const float height=1.05f+.62f*float(shelf);
+            art.cube(Timber,{2.97f,height,-8.60f},{.54f,.064f,2.20f},cedar);
+            for (float z:{-9.36f,-8.60f,-7.84f})
+                art.cube(InteriorStock,{2.97f,height+.19f,z},{.39f,.34f,.45f},colored(stone,.83f+.08f*float(shelf)));
+        }
+        for (float x:{cottageX-cottageSide+.18f,cottageX+cottageSide-.18f}) {
+            art.beam(Galvanized,{x,eaves-.08f,front+.10f},{x,sill-.09f,front+.10f},.073f,.085f,steel);
+            art.beam(Galvanized,{x,sill-.09f,front+.10f},{x,sill-.20f,front+.35f},.081f,.085f,steel);
+        }
+        for (const float side:{-1.f,1.f}) {
+            const float edge=side*(cottageSide+.05f)+cottageX;
+            art.cube(Timber,{edge,sill+1.40f,front+.06f},{.16f,2.82f,.15f},trim);
+            for (float z:{front+1.08f,front+1.84f}) {
+                const float x=cottageX+side*2.35f;
+                const auto p=site.at(x,z);
+                const float y=city.elevation(p.x,p.z)-site.door.y;
+                art.cube(Timber,{x,y+.30f,z},{.78f,.28f,.50f},cedar);
+                art.bucket[HedgeLeaves].add(art.crown,rf::compose({x,y+.59f,z},{},{.64f,.54f,.37f}),
+                    {.50f,.63f,.44f,1});
+            }
+        }
+        for (const float z:{-2.20f,-6.10f,-9.60f}) {
             art.cube(PressedSteel,{0,garageCeiling-.25f,z},{4.58f,.13f,.29f},steel);
             art.cube(NeutralDiffuser,{0,garageCeiling-.33f,z},{4.42f,.037f,.21f});
         }
-        for (float x=-7.76f;x<7.8f;x+=.40f)
-            art.cube(Timber,{x,5.63f,-1.34f},{.057f,2.88f,.15f},cedar);
+        const auto mailboxGround=site.at(cottageX+1.37f,site.apron-.24f);
+        const float mailboxY=city.elevation(mailboxGround.x,mailboxGround.z)-site.door.y;
+        art.cube(Timber,{cottageX+1.37f,mailboxY+.49f,site.apron-.24f},{.12f,.98f,.13f},cedar);
+        art.rounded(WeatheredMetal,{cottageX+1.37f,mailboxY+1.03f,site.apron-.24f},{.47f,.31f,.40f},steel);
+        lettering(art,White,"48",{cottageX+1.37f,mailboxY+1.03f,site.apron-.029f},{1,0,0},{0,1,0},.017f,trim);
         return;
     }
     const auto solid=[&](Finish finish,V3 center,V3 size,Color color) {
         art.cube(finish,center,size,color);
         art.obstacle(center,size);
     };
-    const auto surface=[&](Finish finish,float left,float right,float front,float rear,float lift,Color color) {
-        const auto at=[&](float x,float z) {
-            const auto corner=site.at(x,z);
-            return V3{x,city.elevation(corner.x,corner.z)-site.door.y+lift,z};
-        };
-        art.bucket[finish].quad(at(left,front),at(right,front),at(right,rear),at(left,rear),color,{0,1,0});
-    };
     surface(Cement,-width,width,0.f,-depth,.035f,{.59f,.61f,.60f,1});
     for (unsigned section=0;section<9;++section) {
         const float span=site.apron/9.f;
-        surface(FoundryPaving,-opening-.3f,opening+.3f,span*float(section+1u),span*float(section),.033f,stone);
+        surface(BoardConcrete,-opening-.3f,opening+.3f,span*float(section+1u),span*float(section),.033f,stone);
     }
     for (const float side:{-1.f,1.f}) {
         const float widthAtDoor=width-opening;
-        solid(RusticatedStone,{side*(opening+widthAtDoor*.5f),1.53f,-.21f},
-            {widthAtDoor,3.64f,.42f},stone);
-        solid(BoardConcrete,{side*(width-.19f),1.89f,-depth*.5f},
-            {.38f,4.33f,depth},stone);
-        art.cube(AnodizedTrim,{side*(opening+.048f),1.60f,.041f},{.091f,3.20f,.22f},steel);
-        const float x=side*2.35f;
+        solid(CreamBrick,{side*(opening+widthAtDoor*.5f),1.43f,-.17f},
+            {widthAtDoor,2.86f,.34f},stone);
+        solid(BoardConcrete,{side*(width-.16f),1.44f,-depth*.5f},
+            {.32f,3.37f,depth},stone);
+        art.cube(PressedSteel,{side*(opening+.047f),1.29f,.043f},{.091f,2.62f,.22f},steel);
+        const float x=side*2.10f;
         surface(RoadPaint,x-.045f,x+.045f,-4.40f,-10.65f,.044f,teal);
     }
-    surface(RoadPaint,-2.35f,2.35f,-10.56f,-10.65f,.044f,teal);
-    solid(BoardConcrete,{0,1.89f,-depth+.19f},{width*2.f,4.33f,.38f},stone);
-    solid(RusticatedStone,{0,3.78f,-.21f},{width*2.f,1.13f,.42f},stone);
-    solid(Roof,{0,garageCeiling,-depth*.5f},{width*2.f+.20f,.33f,depth+.19f},steel);
-    art.cube(SignHousing,{0,3.62f,.095f},{5.9f,.53f,.17f},steel);
-    lettering(art,NeutralDiffuser,site.label(),{0,3.62f,.187f},{1,0,0},{0,1,0},.036f,teal);
-    art.cube(WeatheredMetal,{0,3.20f,.64f},{opening*2.f+.44f,.14f,1.54f},steel);
-    art.cube(WarmDiffuser,{0,3.114f,.66f},{opening*1.72f,.037f,.11f});
-    art.art.lights.push_back(stripLight({0,3.07f,.66f},{0,-1,.21f},{2.42f,0,0},.05f,
-        940.f,13.f,.43f,1.09f,gfx::lightColorTemperature(3200.f)));
-    art.art.lights.push_back(stripLight({0,3.72f,-8.22f},{0,-1,0},{2.12f,0,0},.08f,
-        1420.f,12.f,.49f,1.12f,gfx::lightColorTemperature(4400.f)));
+    surface(RoadPaint,-2.10f,2.10f,-10.56f,-10.65f,.044f,teal);
+    solid(BoardConcrete,{0,1.44f,-depth+.16f},{width*2.f,3.37f,.32f},stone);
+    solid(CreamBrick,{0,2.83f,-.17f},{width*2.f,.58f,.34f},stone);
+    solid(InteriorOak,{0,garageCeiling,-depth*.5f},{width*2.f,.17f,depth},cedar);
+    gable(art,{0,garageCeiling,-depth*.5f},width,depth*.5f,1.42f,CreamBrick,stone);
+    art.cube(WarmDiffuser,{0,2.68f,.14f},{.91f,.078f,.16f});
+    art.art.lights.push_back(stripLight({0,2.66f,.16f},{0,-1,.24f},{.44f,0,0},.05f,
+        320.f,8.5f,.42f,1.06f,gfx::lightColorTemperature(3300.f)));
+    art.art.lights.push_back(stripLight({0,2.80f,-6.40f},{0,-1,0},{1.78f,0,0},.08f,
+        830.f,9.5f,.43f,1.09f,gfx::lightColorTemperature(4100.f)));
 
-    art.cube(Timber,{0,5.55f,-7.f},{15.9f,2.89f,11.4f},cedar);
-    art.cube(Roof,{0,7.10f,-6.84f},{16.5f,.23f,12.15f},steel);
-    art.cube(BoardConcrete,{0,4.24f,-.81f},{15.9f,.25f,1.79f},stone);
-    art.cube(WeatheredMetal,{0,4.76f,-.04f},{15.8f,.072f,.071f},steel);
-    for (float x=-7.9f;x<=7.9f;x+=.45f)
-        art.cube(WeatheredMetal,{x,4.55f,-.04f},{.046f,.47f,.056f},steel);
-    for (const float x:{-5.22f,-1.74f,1.74f,5.22f}) {
-        art.cube(SignHousing,{x,5.70f,-1.276f},{2.82f,1.74f,.081f},steel);
-        art.cube(WarmWindow,{x,5.70f,-1.224f},{2.64f,1.56f,.044f},{.77f,.67f,.54f,1});
-        art.cube(AnodizedTrim,{x,5.70f,-1.196f},{.058f,1.64f,.044f},steel);
+    const V3 houseSize{2.f*cottageSide,2.86f,2.f*cottageEnd};
+    solid(BoardConcrete,{cottageX,sill-.55f,cottageZ},{houseSize.x+.035f,1.10f,houseSize.z+.035f},stone);
+    solid(Siding,{cottageX,sill+houseSize.y*.5f,cottageZ},houseSize,siding);
+    gable(art,{cottageX,eaves,cottageZ},cottageSide,cottageEnd,1.72f,Siding,siding);
+    art.cube(RedBrick,{cottageX+2.18f,eaves+1.23f,cottageZ-1.09f},{.53f,2.32f,.60f},{.70f,.52f,.42f,1});
+    art.cube(FoundryStone,{cottageX+2.18f,eaves+2.39f,cottageZ-1.09f},{.66f,.12f,.73f},stone);
+    for (float x:{cottageX-2.39f,cottageX+2.39f})
+        cottageWindow(art,{x,sill+1.48f,front+.028f},1.53f,1.15f,0.f,x>cottageX);
+    cottageWindow(art,{cottageX,sill+1.55f,rear-.025f},1.77f,1.20f,rf::pi,false);
+    for (float side:{-1.f,1.f}) {
+        cottageWindow(art,{cottageX+side*(cottageSide+.025f),sill+1.52f,cottageZ+1.51f},1.24f,1.14f,
+            side*rf::pi*.5f,side>0.f);
+        cottageWindow(art,{cottageX+side*(cottageSide+.025f),sill+1.72f,cottageZ-2.61f},.92f,.77f,
+            side*rf::pi*.5f,false);
     }
+    cottageWindow(art,{cottageX,eaves+.48f,front+.028f},.74f,.59f,0.f,false);
+    art.cube(Timber,{cottageX,sill+1.06f,front+.067f},{1.06f,2.15f,.12f},trim);
+    art.cube(Siding,{cottageX,sill+1.06f,front+.131f},{.88f,2.05f,.064f},{.43f,.57f,.48f,1});
+    art.cube(AnodizedTrim,{cottageX+.32f,sill+.98f,front+.175f},{.11f,.061f,.081f},steel);
+    art.cube(CreamBrick,{cottageX,sill-.08f,front+.63f},{3.29f,.18f,1.48f},stone);
+    art.cube(FoundryStone,{cottageX,sill-.18f,front+1.41f},{2.56f,.21f,.47f},stone);
+    for (const float offset:{-1.42f,1.42f})
+        art.cube(Timber,{cottageX+offset,sill+1.18f,front+1.18f},{.17f,2.39f,.17f},trim);
+    art.cube(RoofTile,{cottageX,sill+2.46f,front+.67f},{3.47f,.16f,1.66f},slate);
+    art.cube(WarmDiffuser,{cottageX+.74f,sill+2.10f,front+.145f},{.16f,.21f,.13f});
+    art.art.lights.push_back(stripLight({cottageX+.74f,sill+2.05f,front+.18f},{0,-1,.37f},{.07f,0,0},.05f,
+        185.f,5.8f,.39f,.99f,gfx::lightColorTemperature(3000.f)));
+    surface(FoundryPaving,cottageX-.65f,cottageX+.65f,site.apron-.30f,front+1.56f,.035f,stone);
 }
 
 WorldArt buildSafehouseShowroom(gfx::Renderer& renderer) {

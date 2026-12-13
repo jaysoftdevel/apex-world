@@ -34,6 +34,11 @@ enum Finish { Shoulder, Ground, White, Vermilion, Accent, Charcoal, Steel, Cemen
               DarkLoungeRoom, DarkKitchenRoom, DarkReadingRoom, DarkStudioRoom, DarkWorkRoom, DarkStairRoom,
               DarkConferenceRoom, DarkServerRoom, DarkCafeRoom, DarkConservatoryRoom, DarkMusicRoom, DarkLaundryRoom,
               RoadRepair,
+              FacadeSmokedMullion, FacadeOpalGlass, FacadeCopperFins, FacadeSilverRibbon, FacadeMidnightGlass,
+              FacadePorcelainGrid, FacadeRedSandstone, FacadeBasaltAshlar, FacadeCreamGlazedBrick,
+              FacadeFlutedLimestone, FacadeYellowStock, FacadeBlueFaience, FacadeCedarShingle, FacadePaintedBatten,
+              FacadeIvoryRoughcast, FacadeBrickArch, FacadeSeafoamSiding, FacadeSlateHung, FacadeRibbedAluminum,
+              FacadeWeatheringSteel, FacadeSawtoothClerestory, FacadeEnamelTrim, FacadeSplitfaceBlock, FacadeInsulatedPanel,
               Count };
 static_assert(LaundryRoom-LoungeRoom<16);
 static_assert(DarkLaundryRoom-DarkLoungeRoom==LaundryRoom-LoungeRoom);
@@ -49,24 +54,75 @@ constexpr bool pavingFinish(unsigned finish) {
 constexpr bool facadeAtlas(unsigned finish) {
     return finish==Facade || finish==FacadeBrick || finish==FacadeHome || finish==FacadeIndustrial ||
            (finish>=FacadeCurtainA && finish<=FacadeIndustrialB) ||
-           (finish>=FacadeBlueSteel && finish<=FacadePrecastRibbon);
+           (finish>=FacadeBlueSteel && finish<=FacadePrecastRibbon) ||
+           (finish>=FacadeSmokedMullion && finish<=FacadeInsulatedPanel);
+}
+constexpr bool windowLightFinish(unsigned finish,bool includeSimpleWindows) {
+    return facadeAtlas(finish) || (finish>=LoungeRoom && finish<=LaundryRoom) ||
+        (includeSimpleWindows && (finish==WarmWindow || finish==CoolWindow));
 }
 enum class FacadeGroup { Office, Masonry, Residential, Industrial };
-struct FacadeMaterial { Finish finish; const char* texture; };
+struct FacadeMaterial { Finish finish; const char* texture; Finish cladding; };
 inline constexpr std::array facadeMaterials{
-    std::array{FacadeMaterial{Facade,"facade-hd-curtain-0"},FacadeMaterial{FacadeCurtainA,"facade-hd-curtain-1"},
-        FacadeMaterial{FacadeCurtainB,"facade-hd-curtain-2"},FacadeMaterial{FacadeBlueSteel,"facade-urban-blue-steel"},
-        FacadeMaterial{FacadeBronzeLouvers,"facade-urban-bronze-louvers"},FacadeMaterial{FacadeJadeSpandrel,"facade-urban-jade-spandrel"}},
-    std::array{FacadeMaterial{FacadeBrick,"facade-hd-brick-0"},FacadeMaterial{FacadeBrickA,"facade-hd-brick-1"},
-        FacadeMaterial{FacadeBrickB,"facade-hd-brick-2"},FacadeMaterial{FacadeTerracotta,"facade-urban-terracotta"},
-        FacadeMaterial{FacadeLimestone,"facade-urban-limestone"},FacadeMaterial{FacadeGlazedCeramic,"facade-urban-glazed-ceramic"}},
-    std::array{FacadeMaterial{FacadeHome,"facade-hd-home-0"},FacadeMaterial{FacadeHomeA,"facade-hd-home-1"},
-        FacadeMaterial{FacadeHomeB,"facade-hd-home-2"},FacadeMaterial{FacadeCreamClapboard,"facade-urban-cream-clapboard"},
-        FacadeMaterial{FacadeSageShutters,"facade-urban-sage-shutters"},FacadeMaterial{FacadeLimeArch,"facade-urban-lime-arch"}},
-    std::array{FacadeMaterial{FacadeIndustrial,"facade-hd-industrial-0"},FacadeMaterial{FacadeIndustrialA,"facade-hd-industrial-1"},
-        FacadeMaterial{FacadeIndustrialB,"facade-hd-industrial-2"},FacadeMaterial{FacadeZincClerestory,"facade-urban-zinc-clerestory"},
-        FacadeMaterial{FacadeWarehouse,"facade-urban-warehouse"},FacadeMaterial{FacadePrecastRibbon,"facade-urban-precast-ribbon"}},
+    std::array{FacadeMaterial{Facade,"facade-hd-curtain-0",PaintedCladding},
+        FacadeMaterial{FacadeCurtainA,"facade-hd-curtain-1",PressedSteel},
+        FacadeMaterial{FacadeCurtainB,"facade-hd-curtain-2",CopperPanel},
+        FacadeMaterial{FacadeBlueSteel,"facade-urban-blue-steel",PressedSteel},
+        FacadeMaterial{FacadeBronzeLouvers,"facade-urban-bronze-louvers",CopperPanel},
+        FacadeMaterial{FacadeJadeSpandrel,"facade-urban-jade-spandrel",OxidizedZinc},
+        FacadeMaterial{FacadeSmokedMullion,"facade-urban-smoked-mullion",MarineSteel},
+        FacadeMaterial{FacadeOpalGlass,"facade-urban-opal-glass",BoardConcrete},
+        FacadeMaterial{FacadeCopperFins,"facade-urban-copper-fins",CopperPanel},
+        FacadeMaterial{FacadeSilverRibbon,"facade-urban-silver-ribbon",Galvanized},
+        FacadeMaterial{FacadeMidnightGlass,"facade-urban-midnight-glass",AnodizedTrim},
+        FacadeMaterial{FacadePorcelainGrid,"facade-urban-porcelain-grid",LimeRender}},
+    std::array{FacadeMaterial{FacadeBrick,"facade-hd-brick-0",RedBrick},
+        FacadeMaterial{FacadeBrickA,"facade-hd-brick-1",CreamBrick},
+        FacadeMaterial{FacadeBrickB,"facade-hd-brick-2",SootBrick},
+        FacadeMaterial{FacadeTerracotta,"facade-urban-terracotta",RedBrick},
+        FacadeMaterial{FacadeLimestone,"facade-urban-limestone",RusticatedStone},
+        FacadeMaterial{FacadeGlazedCeramic,"facade-urban-glazed-ceramic",BlueBrick},
+        FacadeMaterial{FacadeRedSandstone,"facade-urban-red-sandstone",RusticatedStone},
+        FacadeMaterial{FacadeBasaltAshlar,"facade-urban-basalt-ashlar",SootBrick},
+        FacadeMaterial{FacadeCreamGlazedBrick,"facade-urban-cream-glazed-brick",CreamBrick},
+        FacadeMaterial{FacadeFlutedLimestone,"facade-urban-fluted-limestone",RibbedConcrete},
+        FacadeMaterial{FacadeYellowStock,"facade-urban-yellow-stock",CreamBrick},
+        FacadeMaterial{FacadeBlueFaience,"facade-urban-blue-faience",BlueBrick}},
+    std::array{FacadeMaterial{FacadeHome,"facade-hd-home-0",Stucco},
+        FacadeMaterial{FacadeHomeA,"facade-hd-home-1",Siding},
+        FacadeMaterial{FacadeHomeB,"facade-hd-home-2",BattenCladding},
+        FacadeMaterial{FacadeCreamClapboard,"facade-urban-cream-clapboard",PaintedCladding},
+        FacadeMaterial{FacadeSageShutters,"facade-urban-sage-shutters",LimeRender},
+        FacadeMaterial{FacadeLimeArch,"facade-urban-lime-arch",LimeRender},
+        FacadeMaterial{FacadeCedarShingle,"facade-urban-cedar-shingle",Timber},
+        FacadeMaterial{FacadePaintedBatten,"facade-urban-painted-batten",BattenCladding},
+        FacadeMaterial{FacadeIvoryRoughcast,"facade-urban-ivory-roughcast",Stucco},
+        FacadeMaterial{FacadeBrickArch,"facade-urban-brick-arch",RedBrick},
+        FacadeMaterial{FacadeSeafoamSiding,"facade-urban-seafoam-siding",PaintedCladding},
+        FacadeMaterial{FacadeSlateHung,"facade-urban-slate-hung",OxidizedZinc}},
+    std::array{FacadeMaterial{FacadeIndustrial,"facade-hd-industrial-0",CorrugatedMetal},
+        FacadeMaterial{FacadeIndustrialA,"facade-hd-industrial-1",PressedSteel},
+        FacadeMaterial{FacadeIndustrialB,"facade-hd-industrial-2",BoardConcrete},
+        FacadeMaterial{FacadeZincClerestory,"facade-urban-zinc-clerestory",OxidizedZinc},
+        FacadeMaterial{FacadeWarehouse,"facade-urban-warehouse",CorrugatedMetal},
+        FacadeMaterial{FacadePrecastRibbon,"facade-urban-precast-ribbon",BoardConcrete},
+        FacadeMaterial{FacadeRibbedAluminum,"facade-urban-ribbed-aluminum",Galvanized},
+        FacadeMaterial{FacadeWeatheringSteel,"facade-urban-weathering-steel",WeatheredMetal},
+        FacadeMaterial{FacadeSawtoothClerestory,"facade-urban-sawtooth-clerestory",CorrugatedMetal},
+        FacadeMaterial{FacadeEnamelTrim,"facade-urban-enamel-trim",PaintedCladding},
+        FacadeMaterial{FacadeSplitfaceBlock,"facade-urban-splitface-block",RusticatedStone},
+        FacadeMaterial{FacadeInsulatedPanel,"facade-urban-insulated-panel",PressedSteel}},
 };
+static_assert([] {
+    std::array<bool,Count> assigned{};
+    for (const auto& group:facadeMaterials) for (const auto& facade:group) {
+        if (!facadeAtlas(facade.finish) || assigned[facade.finish]) return false;
+        assigned[facade.finish]=true;
+    }
+    for (unsigned index=0;index<Count;++index)
+        if (assigned[index]!=facadeAtlas(index)) return false;
+    return true;
+}());
 
 constexpr int facadeColumns(unsigned finish) { return finish>=FacadeBlueSteel?8:12; }
 constexpr int facadeRows(unsigned finish) { return finish>=FacadeBlueSteel?12:18; }
@@ -74,13 +130,12 @@ constexpr int facadeRows(unsigned finish) { return finish>=FacadeBlueSteel?12:18
 struct FacadeUV {
     int columns,rows;
     float x,y;
-    FacadeUV(unsigned finish,unsigned horizontal,unsigned vertical) :
+    FacadeUV(unsigned finish,unsigned seed,unsigned floor=0) :
         columns(facadeColumns(finish)),rows(facadeRows(finish)),
-        x(float(horizontal%unsigned(columns))),y(float(vertical%unsigned(rows))) {}
+        x(float((seed^(seed>>11u))%unsigned(columns))),
+        y(float((((seed>>5u)^(seed>>23u))+floor)%unsigned(rows))) {}
     float u(float bays=0.f) const { return (x+bays)/float(columns); }
     float v(float levels=0.f) const { return (y+levels)/float(rows); }
 };
-
-Finish facadeVariant(FacadeGroup group,unsigned seed);
 
 } // namespace relay::scenery

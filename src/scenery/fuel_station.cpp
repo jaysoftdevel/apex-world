@@ -12,6 +12,12 @@ void fuelStation(Art& a,const CityLayout& city,const FuelSite& site) {
         Color{.25f,.53f,.74f,1},Color{.48f,.65f,.26f,1}};
     const auto brand=brands[site.name.starts_with("Westbank")?0:site.name.starts_with("Foundry")?1:
         site.name.starts_with("Eastbank")?2:3];
+    const unsigned frontageSeed=site.approach.street*19241u+unsigned(site.approach.along*4.f)*829u;
+    constexpr std::array shopWalls{CreamBrick,BlueBrick,RedBrick,BoardConcrete,LimeRender,BattenCladding};
+    const auto shopWall=shopWalls[unsigned(random01(frontageSeed)*float(shopWalls.size()))%shopWalls.size()];
+    const Color shopTint{rf::mix(paleTile.r,brand.r,.26f),rf::mix(paleTile.g,brand.g,.26f),
+        rf::mix(paleTile.b,brand.b,.26f),1.f};
+    const auto shopFacing=colored(shopTint,rf::mix(.86f,1.08f,random01(frontageSeed+131u)));
     constexpr float lane=-FuelSite::laneDepth, canopyHeight=4.74f;
     constexpr float pumpHalfGap=.91f,canopyHalfDepth=7.24f;
     const auto sign=[&](std::string_view name,V3 position,float size,Color color={.86f,.90f,.86f,1}) {
@@ -95,10 +101,10 @@ void fuelStation(Art& a,const CityLayout& city,const FuelSite& site) {
     a.cube(InteriorTile,{0,.253f,shop},{2.f*halfShop-.27f,.013f,buildingDepth-.27f},paleTile);
     a.cube(StandingSeamRoof,{0,roof+.12f,shop},{2.f*halfShop+.74f,.29f,buildingDepth+.70f},alloy);
     a.cube(InteriorAcoustic,{0,roof-.06f,shop},{2.f*halfShop-.27f,.14f,buildingDepth-.29f});
-    a.cube(CreamBrick,{0,1.86f,back+.12f},{2.f*halfShop,3.45f,.25f},paleTile);
+    a.cube(shopWall,{0,1.86f,back+.12f},{2.f*halfShop,3.45f,.25f},shopFacing);
     a.cube(InteriorStock,{0,1.80f,back+.26f},{2.f*halfShop-.30f,3.16f,.035f},paleTile);
     for (float side:{-1.f,1.f}) {
-        a.cube(CreamBrick,{side*(halfShop-.13f),1.91f,shop},{.26f,3.36f,buildingDepth},paleTile);
+        a.cube(shopWall,{side*(halfShop-.13f),1.91f,shop},{.26f,3.36f,buildingDepth},shopFacing);
         a.cube(BattenCladding,{side*(halfShop+.005f),2.64f,shop},{.043f,1.38f,buildingDepth},alloy);
         a.cube(InteriorTile,{side*(halfShop-.277f),1.4f,shop},{.035f,2.25f,buildingDepth-.42f},paleTile);
         a.cube(RibbedConcrete,{side*(halfShop-.18f),1.755f,front},{.49f,3.03f,.23f},pavement);
@@ -117,7 +123,7 @@ void fuelStation(Art& a,const CityLayout& city,const FuelSite& site) {
         a.bucket[DisplayGlass].quad({left,sill,glazing},{right,sill,glazing},
             {right,top,glazing},{left,top,glazing},{.815f,.925f,.951f,1},{0,0,1});
         if (!door) {
-            a.cube(CreamBrick,{(left+right)*.5f,.438f,front},{1.87f,.347f,.179f},paleTile);
+            a.cube(shopWall,{(left+right)*.5f,.438f,front},{1.87f,.347f,.179f},shopFacing);
             a.cube(AnodizedTrim,{(left+right)*.5f,sill,glazing},{1.87f,.064f,.112f},alloy);
         } else {
             a.cube(AnodizedTrim,{i<0?-.14f:.14f,1.30f,glazing+.063f},{.039f,.52f,.11f},alloy);

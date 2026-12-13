@@ -29,14 +29,14 @@ void streetElevationFront(Art& a,float w,float d,const BuildingDesign& design,un
     const bool industrial=kind==BuildingKind::Workshop;
     const bool house=kind==BuildingKind::House;
     const bool retail=kind==BuildingKind::Shop;
-    const bool modern=modernFacade(kind,seed);
+    const bool modern=modernFacade(design,seed);
     const float floor=design.floorHeight,front=d*.5f;
     constexpr float base=BuildingDesign::base;
     const auto facade=facadeGrid(w,kind,seed);
     const int bays=facade.count,doorBay=facade.door;
     const float doorX=facade.bay(doorBay).center();
     const float doorWidth=facade.bay(doorBay).width();
-    const Color stone=glazed?Color{.77f,.79f,.77f,1}:colored(design.color,1.08f);
+    const Color stone=glazed?Color{.77f,.79f,.77f,1}:colored(buildingFacadeAppearance(design,seed).color,1.08f);
     const Color aluminium=seed%3u?Color{.63f,.74f,.77f,1}:Color{.82f,.62f,.39f,1};
     const Color dark{.34f,.42f,.43f,1};
     const auto at=[&](float x,float y,float z) { return V3{x,y,front+z}; };
@@ -298,25 +298,15 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
     const bool house=kind==BuildingKind::House,rowhouse=kind==BuildingKind::Rowhouse;
     const bool apartments=kind==BuildingKind::Apartments,shop=kind==BuildingKind::Shop,workshop=kind==BuildingKind::Workshop;
     const bool office=kind==BuildingKind::Office,tower=kind==BuildingKind::Tower;
-    const bool modern=modernFacade(kind,seed);
+    const bool modern=modernFacade(design,seed);
     const bool retrofit=brickRetrofit(kind,modern);
     const bool modernWindows=modern || retrofit;
-    constexpr std::array houseWalls{Stucco,Siding,LimeRender,PaintedCladding,BattenCladding};
-    constexpr std::array masonryWalls{Brick,RedBrick,CreamBrick,BlueBrick,SootBrick,RusticatedStone,RedBrick};
-    constexpr std::array commercialWalls{Cement,RibbedConcrete,BoardConcrete,OxidizedZinc,CopperPanel};
-    constexpr std::array modernCladding{RibbedConcrete,PressedSteel,BoardConcrete,PaintedCladding,LimeRender};
-    constexpr std::array workshopWalls{CorrugatedMetal,PressedSteel,OxidizedZinc};
-    const unsigned variant=seed/173u;
-    const auto facade=office || tower?commercialWalls[variant%commercialWalls.size()]:
-        modern?modernCladding[variant%modernCladding.size()]:house?houseWalls[variant%houseWalls.size()]:
-        workshop?workshopWalls[variant%workshopWalls.size()]:
-        masonryWalls[variant%masonryWalls.size()];
+    const auto appearance=buildingFacadeAppearance(design,seed);
+    const auto facade=appearance.cladding;
+    const auto atlas=appearance.atlas;
     const auto trim=modernWindows?AnodizedTrim:workshop?Steel:FoundryStone;
     const unsigned roll=seed/223u%3u;
-    const auto family=workshop?FacadeGroup::Industrial:house?FacadeGroup::Residential:
-        modern?FacadeGroup::Office:FacadeGroup::Masonry;
-    const auto atlas=facadeVariant(family,seed+93677u);
-    const Color c=design.color,stone=colored(c,.94f),metal{.67f,.72f,.73f,1};
+    const Color c=appearance.color,stone=colored(c,.94f),metal{.67f,.72f,.73f,1};
     constexpr float base=BuildingDesign::base;
     const float h=design.height(),floor=design.floorHeight,grade=base+floor;
     const int podium=tower?towerPodium(design,seed):design.floors;
@@ -362,19 +352,24 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
         const float length=side<2?w:d,depth=side<2?d:w;
         const V3 plane=normal*(depth*.5f);
         const auto at=[&](float x,float y,float depthOffset=0.f) { return plane+right*x+V3{0,y,0}+normal*depthOffset; };
-        const float splashDepth=.64f+.66f*random01(seed+unsigned(side)*43117u);
-        const float splashContrast=office || tower?.09f:workshop?.14f:.18f;
+        const unsigned faceSeed=appearance.seed+unsigned(side)*43117u;
+        const float splashDepth=.45f+1.00f*random01(faceSeed+217u);
+        const float splashContrast=(office || tower?.09f:workshop?.14f:.18f)*rf::mix(.59f,1.28f,random01(faceSeed+913u));
+        const bool glazed=office || tower;
+        const FacadeExposure exposure(faceSeed,glazed);
         const auto panel=[&](Finish slot,float l,float r,float b,float t,Color shade,float offset=0.f) {
             // Dirt and capillary staining collect in the wall's splash zone. Interpolating the
             // tint at existing joints keeps the treatment attached to the masonry across LODs.
             const auto corner=[&](float x,float y) {
-                const auto color=slot==facade?colored(shade,1.f-splashContrast*(1.f-smooth((y-base)/splashDepth))):shade;
+                const auto color=slot==facade?exposure(
+                    colored(shade,1.f-splashContrast*(1.f-smooth((y-base)/splashDepth))),
+                    x/length+.5f,(y-base)/(walls-base)):shade;
                 return gfx::Vertex{at(x,y,offset),normal,color,x,y};
             };
             a.bucket[slot].smoothQuad(corner(l,b),corner(r,b),corner(r,t),corner(l,t));
         };
         const float band=length*.5f;
-        const Color tint=colored(c,.92f+.14f*random01(seed+unsigned(side)*2213u));
+        const Color tint=colored(c,.92f+.15f*random01(faceSeed+2213u));
         const bool front=side==0;
         const bool entrance=front && !shop;
         const int streetLevels=std::min(podium,front && !workshop?2:1);
@@ -382,8 +377,9 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
         const int levels=std::min(podium,streetLevels+upperLevels);
         const auto grid=front?frontGrid:facadeGrid(length,kind,seed,unsigned(side));
         const int bays=grid.count;
-        const auto pattern=windowLayoutIndex(kind,seed+unsigned(side)*967u);
-        const bool glazed=office || tower;
+        const auto pattern=windowLayoutIndex(kind,faceSeed);
+        const auto secondaryPattern=windowLayoutIndex(kind,faceSeed+18729u);
+        const int accentBay=int(faceSeed%4u);
         const float sill=workshop?1.71f:glazed?.24f:modern?.46f:retrofit?.58f:.83f;
         const float top=glazed?floor-.29f:modernWindows?floor-.40f:std::min(floor-.49f,sill+(house?1.43f:1.69f));
         if (detail && front && detailed && !modernWindows && !workshop && podium>=3) {
@@ -405,12 +401,11 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
                 panel(facade,band-border,band,bottom,walls,tint);
                 panel(facade,-band+border,band-border,walls-.15f,walls,tint);
                 const V3 l=at(-band+border,bottom),r=at(band-border,bottom),up={0,walls-bottom-.15f,0};
-                const FacadeUV uv(atlas,seed+unsigned(side)*17u,seed/19u+unsigned(side)*7u);
+                const FacadeUV uv(atlas,faceSeed,unsigned(levels));
                 const Color coat=colored(tint,office || tower?.97f:.88f);
                 const float uEnd=uv.u(float(bays)),vEnd=uv.v(up.y/floor);
-                const unsigned faceSeed=seed+unsigned(side)*977u;
                 const float gradeFraction=(bottom-base)/(walls-base);
-                const auto exposed=[&](float x,float y){return facadeExposure(coat,faceSeed,x,y,glazed);};
+                const auto exposed=[&](float x,float y){return exposure(coat,x,y);};
                 a.bucket[atlas].smoothQuad({l,normal,exposed(0.f,gradeFraction),uv.u(),uv.v()},
                     {r,normal,exposed(1.f,gradeFraction),uEnd,uv.v()},
                     {r+up,normal,exposed(1.f,1.f),uEnd,vEnd},{l+up,normal,exposed(0.f,1.f),uv.u(),vEnd});
@@ -475,6 +470,7 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
                 const auto bay=grid.bay(column);
                 const float x=bay.center(),left=bay.left,rightEdge=bay.right;
                 const auto key=seed+unsigned(row*9769+column*3593+side*4649);
+                const auto roomSeed=faceSeed+unsigned(row)*9769u+unsigned(column)*3593u;
                 const bool door=entrance && row==0 && column==grid.door;
                 const bool groundShop=front && row==0 && shop;
                 if (door && glazed) {
@@ -485,7 +481,7 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
                         panel(facade,left,x-jamb,bottom,bottom+height,tint);
                         panel(facade,x+jamb,rightEdge,bottom,bottom+height,tint);
                         panel(facade,left,rightEdge,bottom+height,bottom+floor,tint);
-                        windowRoom(a,{plane,right,normal,x,bottom,width,height},kind,key,false,false);
+                        windowRoom(a,{plane,right,normal,x,bottom,width,height},kind,roomSeed,false,false);
                         a.cube(FoundryStone,at(x,bottom-.085f,.21f),{width+.23f,.168f,.51f},stone,heading);
                     } else {
                         const Color anodised=seed%3u==0u?Color{.87f,.66f,.44f,1}:metal;
@@ -559,16 +555,17 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
                     panel(facade,left,l,bottom+sill,bottom+top,tint);
                     panel(facade,r,rightEdge,bottom+sill,bottom+top,tint);
                 }
-                const WindowBay window{plane,right,normal,x,bottom+sill,opening,top-sill,modernWindows,pattern};
+                const auto layout=(column+row/3)%4==accentBay?secondaryPattern:pattern;
+                const WindowBay window{plane,right,normal,x,bottom+sill,opening,top-sill,modernWindows,layout};
                 if (row>=streetLevels) {
                     const bool balcony=front && (apartments || rowhouse || shop) && (column+int(seed%4u))%4==1 && row%3!=0;
                     const bool furnished=front && detailed && row<streetLevels+2 && key%3u==1u && !workshop;
-                    if (!detail) upperWindow(a,window,kind,stone,key,balcony,furnished);
-                    else if (furnished) windowRoom(a,window,kind,key,true,true);
+                    if (!detail) upperWindow(a,window,kind,stone,roomSeed,balcony,furnished);
+                    else if (furnished) windowRoom(a,window,kind,roomSeed,true,true);
                     continue;
                 }
                 const bool furnished=detailed && front && (row==0?(key%3u!=0u || office || tower):key%3u==1u);
-                windowRoom(a,window,kind,key,detail,furnished);
+                windowRoom(a,window,kind,roomSeed,detail,furnished);
                 if (detail && front && row==1 && glazed && detailed && (column+int(seed%3u))%3!=1) {
                     const float heading=std::atan2(normal.x,normal.z);
                     const float height=(top-sill)*.88f,y=bottom+(top+sill)*.5f;
@@ -610,7 +607,7 @@ void frontageDetail(Art& a,const Parcel& plot,const BuildingDesign& design,unsig
     const bool retail=design.kind==BuildingKind::Shop;
     const bool glazed=design.kind==BuildingKind::Office;
     const auto trim=glazed?AnodizedTrim:PaintedCladding;
-    const Color coat=colored(design.color,1.08f);
+    const Color coat=colored(buildingFacadeAppearance(design,seed).color,1.08f);
     // The façade atlas supplies window and cladding detail. Only nearby blocks need
     // physical projections such as cornices, balcony railings and entrance awnings.
     const float doorWidth=design.kind==BuildingKind::Workshop?std::min(width*.35f,4.2f):retail?2.45f:1.55f;

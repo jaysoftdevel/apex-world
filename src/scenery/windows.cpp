@@ -4,6 +4,9 @@
 namespace relay::scenery {
 
 unsigned windowLayoutIndex(BuildingKind kind,unsigned seed) {
+    const bool residential=kind==BuildingKind::House || kind==BuildingKind::Rowhouse || kind==BuildingKind::Apartments;
+    if (residential && random01(seed+13021u)<.67f)
+        return originalWindowLayoutCount+unsigned(random01(seed+60259u)*residentialWindowLayoutCount);
     struct Range { unsigned first,count; };
     constexpr std::array ranges{Range{0,8},Range{0,9},Range{1,9},Range{3,8},Range{8,4},Range{12,8},Range{12,8}};
     const auto [first,count]=ranges[unsigned(kind)];

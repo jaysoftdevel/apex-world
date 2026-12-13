@@ -46,6 +46,7 @@ struct HighwaySection {
     float station(float distance) const;
     float edge(const HighwayStation& station,float side) const;
     HighwayStation at(float distance) const;
+    HighwayStation atRouteDistance(float distance) const { return at(station(distance)); }
 };
 
 struct HighwayContact {
@@ -60,7 +61,10 @@ struct HighwayWallFace {
 };
 
 struct HighwayWall {
-    struct Joint { V3 center, across; };
+    struct Joint {
+        V3 center, across;
+        float footingDrop{};
+    };
     std::vector<Joint> joints;
     float halfWidth{};
     bool closed{};
@@ -93,6 +97,7 @@ struct HighwaySupport {
 
 struct HighwayBridgeSpan {
     unsigned section{};
+    // Beltway structures can wrap into the next lap to keep a span continuous.
     float start{},end{};
     float underDeckDepth{},trussHeight{};
     float trussStart{},trussEnd{};
@@ -125,6 +130,7 @@ public:
     static constexpr float auxiliaryLaneCenter=outerLaneEdge+auxiliaryBufferWidth+auxiliaryLaneWidth*.5f;
     static constexpr float rampLaneWidth=3.65f;
     static constexpr float rampHalfWidth=rampLaneWidth*.5f+rampClearance+.225f;
+    static constexpr float rampGroundBlendLength=5.f;
     static constexpr float connectorHalfWidth=rampLaneWidth+rampClearance+.225f;
     static constexpr float connectorLaneCenter=auxiliaryLaneCenter+auxiliaryLaneWidth*.5f;
     static constexpr float terminalLaneCenter=innerLaneEdge+laneWidth;

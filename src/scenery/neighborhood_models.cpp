@@ -7,11 +7,12 @@ void buildRearWing(Art& a,float w,float d,const BuildingDesign& design,unsigned 
     const bool workshop=design.kind==BuildingKind::Workshop;
     const auto siding=workshop?CorrugatedMetal:detailed?
         std::array{Siding,BattenCladding,PaintedCladding}[seed/197u%3u]:PaintedCladding;
-    a.cube(siding,{0,(h-design.foundation)*.5f,0},{w,h+design.foundation,d},colored(design.color,.88f));
+    const auto coat=detailed?buildingFacadeAppearance(design,seed).color:design.color;
+    a.cube(siding,{0,(h-design.foundation)*.5f,0},{w,h+design.foundation,d},colored(coat,.88f));
     a.obstacle({0,(h-design.foundation)*.5f,0},{w,h+design.foundation,d});
     const RoofPlan roof{workshop?RoofForm::Gable:RoofForm::Shed,false,w*.23f,
         (random01(seed+4311u)-.5f)*.51f};
-    buildSlopedRoof(a,w,d,h,siding,design.color,seed,roof,detailed);
+    buildSlopedRoof(a,w,d,h,siding,coat,seed,roof,detailed);
     for (float side:{-1.f,1.f}) {
         const float y=h*.53f,z=(random01(seed+unsigned(side>0.f)*12401u)-.5f)*d*.25f;
         const V3 opening{side*(w*.5f+.022f),y,z};
@@ -27,14 +28,7 @@ void buildRearWing(Art& a,float w,float d,const BuildingDesign& design,unsigned 
     }
 }
 
-Finish neighborhoodFacade(BuildingKind kind,unsigned seed) {
-    const auto family=kind==BuildingKind::House?FacadeGroup::Residential:
-        kind==BuildingKind::Workshop?FacadeGroup::Industrial:
-        kind==BuildingKind::Office || kind==BuildingKind::Tower?FacadeGroup::Office:FacadeGroup::Masonry;
-    return facadeVariant(family,seed+2317u);
-}
-
-void neighborhoodBuilding(Art& a,float width,float depth,const BuildingDesign& design,unsigned seed,bool compact,Finish atlas) {
+void neighborhoodBuilding(Art& a,float width,float depth,const BuildingDesign& design,unsigned seed,bool compact) {
     const auto kind=design.kind;
     const bool home=kind==BuildingKind::House;
     const bool industrial=kind==BuildingKind::Workshop;
@@ -53,26 +47,17 @@ void neighborhoodBuilding(Art& a,float width,float depth,const BuildingDesign& d
         const V3 normal=side<2u?V3{0,0,sign}:V3{sign,0,0};
         const auto across=rf::cross(V3{0,1,0},normal);
         const float span=side<2u?width:depth;
-        const float bays=neighborhoodWindowBays(span,kind);
         const auto face=normal*((side<2u?depth:width)*.5f);
-        const auto tint=colored(coat,.91f+.14f*random01(seed+side*7919u));
         const float opening=side==0u && !compact?
             (industrial?std::min(width*.48f,4.2f):kind==BuildingKind::Shop?2.45f:1.55f):0.f;
         const float entryHeight=base+std::min(design.floorHeight*.86f,industrial?3.5f:2.55f);
         const float entryX=(seed%2u==0u?.18f:-.18f)*span;
         const auto at=[&](float x,float y,float inset=0.f) { return face+across*x+V3{0,y,0}+normal*inset; };
-        const FacadeUV uv(atlas,seed+side*7u,seed/19u+side*3u);
         const auto cladding=[&](float left,float right,float bottom,float top) {
-            const auto corner=[&](float x,float y) -> gfx::Vertex {
-                const float acrossWall=x/span+.5f;
-                const Color finish=compact?tint:facadeExposure(tint,seed+side*7933u,acrossWall,
-                    (y-base)/(height-base),glazed);
-                return {at(x,y),normal,finish,uv.u(acrossWall*bays),uv.v((y-base)/design.floorHeight)};
-            };
-            const auto p=corner(left,bottom),q=corner(right,bottom),r=corner(right,top),s=corner(left,top);
-            a.bucket[atlas].smoothQuad(p,q,r,s);
+            const auto p=at(left,bottom),q=at(right,bottom),r=at(right,top),s=at(left,top);
+            a.bucket[Facade].quad(p,q,r,s,coat,normal);
             if (top-bottom>=5.2f && right-left>=5.7f)
-                a.art.opaqueFacades.push_back({p.p,q.p-p.p,s.p-p.p,normal});
+                a.art.opaqueFacades.push_back({p,q-p,s-p,normal});
         };
         if (opening==0.f) {
             cladding(-span*.5f,span*.5f,base,height);

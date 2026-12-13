@@ -280,10 +280,11 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
     };
     for (unsigned group=0;group<facadeMaterials.size();++group) {
         const auto& response=facadeResponses[group];
-        for (const auto& [finish,texture]:facadeMaterials[group]) {
+        for (const auto& facade:facadeMaterials[group]) {
+            const auto finish=facade.finish;
             const FacadeOccupancy occupancy{facadeColumns(finish),facadeRows(finish),response.occupied,
                 response.floorVariation,281u+unsigned(finish)*31469u};
-            const auto maps=preparedFinish(a,root,texture,false,true,64,true,occupancy);
+            const auto maps=preparedFinish(a,root,facade.texture,false,true,64,true,occupancy);
             a.material(finish,response.tint,1.f);
             auto& m=a.finish[finish];
             maps.surface.bind(m);

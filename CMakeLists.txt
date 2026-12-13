@@ -62,6 +62,10 @@ add_library(relay-world STATIC
     src/scenery/waterfront.cpp
     src/scenery/waterways.cpp
     src/scenery/windows.cpp
+    src/scenery/workshop_exterior.cpp
+    src/scenery/workshop_frontage.cpp
+    src/scenery/workshop_interior_equipment.cpp
+    src/scenery/workshop_interiors.cpp
     src/scenery/workshop_rooms.cpp
     src/surface_maps.cpp
     src/track.cpp

@@ -15,7 +15,9 @@ using rf::Mat4;
 enum class Venue { Westbank, River, Orchard, Lakeside, DocklandsSprint, CrownSprint, SouthgateSprint,
     ExchangeCircuit, MeridianCircuit, QuaysideCircuit, QuarterMile, HalfMile, GlassportEndurance, OrchardEndurance,
     HighridgeCircuit, WhiteBarnSprint, GlasshouseCircuit, EastfieldSprint,
-    GranaryEndurance, VineyardSprint, BeaconRidgeCircuit, MoorlandEndurance, Count };
+    GranaryEndurance, VineyardSprint, BeaconRidgeCircuit, MoorlandEndurance,
+    CrownPasturesCircuit, HedgerowSprint, CopperHillEndurance, CharterFieldsSprint,
+    MeadowgateCircuit, OldMillSprint, FenlandSprint, SlateHillsEndurance, Count };
 inline constexpr unsigned venueCount=unsigned(Venue::Count);
 enum class EventType { Circuit, Sprint, Drag, Endurance };
 enum class Surface { Asphalt, Wet, Gravel, Earth, Concrete, Grass, Kerb, WetConcrete };
@@ -36,6 +38,7 @@ struct TrackInfo {
     unsigned laps;
     EventType type=EventType::Circuit;
     unsigned classes=0xFu;
+    unsigned minimumClass=1u, maximumClass=20u;
 };
 const TrackInfo& trackInfo(Venue venue);
 

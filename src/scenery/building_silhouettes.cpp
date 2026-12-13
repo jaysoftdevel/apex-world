@@ -134,24 +134,27 @@ std::vector<unsigned char> makeSkylineWindowMask() {
 
 void addBuildingSilhouette(Art& a,const Parcel& plot,const BuildingDesign& design,unsigned seed,unsigned tile,bool wing) {
     MeshBuilder local;
+    const auto appearance=buildingFacadeAppearance(design,seed);
+    const unsigned facadeSeed=appearance.seed+(wing?17461u:0u);
     const float w=plot.width,d=plot.depth;
     const bool tower=!wing && design.kind==BuildingKind::Tower;
     const float h=wing?BuildingDesign::base+design.floorHeight*rf::mix(.71f,.91f,random01(seed+4723u)):
         tower?BuildingDesign::base+design.floorHeight*float(towerPodium(design,seed)):design.height();
-    const Color coat=colored(design.color,design.kind==BuildingKind::House?.63f:.57f);
+    const Color coat=colored(appearance.color,design.kind==BuildingKind::House?.63f:.57f);
     local.box(a.box,{0,(h-design.foundation)*.5f,0},{w,h+design.foundation,d},coat);
-    boxWindows(local.vertices,design,w,d,seed);
+    boxWindows(local.vertices,design,w,d,facadeSeed);
 
     if (tower) {
         const auto massing=towerMassing(seed);
         const auto outline=towerOutline(massing);
         const auto sections=towerSections(w,d,design,towerPodium(design,seed),seed);
-        const Color glazed=tint(design.color,{.53f,.66f,.74f,1});
+        const Color glazed=tint(appearance.color,{.53f,.66f,.74f,1});
         for (const auto& section:sections) {
             if (section.floors<=0) continue;
             const float bottom=BuildingDesign::base+float(section.start)*design.floorHeight;
             towerSection(local,outline,section.offset,section.width,section.depth,bottom,
-                bottom+float(section.floors)*design.floorHeight+.38f,glazed,design.floorHeight,seed);
+                bottom+float(section.floors)*design.floorHeight+.38f,glazed,design.floorHeight,
+                facadeSeed+unsigned(section.start)*2837u);
         }
         const auto crown=local.vertices.size();
         towerCrown(local,a.box,design,sections.back(),massing,seed,colored(coat,.88f));

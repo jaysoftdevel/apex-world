@@ -6,7 +6,7 @@ namespace relay::scenery {
 
 enum class BuildingKind { House, Rowhouse, Apartments, Shop, Workshop, Office, Tower };
 enum class TowerStyle { Standard, Braced, Finned, OpenCrown };
-enum class RoofForm { Flat, Terrace, Gable, Hip, Shed, Sawtooth, Count };
+enum class RoofForm { Flat, Terrace, Gable, Hip, Shed, Sawtooth, Saltbox, Gambrel, Butterfly, Mansard, Count };
 static_assert(std::tuple_size_v<decltype(WorldArt::buildingRoofForms)> == static_cast<unsigned>(RoofForm::Count));
 
 struct RoofPlan {
@@ -23,8 +23,14 @@ struct BuildingDesign {
     float foundation=1.f;
     TowerStyle towerStyle=TowerStyle::Standard;
     RoofPlan roof;
+    unsigned facadeOrdinal{};
 
     float height() const { return base+floorHeight*float(floors); }
+};
+struct BuildingFacadeAppearance {
+    Finish atlas,cladding;
+    Color color;
+    unsigned seed;
 };
 struct TowerSection {
     float width,depth;
@@ -32,7 +38,9 @@ struct TowerSection {
     V3 offset;
 };
 bool modernFacade(BuildingKind kind,unsigned seed);
+bool modernFacade(const BuildingDesign& design,unsigned seed);
 bool brickRetrofit(BuildingKind kind,bool modern);
+BuildingFacadeAppearance buildingFacadeAppearance(const BuildingDesign& design,unsigned layoutSeed);
 RoofPlan planRoof(BuildingKind kind,float w,float d,unsigned seed,bool rural);
 bool slopedRoof(const RoofPlan& plan);
 int towerPodium(const BuildingDesign& design,unsigned seed);
