@@ -182,7 +182,8 @@ struct WorldArt {
     std::vector<unsigned> fixtureLights;
     std::vector<unsigned> airportFixtureLights;
     std::vector<airport::Lamp> airportLamps;
-    gfx::MeshId airportBoom{};
+    gfx::MeshId airportBoom{},aircraftGear{},jetwaySleeve{};
+    std::array<gfx::MeshId,2> aircraftModels{};
     std::vector<gfx::Light> highwaySignLights;
     std::vector<unsigned> highwaySignLightOwners;
     std::vector<MonumentSpot> monumentSpots;

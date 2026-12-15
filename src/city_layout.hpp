@@ -37,7 +37,7 @@ struct CityStreet {
     int rampDirection{}; // Positive is away from the city junction, negative is toward it.
     bool outskirts{};
     bool plannedNeighborhood{};
-    bool airportAccess{};
+    bool airportAccess{},airportExpress{};
 
     V3 at(float distance,float offset=0.f) const;
     V3 tangent(float distance) const;
@@ -80,6 +80,7 @@ struct MotorwayApproach {
     float mergeAt, side;
     bool entrance;
     unsigned interchange;
+    bool appendedBeltway{};
 };
 
 struct RoadPoint {
@@ -87,7 +88,13 @@ struct RoadPoint {
     float along{};
 };
 
-enum class DestinationKind { MemorialArch, FoundersColumn, BeaconTower, TreatyPavilion, Hotel, Mall, Airport };
+enum class DestinationKind {
+    MemorialArch, FoundersColumn, BeaconTower, TreatyPavilion, Hotel, Mall, Airport,
+    Observatory, Windmill, RailViaduct, WaterTower
+};
+constexpr bool outerLandmark(DestinationKind kind) {
+    return kind>=DestinationKind::Observatory && kind<=DestinationKind::WaterTower;
+}
 
 struct CityDestination {
     std::string_view name;
@@ -293,6 +300,8 @@ private:
     void extendStreetNetwork(std::span<const std::vector<V3>> rampRunways);
     unsigned addRuralRoads();
     void addAirportRoads(unsigned ashFord);
+    void addAirportInterchange();
+    void addBeltwayInterchanges();
     void buildRiver();
     std::span<const unsigned> riverSpans(float x,float z) const;
     void addSuburbanStreets();
@@ -317,6 +326,7 @@ private:
     std::vector<std::array<ApproachMarkings,2>> roadMarkings_;
     unsigned frontageStreetBegin_{},frontageStreetEnd_{};
     RoadPoint airportArrival_{};
+    unsigned airportParkwayEnd_{};
     struct RiverReach {
         std::vector<unsigned> spans;
         float west{},east{};

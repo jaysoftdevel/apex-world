@@ -1,7 +1,7 @@
 #include <algorithm>
 #include "navigation.hpp"
+#include "navigation/road_routes.hpp"
 
-#include <functional>
 #include <limits>
 #include <queue>
 #include <stdexcept>
@@ -18,16 +18,7 @@ void append(std::vector<V3>& path,const CityLayout& city,V3 point) {
 
 V3 horizontal(V3 vector) { return rf::normalized({vector.x,0.f,vector.z}); }
 
-enum class RouteSurface { Street, Mainline, Ramp };
-struct RoadLeg {
-    unsigned section;
-    float start,end,side{};
-    RouteSurface surface=RouteSurface::Street;
-};
-
-bool permits(const CityStreet& road,float start,float end) {
-    return (end-start)*float(road.rampDirection)>=-.01f;
-}
+using namespace route_detail;
 
 struct Driveway {
     RoadPoint road;
@@ -76,6 +67,90 @@ void followForecourt(std::vector<V3>& path,const CityLayout& city,const FuelSite
     for (std::size_t i=next;i<end;++i) straight(path,city,path.back(),lane[i]);
 }
 
+struct DestinationApproach {
+    std::optional<Driveway> driveway;
+    bool parked{},onApproach{};
+};
+
+std::optional<Driveway> departureFrom(const CityLayout& city,V3 player) {
+    for (const auto& garage:city.garages()) {
+        const V3 d=player-garage.door;
+        if (std::abs(d.y)<2.f && rf::dot(d,garage.outward)<garage.apron && garage.occupies(player))
+            return Driveway{garage.approach,garage.door,garage.outward,garage.stall()};
+    }
+    for (const auto& site:city.fuelSites()) {
+        if (!site.name.empty() && std::abs(player.y-site.forecourt.y)<2.f && site.occupies(player))
+            return Driveway{site.departure,site.mouth(true),site.outward,site.bay(),&site};
+    }
+    return {};
+}
+
+DestinationApproach approachTo(const CityLayout& city,V3 player,const Waypoint& target) {
+    if (target.garage) for (const auto& site:city.garages()) {
+        if (rf::flatDistance(site.stall(),target.position)>=.5f) continue;
+        const V3 d=player-site.door;
+        const float depth=rf::dot(d,site.outward);
+        const bool onApproach=std::abs(d.y)<2.f && depth>=0.f &&
+            depth<=site.apron+city.streets()[site.approach.street].halfWidth &&
+            std::abs(rf::dot(d,site.right))<site.entranceHalfWidth();
+        return {Driveway{site.approach,site.door,site.outward,site.stall()},site.parked(player),onApproach};
+    }
+    if (target.fuel) for (const auto& site:city.fuelSites()) {
+        if (site.name.empty() || rf::flatDistance(site.bay(),target.position)>=.5f) continue;
+        const V3 d=player-site.forecourt;
+        const float depth=rf::dot(d,site.outward),across=rf::dot(d,site.right);
+        const bool onApproach=std::abs(d.y)<2.f &&
+            ((depth<=0.f && across>-3.8f && depth>-FuelSite::laneDepth-FuelSite::aisleOffset-2.55f && site.occupies(player)) ||
+             (depth>=0.f && across>0.f && depth<=site.apron+1.f &&
+              std::abs(across-FuelSite::entranceOffset)<site.throatHalfWidth(depth)));
+        return {Driveway{site.approach,site.mouth(false),site.outward,site.bay(),&site},site.parked(player),onApproach};
+    }
+    if (target.destination==DestinationKind::Hotel || target.destination==DestinationKind::Mall) {
+        const auto& sites=city.destinationSites();
+        const auto site=std::ranges::find_if(sites,[&](const CityDestination& place) {
+            return place.name==target.name && place.kind==target.destination;
+        });
+        if (site!=sites.end()) {
+            const auto entrance=site->entrance();
+            const auto mouth=site->at(site->throatOffset(),0.f);
+            const V3 d=player-mouth;
+            const float depth=rf::dot(d,site->outward);
+            return {Driveway{site->approach,mouth,site->outward,entrance,nullptr,true},
+                rf::flatDistance(player,entrance)<3.4f && std::abs(player.y-entrance.y)<2.f,
+                std::abs(d.y)<2.f && depth>=-2.f && depth<=site->apron && std::abs(rf::dot(d,site->right))<3.4f};
+        }
+    }
+    if (std::abs(player.y-target.position.y)>=3.2f) return {};
+    if (rf::flatDistance(player,target.position)<3.4f) return {{},true};
+    if (target.road.street>=city.streets().size()) return {};
+    const auto& road=city.streets()[target.road.street];
+    const auto point=road.project(player);
+    // On wide roads a driver can reach the same station from either legal lane.
+    return {{},std::abs(point.along-target.road.along)<3.4f && rf::flatDistance(player,road.at(point.along))<road.halfWidth};
+}
+
+bool sharesDriveway(const std::optional<Driveway>& origin,const DestinationApproach& destination) {
+    return destination.driveway && (destination.onApproach ||
+        (origin && rf::flatDistance(origin->mouth,destination.driveway->mouth)<.5f));
+}
+
+float pathLength(std::span<const V3> path) {
+    float length=0.f;
+    for (std::size_t n=1;n<path.size();++n) length+=rf::flatDistance(path[n-1u],path[n]);
+    return length;
+}
+
+float drivewayDistance(const CityLayout& city,const Driveway& driveway,V3 player,bool leaving,bool direct) {
+    float length=0.f;
+    if (driveway.fuel) {
+        std::vector<V3> path;
+        followForecourt(path,city,*driveway.fuel,leaving || direct?player:driveway.mouth,leaving);
+        length=pathLength(path);
+    } else length=rf::flatDistance(leaving || direct?player:driveway.bay,direct?driveway.bay:driveway.mouth);
+    if (!direct) length+=rf::flatDistance(driveway.mouth,city.roadPosition(driveway.road));
+    return length;
+}
+
 void followLanes(std::vector<V3>& path,const CityLayout& city,std::span<const RoadLeg> legs,
                  V3 player,const Driveway* origin,const Driveway* destination) {
     V3 tail{}, heading{};
@@ -113,14 +188,6 @@ void followLanes(std::vector<V3>& path,const CityLayout& city,std::span<const Ro
     }
 }
 
-struct CarriagewayPoint { unsigned section; float station,side; };
-
-float distanceAhead(const HighwaySection& road,CarriagewayPoint from,CarriagewayPoint to) {
-    const float distance=(to.station-from.station)*Highway::travelSign(from.side);
-    if (distance>=0.f) return distance;
-    return road.ring()?distance+road.length():std::numeric_limits<float>::infinity();
-}
-
 std::optional<HighwayContact> routeDeck(const Highway& highway,V3 player) {
     auto location=highway.contact(player);
     if (!location || player.y-location->height>4.f) return {};
@@ -143,127 +210,20 @@ std::optional<HighwayContact> routeDeck(const Highway& highway,V3 player) {
     return location;
 }
 
-std::vector<RoadLeg> shortestRoute(const CityLayout& city,RoadPoint from,RoadPoint to,
-                                   const std::optional<HighwayContact>& deck) {
-    const auto& roads=city.streets();
-    const auto& nodes=city.junctions();
-    const auto& motorway=city.highway().sections();
-    if (to.street>=roads.size() || !std::isfinite(to.along)) return {};
-    to.along=std::clamp(to.along,0.f,roads[to.street].length);
-    const unsigned source=unsigned(nodes.size()), target=source+1u;
-    struct Edge { unsigned node; RoadLeg leg; float metres; };
-    std::vector<std::vector<Edge>> links(target+1u);
-    const auto link=[&](unsigned a,unsigned b,RoadLeg leg,float length) {
-        links[a].push_back({b,leg,length});
-    };
-    struct Station { float along; unsigned node; };
-    std::vector<std::array<std::vector<Station>,2>> stations(motorway.size());
-    const auto carriagewayNode=[&](CarriagewayPoint point) {
-        const auto along=motorway[point.section].station(point.station);
-        auto& stops=stations[point.section][point.side>0.f];
-        const auto found=std::ranges::find_if(stops,[&](const Station& stop) {return std::abs(stop.along-along)<.001f;});
-        if (found!=stops.end()) return found->node;
-        const auto node=unsigned(links.size());
-        links.emplace_back();
-        stops.push_back({along,node});
-        return node;
-    };
-    const auto mouth=[&](const HighwaySection& ramp) {return roads[ramp.street].junctions[1];};
-    const auto merge=[&](const HighwaySection& ramp) {
-        return carriagewayNode({ramp.mergeHighway,ramp.mergeDistance,ramp.mergeSide});
-    };
-    for (unsigned index=0;index<motorway.size();++index) {
-        const auto& ramp=motorway[index];
-        if (ramp.mainline()) continue;
-        const auto joined=merge(ramp);
-        if (ramp.connector()) {
-            const auto entry=carriagewayNode({ramp.sourceHighway,ramp.sourceMergeDistance,ramp.sourceMergeSide});
-            link(entry,joined,{index,0.f,ramp.length(),0.f,RouteSurface::Ramp},ramp.length());
-        } else if (ramp.entrance) {
-            link(mouth(ramp),joined,{index,0.f,ramp.length(),0.f,RouteSurface::Ramp},ramp.length());
-        } else {
-            link(joined,mouth(ramp),{index,ramp.length(),0.f,0.f,RouteSurface::Ramp},ramp.length());
-        }
+bool followsSameRoad(const CityLayout& city,V3 player,V3 guide) {
+    const float height=std::abs(player.y-guide.y);
+    if (height<1.6f && rf::flatDistance(player,guide)<4.f) return true;
+    const auto& highway=city.highway();
+    const auto current=routeDeck(highway,player),planned=routeDeck(highway,guide);
+    if (current && planned) {
+        if (std::abs(current->height-planned->height)>3.2f) return false;
+        return current->section!=planned->section || !highway.sections()[current->section].mainline() ||
+            current->offset*planned->offset>=0.f;
     }
-
-    const auto& last=roads[to.street];
-    for (unsigned end=0;end<2;++end) {
-        const float station=end?last.length:0.f;
-        if (permits(last,station,to.along))
-            link(last.junctions[end],target,{to.street,station,to.along},std::abs(to.along-station));
-    }
-    if (deck) {
-        const auto& section=motorway[deck->section];
-        if (section.mainline()) {
-            const float side=std::copysign(1.f,deck->offset);
-            const auto current=carriagewayNode({deck->section,deck->distance,side});
-            // A zero-length mainline leg connects the search source to its exact position.
-            link(source,current,{deck->section,deck->distance,deck->distance,side,RouteSurface::Mainline},0.f);
-        } else {
-            const bool leave=!(section.entrance || section.connector());
-            const float finish=leave?0.f:section.length();
-            link(source,leave?mouth(section):merge(section),
-                {deck->section,deck->distance,finish,0.f,RouteSurface::Ramp},std::abs(finish-deck->distance));
-        }
-    } else {
-        const auto& first=roads[from.street];
-        for (unsigned end=0;end<2;++end) {
-            const float station=end?first.length:0.f;
-            if (permits(first,from.along,station))
-                link(source,first.junctions[end],{from.street,from.along,station},std::abs(station-from.along));
-        }
-        if (from.street==to.street && permits(first,from.along,to.along))
-            link(source,target,{from.street,from.along,to.along},std::abs(to.along-from.along));
-    }
-
-    // Only the adjacent ramp attachment in the legal direction is a direct
-    // carriageway edge, with a wraparound edge on each side of the Beltway.
-    for (unsigned section=0;section<stations.size();++section) for (const float side:{-1.f,1.f}) {
-        auto& stops=stations[section][side>0.f];
-        if (stops.size()<2) continue;
-        const float direction=Highway::travelSign(side);
-        std::ranges::sort(stops,[=](const Station& a,const Station& b) {return direction*a.along<direction*b.along;});
-        const auto& road=motorway[section];
-        const auto add=[&](const Station& a,const Station& b) {
-            const auto distance=distanceAhead(road,{section,a.along,side},{section,b.along,side});
-            link(a.node,b.node,{section,a.along,b.along,side,RouteSurface::Mainline},distance);
-        };
-        for (std::size_t n=1;n<stops.size();++n) add(stops[n-1],stops[n]);
-        if (road.ring()) add(stops.back(),stops.front());
-    }
-
-    using Candidate=std::pair<float,unsigned>;
-    std::priority_queue<Candidate,std::vector<Candidate>,std::greater<Candidate>> next;
-    std::vector<float> distances(links.size(),std::numeric_limits<float>::infinity());
-    std::vector<std::optional<Edge>> previous(links.size());
-    distances[source]=0.f;
-    next.emplace(0.f,source);
-    while (!next.empty()) {
-        const auto [distance,node]=next.top();
-        next.pop();
-        if (node==target) break;
-        if (distance>distances[node]) continue;
-        const auto visit=[&](Edge candidate) {
-            const auto pending=distance+candidate.metres;
-            if (pending>=distances[candidate.node]) return;
-            distances[candidate.node]=pending;
-            previous[candidate.node]=Edge{node,candidate.leg,candidate.metres};
-            next.emplace(pending,candidate.node);
-        };
-        if (node<nodes.size()) for (const auto street:nodes[node].streets) {
-            const auto& road=roads[street];
-            const bool forward=node==road.junctions[0];
-            const float a=forward?0.f:road.length,b=forward?road.length:0.f;
-            if (permits(road,a,b)) visit({road.junctions[forward?1:0],{street,a,b},road.length});
-        }
-        for (const auto& candidate:links[node]) visit(candidate);
-    }
-    if (!previous[target]) return {};
-    std::vector<RoadLeg> legs;
-    for (auto node=target;node!=source;node=previous[node]->node)
-        if (previous[node]->metres>.04f) legs.push_back(previous[node]->leg);
-    std::ranges::reverse(legs);
-    return legs;
+    if (current || planned) return height<3.2f;
+    const auto road=city.paving(player.x,player.z),next=city.paving(guide.x,guide.z);
+    return !road.street || !next.street || road.street==next.street || road.junction || next.junction ||
+        road.road>=0.f || next.road>=0.f;
 }
 
 void appendDeck(std::vector<V3>& path,V3 point) {
@@ -468,6 +428,28 @@ std::vector<V3> motorwayRacePath(const CityLayout& city,unsigned entrance,unsign
     return path;
 }
 
+std::vector<float> routeDistances(const CityLayout& city,V3 player,std::span<const Waypoint> destinations) {
+    const auto origin=departureFrom(city,player);
+    const auto deck=origin?std::nullopt:routeDeck(city.highway(),player);
+    const auto start=origin?origin->road:deck?RoadPoint{}:city.nearestRoad(player);
+    const float departure=origin?drivewayDistance(city,*origin,player,true,false):
+        deck?0.f:rf::flatDistance(player,city.roadPosition(start));
+    std::vector<RoadPoint> roads;
+    roads.reserve(destinations.size());
+    for (const auto& place:destinations) roads.push_back(place.road);
+    auto distances=shortestDistances(city,start,roads,deck);
+    for (std::size_t i=0;i<destinations.size();++i) {
+        const auto arrival=approachTo(city,player,destinations[i]);
+        if (arrival.parked) distances[i]=0.f;
+        else if (sharesDriveway(origin,arrival)) distances[i]=drivewayDistance(city,*arrival.driveway,player,false,true);
+        else if (std::isfinite(distances[i])) {
+            distances[i]+=departure;
+            if (arrival.driveway) distances[i]+=drivewayDistance(city,*arrival.driveway,player,false,false);
+        }
+    }
+    return distances;
+}
+
 void Navigation::select(const CityLayout& city,V3 player,Waypoint target) {
     if (target_ && !arrived_ && !unavailable() && target_->garage==target.garage && target_->fuel==target.fuel &&
         target_->event==target.event && target_->destination==target.destination &&
@@ -533,52 +515,9 @@ void Navigation::update(const CityLayout& city,V3 player) {
     const float distanceToTarget=rf::flatDistance(player,target_->position);
     const float movement=rf::flatDistance(lastPosition_,player);
     if (!path_.empty() && movement<.035f && std::abs(lastPosition_.y-player.y)<.06f) return;
-    std::optional<Driveway> origin,destination;
-    bool parked=false,onApproach=false;
-    for (const auto& garage:city.garages()) {
-        const Driveway driveway{garage.approach,garage.door,garage.outward,garage.stall()};
-        const V3 d=player-garage.door;
-        const float depth=rf::dot(d,garage.outward);
-        if (target_->garage && rf::flatDistance(garage.stall(),target_->position)<.5f) {
-            destination=driveway;
-            parked=garage.parked(player);
-            onApproach=std::abs(d.y)<2.f && depth>=0.f && depth<=garage.apron+city.streets()[garage.approach.street].halfWidth &&
-                std::abs(rf::dot(d,garage.right))<garage.entranceHalfWidth();
-        }
-        if (depth<garage.apron && garage.occupies(player) && std::abs(d.y)<2.f) origin=driveway;
-    }
-    for (const auto& site:city.fuelSites()) {
-        if (site.name.empty()) continue;
-        const V3 d=player-site.forecourt;
-        const float depth=rf::dot(d,site.outward),across=rf::dot(d,site.right);
-        if (target_->fuel && rf::flatDistance(site.bay(),target_->position)<.5f) {
-            destination=Driveway{site.approach,site.mouth(false),site.outward,site.bay(),&site};
-            parked=site.parked(player);
-            onApproach=std::abs(d.y)<2.f &&
-                ((depth<=0.f && across>-3.8f && depth>-FuelSite::laneDepth-FuelSite::aisleOffset-2.55f && site.occupies(player)) ||
-                 (depth>=0.f && across>0.f && depth<=site.apron+1.f &&
-                  std::abs(across-FuelSite::entranceOffset)<site.throatHalfWidth(depth)));
-        }
-        if (site.occupies(player) && std::abs(d.y)<2.f)
-            origin=Driveway{site.departure,site.mouth(true),site.outward,site.bay(),&site};
-    }
-    if (target_->destination==DestinationKind::Hotel || target_->destination==DestinationKind::Mall) {
-        const auto& sites=city.destinationSites();
-        const auto site=std::ranges::find_if(sites,[&](const CityDestination& place) {
-            return place.name==target_->name && place.kind==target_->destination;
-        });
-        if (site!=sites.end()) {
-            const auto entrance=site->entrance();
-            const auto mouth=site->at(site->throatOffset(),0.f);
-            destination=Driveway{site->approach,mouth,site->outward,entrance,nullptr,true};
-            const V3 d=player-mouth;
-            const float depth=rf::dot(d,site->outward);
-            parked=distanceToTarget<3.4f && std::abs(player.y-entrance.y)<2.f;
-            onApproach=std::abs(d.y)<2.f && depth>=-2.f && depth<=site->apron &&
-                std::abs(rf::dot(d,site->right))<3.4f;
-        }
-    }
-    const bool atTarget=destination?parked:distanceToTarget<3.4f && std::abs(player.y-target_->position.y)<3.2f;
+    const auto arrival=approachTo(city,player,*target_);
+    const auto& destination=arrival.driveway;
+    const bool atTarget=arrival.parked;
     if (atTarget) {
         if (!arrived_) ++revision_;
         arrived_=true;
@@ -594,12 +533,12 @@ void Navigation::update(const CityLayout& city,V3 player) {
     if (failedPlanAt_ && rf::flatDistance(*failedPlanAt_,player)<6.f && std::abs(failedPlanAt_->y-player.y)<1.5f)
         return;
     lastPosition_=player;
-    if (follow(player,movement)) return;
+    if (follow(player,movement) && followsSameRoad(city,player,path_[segment_])) return;
 
     clearPath();
     ++revision_;
-    const bool sameDriveway=origin && destination && rf::flatDistance(origin->mouth,destination->mouth)<.5f;
-    if (destination && (sameDriveway || onApproach)) {
+    const auto origin=departureFrom(city,player);
+    if (sharesDriveway(origin,arrival)) {
         if (destination->fuel) followForecourt(path_,city,*destination->fuel,player,false);
         else straight(path_,city,player,destination->bay);
     } else {

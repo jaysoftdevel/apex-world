@@ -86,7 +86,19 @@ constexpr std::array<TrackInfo,venueCount> names{{
     {"Harbor Interchange Circuit","Circuit","Harbor streets and Beltway","Run the highway above the waterfront, then take the local streets back to the grid.",
         {.41f,.84f,.87f,1},2,EventType::Circuit,street|sport|pro,4,13},
     {"Orchard Exchange Sprint","Sprint","Orchard lanes and Beltway","Leave the orchard district, join the ring and race through to the next neighborhood.",
-        {.68f,.89f,.45f,1},1,EventType::Sprint,street|sport|pro,2,11}
+        {.68f,.89f,.45f,1},1,EventType::Sprint,street|sport|pro,2,11},
+    {"Northwood Lane Circuit","Circuit","White Barn lanes","A lap past White Barn and the northern hedgerows.",
+        {.70f,.89f,.47f,1},2,EventType::Circuit,street|sport|pro,1,8},
+    {"Slate Field Classic","Circuit","Beacon Ridge and Slate Field","Climb out of Beacon Ridge and race back through the slate country.",
+        {.72f,.60f,.96f,1},3,EventType::Circuit,street|sport|pro,5,14},
+    {"Granary Trail Endurance","Endurance","Easthope and Mill Meadow","Four laps linking Easthope, the granary, and Mill Meadow.",
+        {.85f,.68f,1.f,1},4,EventType::Endurance,sport|pro|elite,9,20},
+    {"Mill Brook Circuit","Circuit","Eastfield and Copper Hill","Sweep through Windbreak Lane and the country roads east of the Beltway.",
+        {.66f,.94f,.53f,1},2,EventType::Circuit,street|sport|pro,2,11},
+    {"South Granary Sprint","Sprint","Granary Crossroad and Orchard Road","Start on the crossroad and finish on the approach to Orchard Road.",
+        {.40f,.87f,.95f,1},1,EventType::Sprint,street|sport|pro,1,9},
+    {"Moor Gate Sprint","Sprint","Moorland and the west marshes","Fast rural links give way to the tight turns of Moor Road.",
+        {.38f,.84f,.99f,1},1,EventType::Sprint,street|sport|pro,2,12}
 }};
 constexpr std::array<SurfaceSpec, 8> surfaces{{
     {1.14f,.013f,0,.108f,.115f,.79f,"Asphalt"}, {.84f,.016f,0,.127f,.136f,.63f,"Wet asphalt"},

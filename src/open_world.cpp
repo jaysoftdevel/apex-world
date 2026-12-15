@@ -72,6 +72,7 @@ OpenWorld::OpenWorld() {
     constexpr unsigned firstFuel=9;
     constexpr unsigned originalEvents=unsigned(Venue::OrchardEndurance)+1u;
     constexpr unsigned previousRegionalEvents=unsigned(Venue::MoorlandEndurance)+1u;
+    constexpr unsigned previousEvents=unsigned(Venue::OrchardExchangeSprint)+1u;
     constexpr unsigned firstRegionalInterchange=18;
     waypoints_.resize(firstFuel+CityLayout::originalFuelCount);
     waypoints_[0]=facilityWaypoint(Facility::Tuning);
@@ -125,9 +126,15 @@ OpenWorld::OpenWorld() {
     };
     for (unsigned i=0;i<4u;++i) waypoints_[i+1]=eventWaypoint(i);
     for (unsigned i=4u;i<originalEvents;++i) waypoints_.push_back(eventWaypoint(i));
-    const auto ramps=[&](bool regional) {
+    const auto appended=[&](unsigned street) {
+        return std::ranges::any_of(city.motorwayApproaches(),[&](const auto& approach) {
+            return approach.appendedBeltway && approach.street==street;
+        });
+    };
+    const auto ramps=[&](bool regional,bool newAccess=false) {
         for (const auto& ramp:city.highway().sections()) {
-            if (!ramp.entrance || ramp.connector() || (ramp.interchange>=firstRegionalInterchange)!=regional) continue;
+            if (!ramp.entrance || ramp.connector() || appended(ramp.street)!=newAccess ||
+                (!newAccess && (ramp.interchange>=firstRegionalInterchange)!=regional)) continue;
             waypoints_.push_back({ramp.name,{ramp.street,ramp.approach},ramp.stations.front().center,false,false,{},{},true});
         }
     };
@@ -142,14 +149,19 @@ OpenWorld::OpenWorld() {
     for (const auto& site:std::span(fuels).subspan(CityLayout::originalFuelCount))
         waypoints_.push_back(fuelWaypoint(site));
     waypoints_.push_back(facilityWaypoint(Facility::Safehouse));
-    for (const auto& site:city.destinationSites()) {
+    const auto landmark=[&](const CityDestination& site) {
         const auto location=site.commercial()?site.entrance():city.roadPosition(site.approach);
         waypoints_.push_back({site.name,site.approach,location,false,false,{},{},false,site.kind});
-    }
-    for (unsigned i=previousRegionalEvents;i<events_.size();++i) waypoints_.push_back(eventWaypoint(i));
+    };
+    for (const auto& site:city.destinationSites()) if (!outerLandmark(site.kind)) landmark(site);
+    for (unsigned i=previousRegionalEvents;i<previousEvents;++i) waypoints_.push_back(eventWaypoint(i));
     const auto arrival=city.airportArrival();
     waypoints_.push_back({airport::name,arrival,city.roadPosition(arrival),
         false,false,{},{},false,DestinationKind::Airport});
+    // New entries are appended after all previously published waypoint IDs.
+    ramps(true,true);
+    for (const auto& site:city.destinationSites()) if (outerLandmark(site.kind)) landmark(site);
+    for (unsigned i=previousEvents;i<events_.size();++i) waypoints_.push_back(eventWaypoint(i));
 }
 Waypoint OpenWorld::facilityWaypoint(Facility kind) const {
     return facilityWaypoint(cityLayout().facility(kind));

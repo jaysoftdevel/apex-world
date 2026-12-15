@@ -1,4 +1,5 @@
 #include "airport_art.hpp"
+#include "airport/air_traffic.hpp"
 
 namespace relay::scenery {
 namespace {
@@ -39,12 +40,15 @@ void asphaltStrip(Art& a,Rectangle road,Color tint) {
 }
 
 void apron(Art& a,Rectangle area) {
-    // Chamfer-free slab rectangles meet at short expansion seams and share the same finish.
+    // The apron uses poured slabs with slight colour variation and expansion seams.
     for (float x=area.west;x<area.east;x+=32.f) for (float z=area.south;z<area.north;z+=24.f) {
         const float east=std::min(x+32.f,area.east),north=std::min(z+24.f,area.north);
         const float tone=.78f+.11f*pattern(x,z,27,1353u);
-        surface(a,CityWalk,{x,z,east,north},airport::grade+pavementLift,{tone,tone,tone*.96f,1});
-        if (x>area.west) stripe(a,x,(north+z)*.5f,.064f,north-z,dark);
+        surface(a,CircuitApron,{x,z,east,north},airport::grade+pavementLift,{tone,tone,tone*.96f,1});
+        if (x>area.west)
+            surface(a,Tar,{x-.037f,z,x+.037f,north},airport::grade+pavementLift+.005f,dark);
+        if (z>area.south)
+            surface(a,Tar,{x,z-.028f,east,z+.028f},airport::grade+pavementLift+.005f,dark);
     }
     a.flush();
     const float stand=area.south+50.f;
@@ -84,7 +88,7 @@ void runway(Art& a,const airport::Runway& data) {
         for (int i=-5;i<=5;++i) {
             const float across=float(i)*3.95f;
             if (i) stripe(a,start+heading*13.f,center.z+across,19.f,1.31f,white);
-            registerLamp(a,point(start+heading*1.3f,center.z+across,.062f),LampType::Threshold);
+            registerLamp(a,point(start+heading*1.3f,center.z+across,pavementLift+.042f),LampType::Threshold);
             registerLamp(a,point(start-heading*.38f,center.z+across,.12f),LampType::RunwayEnd);
         }
         const V3 right=north*heading;
@@ -119,7 +123,9 @@ void taxiway(Art& a,Rectangle area,unsigned index) {
     for (const auto& runway:airport::runways) pieces=cutout(pieces,runway.pavement);
     for (const auto& stand:airport::aprons) pieces=cutout(pieces,stand);
     const bool across=area.width()>area.depth();
-    const auto id=std::array{"A","B","A1","A2","B1","B2","B3","A3","T1","T2","C1"}[index];
+    constexpr std::array taxiNames{"A","B","A1","A2","B1","B2","B3","A3","P","Q","T1","T2","C1"};
+    static_assert(taxiNames.size()==airport::taxiways.size());
+    const auto id=taxiNames[index];
     for (const auto piece:pieces) {
         asphaltStrip(a,piece,{.91f,.89f,.81f,1});
         const auto p=piece.center();
@@ -147,12 +153,26 @@ void taxiway(Art& a,Rectangle area,unsigned index) {
     }
 }
 
+void standMarkings(Art& a,const airport::Stand& gate) {
+    const float x=gate.aircraftX,z=airport::standZ;
+    const float length=airport::apronSpine-z+12.f;
+    stripe(a,x,z-12.f+length*.5f,.22f,length,yellow);
+    stripe(a,x,z-12.f,5.75f,.36f,yellow);
+    for (float side:{-1.f,1.f}) {
+        stripe(a,x+side*22.05f,z,.18f,38.2f,white);
+        stripe(a,x+side*19.68f,z-18.9f,4.6f,.18f,white);
+    }
+    lettering(a,SignWhite,gate.number,point(x,z+13.f,pavementLift+.034f),east,north*-1.f,.56f,white);
+    a.flush();
+}
+
 } // namespace
 
 void airportRunways(Art& a) {
     for (const auto& area:airport::aprons) apron(a,area);
     for (const auto& specification:airport::runways) runway(a,specification);
     for (unsigned index=0;index<airport::taxiways.size();++index) taxiway(a,airport::taxiways[index],index);
+    for (const auto& gate:airport::stands) standMarkings(a,gate);
 }
 
 } // namespace relay::scenery

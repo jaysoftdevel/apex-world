@@ -89,6 +89,16 @@ void buildMonumentLights(Art& art,const CityDestination& site) {
             }
             fixture({{face*1.78f,.37f,z(6.79f)},{0,6.12f,z(3.10f)},44.f,13.f,.15f,.29f,4260.f,true});
             break;
+        case DestinationKind::Observatory: case DestinationKind::Windmill:
+        case DestinationKind::RailViaduct: case DestinationKind::WaterTower: {
+            const float targetHeight=site.kind==DestinationKind::WaterTower?14.0f:
+                site.kind==DestinationKind::Windmill?7.3f:4.7f;
+            const float span=site.kind==DestinationKind::RailViaduct?8.3f:4.8f;
+            for (float side:{-1.f,1.f})
+                fixture({{side*(span+1.25f),.37f,-14.f+face*7.10f},{side*span*.75f,targetHeight,-14.f+face*2.7f},
+                    171.f,targetHeight+15.f,.24f,.55f,face>0.f?3300.f:3990.f});
+            break;
+        }
         case DestinationKind::Hotel:
         case DestinationKind::Mall:
         case DestinationKind::Airport:

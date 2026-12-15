@@ -65,6 +65,10 @@ void CityLayout::placeDestinations() {
         Plan{"Founders' Column",DestinationKind::FoundersColumn,{116,0,532},12.f,23.f,1.9f,2.5f,0},
         Plan{"Eastbank Beacon Tower",DestinationKind::BeaconTower,{1020,0,335},13.f,23.f,1.9f,2.7f,0},
         Plan{"Treaty Garden Pavilion",DestinationKind::TreatyPavilion,{-240,0,-840},13.f,25.f,1.9f,2.7f,0},
+        Plan{"Northwood Observatory",DestinationKind::Observatory,{-620,0,2900},13.8f,25.f,2.10f,4.0f,0},
+        Plan{"Easthope Windmill",DestinationKind::Windmill,{685,0,-2650},12.4f,25.f,1.9f,4.0f,0},
+        Plan{"Moor Gate Viaduct",DestinationKind::RailViaduct,{-2775,0,-1450},17.2f,25.f,2.2f,4.8f,0},
+        Plan{"Eastmere Water Tower",DestinationKind::WaterTower,{2750,0,485},12.4f,25.f,2.1f,4.0f,0},
     };
     destinations_.reserve(plans.size());
     for (const auto& plan:plans) {
@@ -74,7 +78,7 @@ void CityLayout::placeDestinations() {
         for (unsigned id=0;id<streets_.size();++id) {
             const auto& road=streets_[id];
             if (road.rampDirection || road.kind==StreetKind::Bridge || road.kind==StreetKind::Drag ||
-                road.circuit!=CircuitSection::None) continue;
+                road.circuit!=CircuitSection::None || road.airportAccess) continue;
             const float first=junctions_[road.junctions[0]].radius+span;
             const float last=road.length-junctions_[road.junctions[1]].radius-span;
             for (float station=first;station<=last;station+=7.f) {
@@ -85,8 +89,10 @@ void CityLayout::placeDestinations() {
                     const float apron=road.vergeWidth(station,side)+plan.setback;
                     const V3 outward=road.lateral(station)*-side,right=rf::cross({0,1,0},outward);
                     auto front=road.at(station,side*(road.halfWidth+apron));
+                    const bool outlying=outerLandmark(plan.kind);
+                    if (outlying && insideBeltway(front)) continue;
                     const float distance=rf::flatDistance(front,plan.target)+
-                        (road.kind==StreetKind::Avenue?0.f:20.f)+(insideBeltway(front)?0.f:250.f);
+                        (road.kind==StreetKind::Avenue?0.f:20.f)+(!outlying && !insideBeltway(front)?250.f:0.f);
                     if (distance>=lowest || airport::boundary.contains(front,64.f) ||
                         airport::reservesApproach(front,72.f) || landUse(front)==LandUse::Civic || landUse(front)==LandUse::Orchard ||
                         std::ranges::any_of(destinations_,[&](const auto& site) {
@@ -107,6 +113,7 @@ void CityLayout::placeDestinations() {
                             const auto p=site.at(std::min(x,site.halfWidth+2.8f),z);
                             if (cellIndex(p.x,p.z)<0 || sidewalkClearance(p)<.12f || waterDistance(p.x,p.z)<10.f ||
                                 landUse(p)==LandUse::Civic || landUse(p)==LandUse::Orchard || occupiesService(p,3.2f) ||
+                                (outlying && (insideBeltway(p) || highway_.reserves(p,6.f))) ||
                                 std::abs(landElevation(p.x,p.z)-front.y)>plan.maxRelief) {
                                 clear=false;
                                 break;

@@ -108,7 +108,7 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
     };
     orchardCircuit(a,city,world.track(Venue::Orchard));
     setStage("Building Glassport International Airport",.78f);
-    buildAirport(a);
+    buildAirport(a,city);
     setStage("Adding street fixtures and landscaping",.82f);
     orchardRows(a,city,lots);
     countryTreeBelts(a,city,lots);

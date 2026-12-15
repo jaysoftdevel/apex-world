@@ -329,13 +329,15 @@ void Highway::build(const CityLayout& city) {
         localAccess(access.name,unsigned(&street-city.streets().data()),0u,
             closestStation(sections_.front(),survey::worldPosition(access.merge)),access.side,access.entrance,index/4u+1u);
     }
-    for (const auto& access:city.motorwayApproaches()) {
+    const auto buildApproach=[&](const MotorwayApproach& access) {
         const auto& road=sections_[access.trunk];
         const float merge=road.ring()?road.station(access.mergeAt):
             closestStation(road,axisCenter(access.trunk,access.mergeAt));
         localAccess(city.streets()[access.street].name,access.street,access.trunk,merge,
             access.side,access.entrance,access.interchange);
-    }
+    };
+    for (const auto& access:city.motorwayApproaches())
+        if (access.interchange!=airport::interchange && !access.appendedBeltway) buildApproach(access);
 
     const auto link=[&](unsigned source,unsigned target,float from,float to,float incoming,float outgoing,
                         unsigned key,std::optional<V3> loop={},bool flyover=false,bool terminal=false) {
@@ -397,6 +399,9 @@ void Highway::build(const CityLayout& city) {
         }
     };
     crossingLinks(1u,2u,{},9u);
+    // Append the newer interchanges so established motorway section IDs remain valid.
+    for (const auto& access:city.motorwayApproaches())
+        if (access.interchange==airport::interchange || access.appendedBeltway) buildApproach(access);
 
     const auto addAuxiliary=[&](unsigned mainline,float merge,float side,bool entrance,unsigned lanes) {
         auto& road=sections_[mainline];

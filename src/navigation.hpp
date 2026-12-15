@@ -15,6 +15,9 @@ struct Waypoint {
     std::optional<DestinationKind> destination{};
 };
 
+// Distances along the directed road network, including driveway access.
+std::vector<float> routeDistances(const CityLayout&,V3 player,std::span<const Waypoint>);
+
 struct RouteCue {
     V3 incoming, outgoing;
     float distance{};

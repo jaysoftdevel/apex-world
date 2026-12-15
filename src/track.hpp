@@ -20,7 +20,8 @@ enum class Venue { Westbank, River, Orchard, Lakeside, DocklandsSprint, CrownSpr
     MeadowgateCircuit, OldMillSprint, FenlandSprint, SlateHillsEndurance,
     BeltwayCircuit, CrossCitySprint, NorthSouthStaging,
     NorthfieldsInterchangeCircuit, MarketToMeadowSprint, BeltwayStaging,
-    InnerBeltwayCircuit, NorthLinkSprint, HarborInterchangeCircuit, OrchardExchangeSprint, Count };
+    InnerBeltwayCircuit, NorthLinkSprint, HarborInterchangeCircuit, OrchardExchangeSprint,
+    NorthwoodCircuit, SlateFieldClassic, GranaryEnduranceTrail, MillBrookCircuit, SouthGranarySprint, MoorGateSprint, Count };
 inline constexpr unsigned venueCount=unsigned(Venue::Count);
 enum class EventType { Circuit, Sprint, Drag, Endurance, Staging };
 enum class Surface { Asphalt, Wet, Gravel, Earth, Concrete, Grass, Kerb, WetConcrete };

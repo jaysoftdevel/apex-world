@@ -224,6 +224,11 @@ void buildCityDestinations(Art& a,const CityLayout& city) {
                 buildCityMonument(a,site.kind,false);
                 buildMonumentLights(a,site);
                 break;
+            case DestinationKind::Observatory: case DestinationKind::Windmill:
+            case DestinationKind::RailViaduct: case DestinationKind::WaterTower:
+                buildOuterLandmark(a,site,false);
+                buildMonumentLights(a,site);
+                break;
             case DestinationKind::Hotel: cityHotel(a,site); break;
             case DestinationKind::Mall: cityMall(a,site); break;
             case DestinationKind::Airport: break;
@@ -243,8 +248,18 @@ void buildCityDestinations(Art& a,const CityLayout& city) {
             a.art.reflectionBoxes.push_back({site.at(-42.3f,-32.4f)+V3{0,6.4f,0},{12.f,6.4f,25.7f},yaw,
                 {.43f,.47f,.49f,1},.16f});
         } else {
-            placeParcel(a,plot,SceneryLayer::ArchitectureDetail,[&] { buildCityMonument(a,site.kind,true); });
-            markBuilding(a,city,site,0.f,-12.f,9.f,9.f,site.at(0.f,-7.45f));
+            const bool outlying=outerLandmark(site.kind);
+            placeParcel(a,plot,SceneryLayer::ArchitectureDetail,[&] {
+                if (outlying) buildOuterLandmark(a,site,true);
+                else buildCityMonument(a,site.kind,true);
+            });
+            if (outlying) {
+                const float width=site.kind==DestinationKind::RailViaduct?23.2f:
+                    site.kind==DestinationKind::Observatory?15.8f:9.6f;
+                const float depth=site.kind==DestinationKind::Observatory?15.2f:
+                    site.kind==DestinationKind::RailViaduct?5.4f:9.6f;
+                markBuilding(a,city,site,0.f,-14.f,width,depth,site.at(0.f,-14.f+depth*.5f));
+            } else markBuilding(a,city,site,0.f,-12.f,9.f,9.f,site.at(0.f,-7.45f));
         }
     }
     a.finishClusters();

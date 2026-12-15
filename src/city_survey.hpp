@@ -865,4 +865,11 @@ constexpr unsigned oldMillSprint[]={SouthMill,MillMeadow,GranaryEast,SouthSilo,E
 constexpr unsigned fenlandSprint[]={WestOutside,MarshCross,WestMarsh,WestPaddock,BeaconHill,BeaconRidge,WestLea,
     WestCommon,FenCross,MoorEnd,WestFarm};
 constexpr unsigned slateHillsEndurance[]={SlateEnd,Moorlook,BeaconHill,BeaconRidge};
+
+constexpr unsigned northwoodCircuit[]={339,340,385,384};
+constexpr unsigned slateFieldClassic[]={347,381,380,335};
+constexpr unsigned granaryEnduranceTrail[]={325,345,383,382,327,326};
+constexpr unsigned millBrookCircuit[]={313,343,315,314};
+constexpr unsigned southGranarySprint[]={392,401,383,382,327,326,320};
+constexpr unsigned moorGateSprint[]={402,396,403,404,334,333,332};
 }

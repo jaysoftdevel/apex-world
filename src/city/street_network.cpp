@@ -42,7 +42,8 @@ struct SuburbanLinkLess {
 } // namespace
 
 bool CityLayout::streetLinkClear(V3 from,V3 to,unsigned attachment,float verge,unsigned arrival) const {
-    if (airport::boundary.intersects(from,to,verge+4.f)) return false;
+    if (airport::boundary.intersects(from,to,verge+4.f) ||
+        airport::parkwayReserve.intersects(from,to,verge+6.f)) return false;
     const auto flat=[](V3 p) { return V3{p.x,0.f,p.z}; };
     const auto direction=rf::normalized(flat(to-from));
     const auto joins=[&](unsigned end,V3 outgoing) {

@@ -306,7 +306,7 @@ const FuelSite* CityLayout::nearbyFuel(V3 position) const {
 }
 
 bool CityLayout::occupiesService(V3 position,float margin) const {
-    if (airport::boundary.contains(position,margin)) return true;
+    if (airport::boundary.contains(position,margin) || airport::parkwayReserve.contains(position,margin)) return true;
     if (std::ranges::any_of(destinations_,[&](const CityDestination& site) {
         return site.occupies(position,margin);
     })) return true;
