@@ -175,7 +175,10 @@ void Art::roadsideLight(gfx::Light light,unsigned appearance,bool streetLamp) {
     const unsigned index=unsigned(art.lights.size());
     art.roadsideLightOwners.resize(index+1u,~0u);
     art.roadsideLightOwners[index]=appearance;
-    if (streetLamp) art.streetLights.push_back(index);
+    if (streetLamp) {
+        art.streetLights.push_back(index);
+        light.stableDirectLighting=true;
+    }
     art.lights.push_back(light);
 }
 
@@ -242,7 +245,8 @@ gfx::Material Art::buildingMaterial(unsigned slot) const {
     return material;
 }
 
-void Art::upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool indexTerrain,unsigned buildingLod) {
+void Art::upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool indexTerrain,unsigned buildingLod,
+                 gfx::IndexedTriangles* indexedInAdvance) {
     const auto type=i==Tar && layer==SceneryLayer::Main?SceneryLayer::SurfaceDetail:layer;
     const float detailRange=layer==SceneryLayer::Billboard?425.f:layer==SceneryLayer::Advertising?237.f:
         layer==SceneryLayer::PublicSpace?235.f:
@@ -270,7 +274,6 @@ void Art::upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool i
     // Near-camera pavement overlays start staged even in the directly generated terrain tiles.
     const bool stream=(clusterBatches || i==RoadRepair) && (distantStructure || !structural) &&
         i!=StandingWater && i!=HarborWater;
-    constexpr std::size_t stagedVertices=(3u*1024u*1024u/sizeof(gfx::Vertex)/3u)*3u;
     if (stream && vertices.size()>stagedVertices) {
         for (std::size_t offset=0;offset<vertices.size();offset+=stagedVertices) {
             const auto first=vertices.begin()+offset;
@@ -283,7 +286,7 @@ void Art::upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool i
     }
     const auto handle=[&] {
         if ((clusterBatches || indexTerrain) && vertices.size()>=96) {
-            auto indexed=gfx::indexTriangleSoup(vertices);
+            auto indexed=indexedInAdvance?std::move(*indexedInAdvance):gfx::indexTriangleSoup(vertices);
             const auto indexedBytes=indexed.vertices.size()*sizeof(gfx::Vertex)+indexed.indices.size()*sizeof(unsigned);
             if (indexedBytes<vertices.size()*sizeof(gfx::Vertex)*.90f) {
                 return uploadToRenderer([&](auto& device) {
@@ -345,13 +348,17 @@ void Art::flush(SceneryLayer layer,bool terrainTile,unsigned buildingLod) {
     }
 }
 
-void Art::finishClusterBatch() {
+Art::ClusterMesh Art::takeClusterBatch() {
     if (loadHeartbeat) loadHeartbeat();
     auto batch=clusters.extract(clusters.begin());
-    auto& mesh=batch.mapped();
     const auto& key=batch.key();
-    const auto [lo,hi]=limits(mesh);
-    upload(mesh,std::get<3>(key),std::get<2>(key),lo,hi,false,std::get<4>(key));
+    return {std::move(batch.mapped()),std::get<2>(key),std::get<3>(key),std::get<4>(key)};
+}
+
+void Art::finishClusterBatch() {
+    auto batch=takeClusterBatch();
+    const auto [lo,hi]=limits(batch.vertices);
+    upload(batch.vertices,batch.finish,batch.layer,lo,hi,false,batch.buildingLod);
 }
 
 void Art::finishClusters() {

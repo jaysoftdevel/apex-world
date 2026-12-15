@@ -56,11 +56,6 @@ struct ParkingBay {
     bool sheltered{};
 };
 inline constexpr std::uint64_t motorwayLampBase=1ull<<35;
-struct MotorwayLamp {
-    gfx::Light distant;
-    std::array<gfx::Light,4> beams;
-    unsigned roadsideSign;
-};
 enum class CitySignType { Storefront, Blade, Rooftop, Shelter, StreetPoster, DistrictBoard, BeltwayBillboard, IlluminatedBillboard, Count };
 struct CitySign {
     V3 center, normal;
@@ -78,7 +73,7 @@ struct AdvanceDirectionSign {
     bool service{};
     unsigned entrance=~0u;
 };
-enum class HighwayGuideKind { Departure, Advance, Early, Confirmation, Entrance };
+enum class HighwayGuideKind { Departure, Advance, Early, Confirmation, Entrance, EntranceGate };
 struct HighwayGuideSign {
     V3 rightSupport, normal;
     float station{}, clearance{};
@@ -165,16 +160,16 @@ struct WorldArt {
     std::vector<unsigned> visibilityRoots;
     std::vector<unsigned> planarWaterBatches;
     SceneVisibility facadeVisibility,lampVisibility,walkwayLightVisibility,monumentLightVisibility,
-        signalVisibility,fixtureVisibility,motorwayLampVisibility;
+        signalVisibility,fixtureVisibility;
     std::vector<OpaqueFacade> opaqueFacades;
     std::vector<gfx::Light> lights;
     std::vector<ParkingBay> parkingBays;
     std::vector<unsigned> streetLights;
     std::vector<IntersectionLamp> intersectionLamps;
-    std::vector<MotorwayLamp> motorwayLamps;
     std::vector<unsigned> walkwayLights;
     std::vector<unsigned> roadsideLightOwners;
     std::vector<unsigned> fuelLights;
+    std::vector<unsigned> hotelEntranceLights;
     std::vector<unsigned> fixtureLights;
     std::vector<gfx::Light> highwaySignLights;
     std::vector<unsigned> highwaySignLightOwners;

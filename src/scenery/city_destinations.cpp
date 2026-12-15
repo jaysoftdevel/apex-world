@@ -9,6 +9,7 @@ namespace {
 constexpr Color limestone{.93f,.87f,.73f,1};
 constexpr Color bronze{.48f,.65f,.56f,1}, trim{.71f,.78f,.76f,1};
 constexpr Color warmWhite{.92f,.88f,.74f,1}, roadWhite{.85f,.88f,.81f,1};
+constexpr float hotelFront=-18.7f,hotelBack=-43.2f,hotelPortalHalf=4.23f;
 
 void nameboard(Art& a,std::string_view label,V3 center,float width,float height,Color ink=warmWhite) {
     a.rounded(WeatheredMetal,center,{width,height,.16f},{.70f,.63f,.50f,1});
@@ -35,11 +36,21 @@ void cityHotel(Art& a,const CityDestination& site) {
     const Color tone=regent?limestone:Color{.67f,.77f,.78f,1};
     const Finish wall=regent?CreamBrick:RibbedConcrete;
     const float height=regent?35.f:44.f;
-    constexpr float front=-18.7f,back=-43.2f;
+    constexpr float front=hotelFront,back=hotelBack,lobbyTop=4.35f,lobbyBack=front-3.85f;
     const float building=(front+back)*.5f;
-    a.cube(wall,{0,height*.5f-.19f,building},{49.f,height+.40f,back*-1.f+front+.12f},tone);
-    a.obstacle({0,height*.5f,building},{49.f,height,front-back});
-    a.rounded(FoundryStone,{0,2.6f,front-.13f},{51.9f,5.5f,.66f},tone);
+    a.cube(wall,{0,(height+lobbyTop)*.5f,building},{49.f,height-lobbyTop,front-back},tone);
+    a.obstacle({0,(height+lobbyTop)*.5f,building},{49.f,height-lobbyTop,front-back});
+    const float wingWidth=24.5f-hotelPortalHalf;
+    for (const float side:{-1.f,1.f}) {
+        const float x=side*(hotelPortalHalf+wingWidth*.5f);
+        a.cube(wall,{x,lobbyTop*.5f,building},{wingWidth,lobbyTop+.01f,front-back},tone);
+        a.obstacle({x,lobbyTop*.5f,building},{wingWidth,lobbyTop,front-back});
+        a.rounded(FoundryStone,{x+side*.725f,2.6f,front-.13f},{wingWidth+1.45f,5.5f,.66f},tone);
+    }
+    a.cube(wall,{0,lobbyTop*.5f,(lobbyBack+back)*.5f},
+        {hotelPortalHalf*2.f,lobbyTop,lobbyBack-back},tone);
+    a.obstacle({0,lobbyTop*.5f,(lobbyBack+back)*.5f},{hotelPortalHalf*2.f,lobbyTop,lobbyBack-back});
+    a.rounded(FoundryStone,{0,4.87f,front-.13f},{hotelPortalHalf*2.f,1.05f,.66f},tone);
     a.rounded(TowerBand,{0,5.76f,building},{50.25f,.82f,front-back+1.37f},tone);
     a.rounded(TowerBand,{0,height-.32f,building},{50.4f,.74f,front-back+1.48f},tone);
     if (regent) {
@@ -64,6 +75,7 @@ void cityHotel(Art& a,const CityDestination& site) {
         }
     }
     for (int bay=-6;bay<=6;++bay) {
+        if (std::abs(bay)<=1) continue;
         const float x=float(bay)*3.58f;
         windowBay(a,{x,2.47f,front+.18f},3.09f,4.06f,0.f,unsigned(bay+8),trim);
     }
@@ -92,6 +104,48 @@ void cityHotel(Art& a,const CityDestination& site) {
     nameboard(a,"DROP OFF",{21.86f,1.29f,-1.05f},2.04f,.38f);
     nameboard(a,"EXIT",{-21.86f,1.29f,-1.05f},1.65f,.38f);
     for (float side:{-1.f,1.f}) a.cube(Steel,{side*21.86f,.55f,-1.05f},{.13f,1.10f,.13f},trim);
+}
+
+void hotelEntrance(Art& a,const CityDestination& site) {
+    const bool regent=site.design==0u;
+    const Color metal=regent?Color{.99f,.74f,.43f,1}:Color{.83f,.83f,.72f,1};
+    const Color stone=regent?Color{.87f,.79f,.66f,1}:Color{.71f,.81f,.81f,1};
+    const Color light=gfx::lightColorTemperature(regent?2950.f:3350.f);
+    constexpr float portal=hotelFront+.19f,doors=hotelFront-.77f;
+    a.rounded(FoundryStone,{0,.073f,hotelFront-1.10f},{8.44f,.14f,5.21f},stone);
+    a.cube(FoundryStone,{0,2.07f,hotelFront-3.81f},{8.42f,4.12f,.09f},stone);
+    a.rounded(AnodizedTrim,{0,3.98f,portal},{8.20f,.57f,.37f},metal);
+    a.rounded(Charcoal,{0,3.98f,portal+.19f},{7.97f,.46f,.07f});
+    lettering(a,AmberLamp,regent?"THE REGENT":"RIVERSIDE GRAND",{0,3.98f,portal+.238f},
+        {1,0,0},{0,1,0},.045f,metal);
+    for (float side:{-1.f,1.f}) {
+        a.rounded(FoundryStone,{side*3.94f,1.96f,portal},{.45f,3.90f,.47f},stone);
+        a.rounded(AnodizedTrim,{side*3.70f,1.96f,portal+.095f},{.15f,3.83f,.30f},metal);
+        a.cube(WarmDiffuser,{side*3.70f,1.96f,portal+.252f},{.040f,3.32f,.022f},warmWhite);
+        // A fixed sidelight flanks the two pairs of glazed doors.
+        a.cube(ArchitecturalGlass,{side*3.03f,1.88f,doors},{1.19f,3.45f,.046f},{.86f,.88f,.86f,1});
+        for (const float x:{2.405f,3.64f})
+            a.rounded(AnodizedTrim,{side*x,1.90f,doors},{.071f,3.57f,.12f},metal);
+        a.rounded(AnodizedTrim,{side*2.08f,2.53f,hotelFront-3.72f},{.18f,.91f,.19f},metal);
+        a.cube(WarmDiffuser,{side*2.08f,2.53f,hotelFront-3.604f},{.096f,.69f,.038f},warmWhite);
+    }
+    for (float x:{-1.79f,-.60f,.60f,1.79f}) {
+        a.cube(ArchitecturalGlass,{x,1.858f,doors},{1.11f,3.37f,.044f},{.94f,.92f,.88f,1});
+        for (const float edge:{-.575f,.575f})
+            a.rounded(AnodizedTrim,{x+edge,1.855f,doors},{.038f,3.42f,.107f},metal);
+        a.rounded(AnodizedTrim,{x,1.21f,doors+.088f},{.68f,.048f,.088f},metal);
+    }
+    for (float y:{.16f,3.57f})
+        a.rounded(AnodizedTrim,{0,y,doors},{7.36f,.076f,.127f},metal);
+    a.obstacle({0,1.86f,doors},{7.36f,3.50f,.12f});
+    a.rounded(regent?CopperPanel:BridgeSteel,{0,3.70f,hotelFront-2.27f},{7.7f,.17f,2.92f},metal);
+    for (float x:{-2.78f,0.f,2.78f}) {
+        a.cyl(WarmDiffuser,{x,3.603f,hotelFront-1.93f},{.27f,.045f,.27f},warmWhite);
+        a.art.hotelEntranceLights.push_back(unsigned(a.art.lights.size()));
+        a.art.lights.push_back(stripLight({x,3.57f,hotelFront-1.93f},{0,-1,.27f},{.24f,0,0},.09f,
+            405.f,9.f,.43f,1.12f,light));
+    }
+    a.rounded(Charcoal,{0,.151f,hotelFront-1.48f},{3.74f,.025f,3.96f},{.68f,.33f,.27f,1});
 }
 
 void cityMall(Art& a,const CityDestination& site) {
@@ -176,6 +230,7 @@ void buildCityDestinations(Art& a,const CityLayout& city) {
         });
         const float yaw=std::atan2(site.outward.x,site.outward.z);
         if (site.kind==DestinationKind::Hotel) {
+            placeParcel(a,plot,SceneryLayer::Buildings,[&] { hotelEntrance(a,site); });
             markBuilding(a,city,site,0.f,-30.8f,49.f,24.5f,site.at(0.f,-18.48f));
             a.art.reflectionBoxes.push_back({site.at(0.f,-30.8f)+V3{0,18.f,0},{24.5f,18.f,12.25f},yaw,
                 {.37f,.42f,.45f,1},.33f});

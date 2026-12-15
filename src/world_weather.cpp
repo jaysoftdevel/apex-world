@@ -15,7 +15,7 @@ constexpr std::array<Forecast,unsigned(Weather::Count)> forecasts{{
     {"Heavy rain",.95f,1.f,.56f,8.3f,42.f,102.f},
     {"Sea fog",.47f,0.f,.93f,1.1f,56.f,116.f}
 }};
-constexpr double transition=11.;
+constexpr double transition=18.;
 
 #ifndef NDEBUG
 struct TimePreset {
@@ -50,7 +50,7 @@ float smooth(float x) {
 }
 
 float wetnessTarget(float rain) {
-    return rain>.001f?rf::clamp(.26f+.98f*rain):0.f;
+    return rf::clamp(.26f*smooth(rain/.16f)+.98f*rain);
 }
 
 const V3 celestialEast{std::cos(.54f),0.f,std::sin(.54f)};
@@ -105,7 +105,7 @@ void WorldWeather::updateForecast() {
 WeatherFrame WorldWeather::sample() const {
     const auto& a=forecasts[unsigned(previous_)];
     const auto& b=forecasts[unsigned(current_)];
-    const float t=smooth(float(age_/transition));
+    const float t=smooth(float(age_/std::min(transition,length_)));
     const float wind=rf::mix(a.wind,b.wind,t);
     const float heading=-.68f+.27f*std::sin(float(seconds_*.0107))+.18f*std::sin(float(seconds_*.061));
     const double start=offset_+dayDuration;
@@ -143,15 +143,16 @@ void WorldWeather::advance(double seconds) {
     if (!std::isfinite(seconds) || seconds<=0.) return;
     while (seconds>0.) {
         const double untilEvent=std::min(seconds,length_-age_);
+        const double blendDuration=std::min(transition,length_);
         // Once the blend is complete, the wetness target and rate stay constant until the next event.
-        const double dt=age_<transition?std::min({untilEvent,transition-age_,1.0}):untilEvent;
+        const double dt=age_<blendDuration?std::min({untilEvent,blendDuration-age_,.25}):untilEvent;
         const auto& a=forecasts[unsigned(previous_)];
         const auto& b=forecasts[unsigned(current_)];
-        const float t=smooth(float((age_+dt*.5)/transition));
+        const float t=smooth(float((age_+dt*.5)/blendDuration));
         const float rain=rf::mix(a.rain,b.rain,t);
         const float cloud=rf::mix(a.cloud,b.cloud,t);
         const float target=wetnessTarget(rain);
-        const float rate=rain>.001f?.029f+.079f*rain:.010f+.018f*(1.f-cloud);
+        const float rate=rf::mix(.010f+.018f*(1.f-cloud),.029f+.079f*rain,smooth(rain/.16f));
         wetness_=rf::mix(target,wetness_,float(std::exp(-dt*rate)));
         seconds_+=dt;
         age_+=dt;

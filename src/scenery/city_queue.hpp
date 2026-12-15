@@ -50,7 +50,7 @@ struct CityVisuals {
     }
 
     Grid::iterator nextReadAheadCell(V3 eye,const rf::CullingFrustum& guard) {
-        constexpr float reach=1500.f,halfCell=.5f*cellSize;
+        constexpr float reach=3000.f,halfCell=.5f*cellSize;
         constexpr int horizontalPlanes=0b000011;
         const auto [lowX,lowZ]=cellAt(eye-V3{reach,0.f,reach});
         const auto [highX,highZ]=cellAt(eye+V3{reach,0.f,reach});

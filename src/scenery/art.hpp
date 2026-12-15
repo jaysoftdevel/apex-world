@@ -21,6 +21,12 @@ private:
 
 public:
     static constexpr float walkCellSize=24.f;
+    static constexpr std::size_t stagedVertices=(3u*1024u*1024u/sizeof(gfx::Vertex)/3u)*3u;
+    struct ClusterMesh {
+        Mesh vertices;
+        SceneryLayer layer;
+        unsigned finish, buildingLod;
+    };
     std::array<MeshBuilder,Count> bucket;
     std::array<gfx::Material,Count> finish;
     WorldArt art;
@@ -66,9 +72,11 @@ public:
     unsigned buildingTile(V3 position);
     MeshBuilder& buildingSilhouette(unsigned tile) { return buildingSilhouettes_[tile]; }
     void finishBuildingLods();
-    void upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool indexTerrain=false,unsigned buildingLod=~0u);
+    void upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool indexTerrain=false,
+                unsigned buildingLod=~0u,gfx::IndexedTriangles* indexedInAdvance=nullptr);
     static std::pair<V3,V3> limits(const Mesh& vertices);
     void flush(SceneryLayer layer=SceneryLayer::Main,bool terrainTile=false,unsigned buildingLod=~0u);
+    ClusterMesh takeClusterBatch();
     void finishClusterBatch();
     void finishClusters();
     void indexStreetWalks();

@@ -470,7 +470,42 @@ void highwayNetwork(Art& art,const CityLayout& city) {
     const auto lampTint=gfx::lightColorTemperature(3050.f);
     for (unsigned index=0;index<road.sections().size();++index) {
         const auto& section=road.sections()[index];
-        if (!section.mainline()) continue;
+        if (!section.mainline()) {
+            const V3 up{0,1,0};
+            const float side=section.entrance?-1.f:1.f;
+            constexpr float height=4.9f;
+            constexpr Color galvanized{.64f,.69f,.73f,1};
+            const float length=section.length();
+            const unsigned poles=std::max(1u,unsigned(length/41.f));
+            for (unsigned pole=0;pole<poles;++pole) {
+                const float s=(float(pole)+.5f)*length/float(poles);
+                if (!road.hasBarrier(index,s,side)) continue;
+                const auto station=section.at(s);
+                const auto outward=station.right*side;
+                const auto foot=station.at(section.edge(station,side)+side*Highway::barrierCenterOffset);
+                const auto head=foot+up*height-outward*.82f;
+                if (!clearAboveRoad(road,foot,height+.14f,index) ||
+                    !clearAboveRoad(road,head-up*height,height+.14f,index)) continue;
+                const auto forward=rf::cross(station.right,up);
+                const float yaw=std::atan2(forward.x,forward.z);
+                const unsigned appearance=art.roadsideProp(foot+up*2.88f,{.14f,4.14f,.14f},yaw,
+                    RoadsideKind::StreetLight,true);
+                const auto first=art.art.batches.size();
+                art.repeatedBevel(Galvanized,foot+up*2.88f,{.14f,4.14f,.14f},galvanized,yaw);
+                art.repeatedBevel(Galvanized,head+outward*.44f,{.94f,.088f,.10f},galvanized,yaw);
+                art.repeatedBevel(Charcoal,head,{.38f,.123f,.54f},{.71f,.76f,.81f,1},yaw);
+                art.repeatedBevel(WarmDiffuser,head-up*.068f,{.29f,.026f,.44f},{.97f,.92f,.82f,1},yaw);
+                art.art.batches.back().lampDiffuser=true;
+                for (auto part=first;part<art.art.batches.size();++part)
+                    art.art.batches[part].roadsideSign=appearance;
+                auto lamp=stripLight(head-up*.102f,V3{0,-1,0}-outward*.48f,forward*.22f,.085f,
+                    1370.f,32.f,.55f,1.15f,lampTint);
+                lamp.castShadow=false;
+                lamp.contactShadowReach=lamp.fogScattering=0.f;
+                art.roadsideLight(lamp,appearance,true);
+            }
+            continue;
+        }
         // Drainage shoulders collect narrow streaks of rainwater.
         for (float s=31.f;s<section.length()-31.f;s+=36.f) {
             const unsigned seed=unsigned(s)*3109u+index*2683u;
@@ -513,12 +548,7 @@ void highwayNetwork(Art& art,const CityLayout& city) {
             const Color galvanized{.64f,.69f,.73f,1};
             const auto appearance=art.roadsideProp(station.center+up*4.235f,{.22f,6.83f,.22f},yaw,
                 RoadsideKind::StreetLight);
-            const auto opticalId=motorwayLampBase+std::uint64_t(appearance)*5u;
-            auto distant=gfx::spotLightLumens(mast,{0.f,-1.f,0.f},3400.f,51.f,.88f,1.42f,lampTint);
-            distant.shadowId=opticalId;
-            distant.contactShadowReach=distant.fogScattering=0.f;
-            MotorwayLamp motorway{distant,{},appearance};
-            unsigned opticalIndex=0;
+            const auto opticalId=motorwayLampBase+std::uint64_t(appearance)*2u;
             art.beam(Galvanized,station.center+up*.82f,mast,.155f,.175f,galvanized);
             for (const float side:{-1.f,1.f}) {
                 const auto head=mast+station.right*(side*3.1f)+up*.37f;
@@ -527,25 +557,15 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                 art.pipe(Galvanized,arm,.066f,galvanized);
                 art.rounded(Charcoal,head,{.56f,.151f,1.22f},{.71f,.76f,.81f,1},yaw);
                 art.cube(WarmDiffuser,head-up*.088f,{.42f,.032f,1.03f},{.98f,.95f,.84f,1},yaw);
-                auto lamp=stripLight(head-up*.14f,station.right*(side*.63f)-up,forward*.43f,.16f,
-                    3250.f,55.f,.53f,1.24f,lampTint);
+                auto lamp=stripLight(head-up*.14f,station.right*(side*.58f)-up,forward*.43f,.16f,
+                    4300.f,112.f,.57f,1.486f,lampTint);
+                lamp.spotPattern=gfx::SpotPattern::Roadway;
+                lamp.shadowId=opticalId+unsigned(side>0.f);
                 lamp.castShadow=false;
+                lamp.contactShadowReach=0.f;
+                lamp.fogScattering=.18f;
                 art.roadsideLight(lamp,appearance,true);
-                // Longitudinal optics light the carriageway ahead and behind the mast.
-                // A separate downlight retains the shorter, wide pool around the median.
-                for (const float direction:{-1.f,1.f}) {
-                    const auto aim=section.at(section.station(s+direction*80.f)).at(side*Highway::laneCenter(1u));
-                    const auto along=rf::normalized(aim-lamp.position);
-                    // Opposing beams overlap between masts. Budget each optic for that shared area.
-                    auto beam=stripLight(lamp.position,along,forward*.35f,.13f,
-                        1560.f,lamp.radius*2.f,.092f,.207f,lampTint);
-                    beam.castShadow=false;
-                    beam.contactShadowReach=beam.fogScattering=0.f;
-                    beam.shadowId=opticalId+1u+opticalIndex;
-                    motorway.beams[opticalIndex++]=beam;
-                }
             }
-            art.art.motorwayLamps.push_back(motorway);
             art.flushRoadside(appearance);
         }
     }

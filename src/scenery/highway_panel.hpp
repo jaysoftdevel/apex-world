@@ -22,6 +22,6 @@ private:
     std::vector<unsigned char> image_;
 };
 
-void lightHighwaySign(Art&,const RoadPanel&,bool overhead,unsigned owner=~0u);
+void lightHighwaySign(Art&,const RoadPanel&,bool overhead,unsigned owner=~0u,float output=1.f);
 
 } // namespace relay::scenery

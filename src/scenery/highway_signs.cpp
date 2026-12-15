@@ -6,7 +6,7 @@
 
 namespace relay::scenery {
 
-void lightHighwaySign(Art& art,const RoadPanel& panel,bool overhead,unsigned owner) {
+void lightHighwaySign(Art& art,const RoadPanel& panel,bool overhead,unsigned owner,float output) {
     const V3 up{0,1,0};
     const auto fixture=[&](float x) {
         const V3 back=panel.at(x,-panel.height*.52f);
@@ -17,7 +17,7 @@ void lightHighwaySign(Art& art,const RoadPanel& panel,bool overhead,unsigned own
         const float yaw=std::atan2(facing.x,facing.z);
         art.rounded(SignHousing,head,{.264f,.159f,.232f},{.68f,.71f,.72f,1},yaw);
         art.rounded(WarmDiffuser,head+facing*.102f,{.154f,.080f,.037f},{1.f,.94f,.87f,1},yaw);
-        auto light=gfx::spotLightLumens(head+facing*.16f,facing,overhead?52.f:20.f,
+        auto light=gfx::spotLightLumens(head+facing*.16f,facing,(overhead?52.f:20.f)*output,
             overhead?7.f:4.4f,.42f,.83f,gfx::lightColorTemperature(4050.f));
         light.sourceRadiusMetres=.064f;
         light.contactShadowReach=light.fogScattering=0.f;
@@ -84,14 +84,14 @@ void highwayGuideSigns(Art& art,const Highway& highway) {
             return std::abs(road.ring()?std::remainder(distance,road.length()):distance)<31.f;
         });
     };
-    const auto gantryFits=[&](unsigned index,const HighwayStation& at,V3 normal) {
+    const auto gantryFits=[&](unsigned index,const HighwayStation& at,V3 normal,float height=8.35f) {
         const auto& road=sections[index];
         const auto a=support(road,at,-1.f),b=support(road,at,1.f);
         const unsigned steps=unsigned(std::ceil(rf::flatDistance(a,b)/1.20f));
         for (unsigned i=0;i<=steps;++i) {
             const auto foot=rf::mix(a,b,float(i)/float(steps));
             for (float depth:{-2.f,0.f,2.f})
-                if (!clearAboveRoad(highway,foot+normal*depth,8.35f,index)) return false;
+                if (!clearAboveRoad(highway,foot+normal*depth,height,index)) return false;
         }
         return true;
     };
@@ -293,6 +293,44 @@ void highwayGuideSigns(Art& art,const Highway& highway) {
     for (unsigned index=0;index<sections.size();++index) {
         const auto& ramp=sections[index];
         if (ramp.mainline() || !ramp.entrance || ramp.connector()) continue;
+        const auto& host=sections[ramp.mergeHighway];
+        const auto route=highwayRouteNumber(host);
+        const auto destination=highwayDestination(host,ramp.mergeDistance,ramp.mergeSide);
+        const auto direction=std::string_view(destination).substr(route.size()+1u);
+        bool gatePlaced=false;
+        for (float distance=8.f;distance<=std::min(57.f,ramp.length()*.38f);distance+=3.f) {
+            if (!highway.hasBarrier(index,distance,-1.f) || !highway.hasBarrier(index,distance,1.f)) continue;
+            const auto at=ramp.at(distance);
+            const auto normal=rf::cross(up,at.right);
+            const auto left=support(ramp,at,1.f),right=support(ramp,at,-1.f);
+            float highest=std::max({left.y,right.y,at.center.y});
+            for (float step:{-2.f,2.f}) highest=std::max(highest,ramp.at(distance+step).center.y);
+            const float top=highest+7.48f;
+            if (!gantryFits(index,at,normal,top-std::min(left.y,right.y)+.24f)) continue;
+            foundation(left,normal,top-left.y+.05f);
+            foundation(right,normal,top-right.y+.05f);
+            const V3 first{left.x,top,left.z},last{right.x,top,right.z};
+            art.beam(Galvanized,first,last,.22f,.19f,zinc);
+            const auto board=(first+last)*.5f-up*.78f+normal*.20f;
+            constexpr float width=4.34f,height=1.22f;
+            for (float side:{-.36f,.36f}) {
+                const V3 hanger=at.right*(width*side);
+                art.beam(Galvanized,board+hanger-up*.51f-normal*.19f,
+                    board+hanger+up*.82f-normal*.19f,.069f,.097f,brace);
+            }
+            HighwayPanel panel(art,board,normal,width,height);
+            panel.text(route,-.40f,.236f,.343f);
+            panel.text(direction,-.40f,-.250f,.320f);
+            panel.arrow(1.46f,0.f,up,.76f);
+            panel.publish();
+            lightHighwaySign(art,panel.face(),true,~0u,.55f);
+            art.art.highwayGuideSigns.push_back({right,normal,distance,
+                board.y-highest-.52f*height-.29f-.08f,index,HighwayGuideKind::EntranceGate});
+            gatePlaced=true;
+            break;
+        }
+        if (gatePlaced) continue;
+        // A verge panel preserves the route guidance if an overpass leaves too little headroom.
         for (float distance:{5.f,8.f,11.f,15.f,20.f}) {
             if (!highway.hasBarrier(index,distance,-1.f)) continue;
             const auto at=ramp.at(distance);
@@ -302,7 +340,7 @@ void highwayGuideSigns(Art& art,const Highway& highway) {
             const unsigned owner=breakablePost(foot,normal,2.95f,.19f);
             signPost(art,foot,2.48f,false);
             HighwayPanel panel(art,foot+up*2.48f-at.right*.19f,normal,1.95f,.93f);
-            panel.text(highwayDestination(sections[ramp.mergeHighway],ramp.mergeDistance,ramp.mergeSide),0.f,.205f,.172f);
+            panel.text(destination,0.f,.205f,.172f);
             panel.text("ENTRANCE",-.19f,-.15f,.205f);
             panel.arrow(.63f,-.118f,up,.33f);
             panel.publish(owner);

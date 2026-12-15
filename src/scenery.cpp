@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <frontier/jobs.hpp>
 #include <frontier/platform.hpp>
 #include <jsd/assets.hpp>
 #include <limits>
@@ -173,9 +174,17 @@ using scenery::Art;
 using scenery::CityVisuals;
 
 struct CityBuild::Impl {
+    struct PreparedMesh {
+        Art::ClusterMesh batch;
+        gfx::IndexedTriangles indexed;
+        V3 low,high;
+    };
     CityVisuals deferred;
     Art art;
     CityVisuals::Grid::iterator active=deferred.cells.end();
+    const bool parallelPreparation=rf::availableHardwareThreads()>=4u;
+    std::deque<std::future<PreparedMesh>> prepared;
+    std::unique_ptr<rf::Jobs> preparationWorkers;
 
     Impl(gfx::Renderer& renderer,const OpenWorld& world,V3 start,const LoadingProgress& loading,
          CityRenderDispatch dispatch)
@@ -188,6 +197,29 @@ struct CityBuild::Impl {
     }
 
     using Cluster=CityVisuals::Grid::iterator;
+
+    void publishPrepared() {
+        auto mesh=prepared.front().get();
+        prepared.pop_front();
+        auto& batch=mesh.batch;
+        art.upload(batch.vertices,batch.finish,batch.layer,mesh.low,mesh.high,false,batch.buildingLod,&mesh.indexed);
+    }
+
+    void stageCluster() {
+        const auto vertices=art.clusters.begin()->second.size();
+        if (vertices<96u || vertices>Art::stagedVertices || !parallelPreparation) {
+            art.finishClusterBatch();
+            return;
+        }
+        if (!preparationWorkers)
+            preparationWorkers=std::make_unique<rf::Jobs>(2u);
+        // The worker owns just this vertex array. The scene and renderer remain on their owning thread.
+        prepared.push_back(preparationWorkers->submit([batch=art.takeClusterBatch()]() mutable {
+            const auto [low,high]=Art::limits(batch.vertices);
+            auto indexed=gfx::indexTriangleSoup(batch.vertices);
+            return PreparedMesh{std::move(batch),std::move(indexed),low,high};
+        }));
+    }
 
     void publishTerrain() {
         for (const unsigned tile:art.builtTerrainTiles) {
@@ -210,6 +242,7 @@ struct CityBuild::Impl {
     }
 
     void warm(V3 center,float radius,const LoadingProgress& loading) {
+        while (!prepared.empty()) publishPrepared();
         std::size_t total=0, finished=0;
         if (loading) {
             for (auto cluster=deferred.cells.begin();cluster!=deferred.cells.end();++cluster)
@@ -247,14 +280,18 @@ CityBuild::~CityBuild()=default;
 
 WorldArt& CityBuild::world() { return impl_->art.art; }
 
-std::size_t CityBuild::pendingClusters() const { return impl_->deferred.cells.size(); }
+std::size_t CityBuild::pendingClusters() const { return impl_->deferred.cells.size()+impl_->prepared.size(); }
 
 bool CityBuild::advance(V3 eye,std::span<const V3> ahead,const rf::CullingFrustum* textureGuard) {
     auto& state=*impl_;
     const auto end=state.deferred.cells.end();
     const auto deadline=std::chrono::steady_clock::now()+std::chrono::microseconds(1250);
+    const auto first=world().batches.size();
+    while (!state.prepared.empty() && std::chrono::steady_clock::now()<deadline &&
+           state.prepared.front().wait_for(std::chrono::seconds(0))==std::future_status::ready)
+        state.publishPrepared();
     if (state.active==end) {
-        constexpr float viewReach=690.f,forecastReach=552.f,firstPenalty=22.f,stepPenalty=12.f;
+        constexpr float viewReach=1380.f,forecastReach=1104.f,firstPenalty=22.f,stepPenalty=12.f;
         V3 low{eye.x-viewReach,0.f,eye.z-viewReach},high{eye.x+viewReach,0.f,eye.z+viewReach};
         float reach=forecastReach-firstPenalty;
         for (const auto point:ahead) {
@@ -289,18 +326,19 @@ bool CityBuild::advance(V3 eye,std::span<const V3> ahead,const rf::CullingFrustu
         // Fill distant visible cells only after the nearer view and road work.
         if (state.active==end && textureGuard) state.active=state.deferred.nextReadAheadCell(eye,*textureGuard);
     }
-    if (state.active==end) return false;
-    const auto first=world().batches.size();
-    auto& jobs=state.active->second.jobs;
-    for (unsigned i=0;i<48u && !jobs.empty() && std::chrono::steady_clock::now()<deadline;++i) {
-        if (jobs.front()(false)) jobs.pop_front();
-    }
-    if (jobs.empty()) {
-        for (unsigned i=0;i<24u && !state.art.clusters.empty();++i) {
-            if (std::chrono::steady_clock::now()>=deadline) break;
-            state.art.finishClusterBatch();
+    if (state.active!=end) {
+        auto& jobs=state.active->second.jobs;
+        for (unsigned i=0;i<48u && !jobs.empty() && std::chrono::steady_clock::now()<deadline;++i) {
+            if (jobs.front()(false)) jobs.pop_front();
         }
-        if (state.art.clusters.empty()) state.finish(state.active);
+        if (jobs.empty()) {
+            constexpr std::size_t maxPrepared=6;
+            for (unsigned i=0;i<24u && !state.art.clusters.empty() && state.prepared.size()<maxPrepared;++i) {
+                if (std::chrono::steady_clock::now()>=deadline) break;
+                state.stageCluster();
+            }
+            if (state.art.clusters.empty()) state.finish(state.active);
+        }
     }
     if (world().batches.size()==first) return false;
     world().indexNewBatches();
