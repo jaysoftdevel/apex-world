@@ -12,11 +12,14 @@ struct RoadLeg {
 };
 
 struct CarriagewayPoint { unsigned section; float station,side; };
+struct RouteEndpoint { RoadPoint road; int direction{}; };
 float distanceAhead(const HighwaySection&,CarriagewayPoint from,CarriagewayPoint to);
 
 std::vector<RoadLeg> shortestRoute(const CityLayout&,RoadPoint from,RoadPoint to,
                                    const std::optional<HighwayContact>& deck);
-std::vector<float> shortestDistances(const CityLayout&,RoadPoint from,std::span<const RoadPoint> destinations,
-                                     const std::optional<HighwayContact>& deck);
+std::vector<RoadLeg> fastestRoute(const CityLayout&,RouteEndpoint from,RouteEndpoint to,
+                                  const std::optional<HighwayContact>& deck);
+std::vector<float> fastestRouteDistances(const CityLayout&,RouteEndpoint from,std::span<const RouteEndpoint> destinations,
+                                         const std::optional<HighwayContact>& deck);
 
 } // namespace relay::route_detail

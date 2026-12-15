@@ -37,7 +37,11 @@ struct CityStreet {
     int rampDirection{}; // Positive is away from the city junction, negative is toward it.
     bool outskirts{};
     bool plannedNeighborhood{};
+    enum class AirportAccess { Public, Freight, Closed };
     bool airportAccess{},airportExpress{};
+    AirportAccess access=AirportAccess::Public;
+    V3 circle{};
+    float circleRadius{},circleBearing{};
 
     V3 at(float distance,float offset=0.f) const;
     V3 tangent(float distance) const;
@@ -46,7 +50,8 @@ struct CityStreet {
     void bend(float startTrim,float endTrim,float sweep,float sBend);
     float circuitWeight(float along) const;
     float vergeWidth(float along,float offset) const;
-    bool curved() const { return !curveStations.empty(); }
+    bool curved() const { return circleRadius>0.f || !curveStations.empty(); }
+    int travelDirection() const { return circleRadius>0.f?1:rampDirection; }
 
     unsigned lanesPerDirection() const {
         if (kind==StreetKind::Avenue) return halfWidth>=13.35f?3u:2u;
@@ -58,7 +63,7 @@ struct CityStreet {
     }
     // Positive offsets are screen-right for travel from junctions[0] to junctions[1].
     float laneCenter(bool forward,unsigned laneFromCenter) const {
-        if (rampDirection) return 0.f;
+        if (travelDirection()) return 0.f;
         return (forward?1.f:-1.f)*(float(std::min(laneFromCenter,lanesPerDirection()-1))+.5f)*laneWidth();
     }
     V3 heading(float station,bool forward) const {
@@ -215,7 +220,7 @@ struct FuelSite {
 
 class CityLayout final : public TerrainSurface {
 public:
-    static constexpr unsigned originalFuelCount=4;
+    static constexpr unsigned originalFuelCount=4,publishedFuelCount=12;
     static constexpr float waterLevel=-1.72f;
 
     CityLayout();
@@ -233,6 +238,7 @@ public:
     const auto& pools() const { return pools_; }
     const auto& motorwayApproaches() const { return motorwayApproaches_; }
     const auto& bounds() const { return bounds_; }
+    const auto& roundabouts() const { return roundabouts_; }
     const auto& streetBounds() const { return streetBounds_; }
     const Highway& highway() const { return highway_; }
     const auto& garages() const { return garages_; }
@@ -261,7 +267,7 @@ public:
     float roadClearance(V3 position) const;
     float sidewalkClearance(V3 position) const;
     CityPaving paving(float x,float z) const;
-    RoadPoint nearestRoad(V3 position) const;
+    RoadPoint nearestRoad(V3 position,bool publicOnly=false) const;
     V3 roadPosition(RoadPoint point) const;
     std::pair<V3,V3> recoveryPoint(V3 position,V3 preferredHeading={}) const;
     std::pair<V3,V3> closestStreetRecovery(V3 position,V3 preferredHeading={}) const;
@@ -272,7 +278,7 @@ public:
 
 private:
     static constexpr float cellSize=56.f;
-    static constexpr rf::AABB bounds_{{-3780.f,-14.f,-3780.f},{3780.f,285.f,3780.f}};
+    static constexpr rf::AABB bounds_{{-4536.f,-14.f,-4536.f},{4536.f,285.f,4536.f}};
     static constexpr int columns=int((bounds_.hi.x-bounds_.lo.x)/cellSize)+1;
     static constexpr int rows=int((bounds_.hi.z-bounds_.lo.z)/cellSize)+1;
     rf::AABB streetBounds_{};
@@ -300,6 +306,7 @@ private:
     void extendStreetNetwork(std::span<const std::vector<V3>> rampRunways);
     unsigned addRuralRoads();
     void addAirportRoads(unsigned ashFord);
+    void addAirportTurnarounds();
     void addAirportInterchange();
     void addBeltwayInterchanges();
     void buildRiver();
@@ -310,6 +317,7 @@ private:
     GroundLocation locate(float x,float z,bool includeSidewalk=false,float* pavedEdge=nullptr) const;
     void placeFuelSites();
     void placeRegionalServices();
+    void placeOuterFuelStops();
     void placeDestinations();
     void indexGarage(unsigned id);
     void indexFuel(unsigned id);
@@ -326,6 +334,7 @@ private:
     std::vector<std::array<ApproachMarkings,2>> roadMarkings_;
     unsigned frontageStreetBegin_{},frontageStreetEnd_{};
     RoadPoint airportArrival_{};
+    std::vector<std::pair<V3,float>> roundabouts_;
     unsigned airportParkwayEnd_{};
     struct RiverReach {
         std::vector<unsigned> spans;

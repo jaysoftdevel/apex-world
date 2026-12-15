@@ -56,6 +56,10 @@ float CityStreet::alongAt(float chordPosition) const {
 }
 
 V3 CityStreet::tangent(float distance) const {
+    if (circleRadius>0.f) {
+        const float angle=circleBearing-distance/circleRadius;
+        return {std::sin(angle),direction.y,-std::cos(angle)};
+    }
     if (!curved()) return direction;
     return direction+side*curve(chordAt(distance))[1];
 }
@@ -67,6 +71,10 @@ V3 CityStreet::lateral(float distance) const {
 }
 
 V3 CityStreet::at(float distance,float offset) const {
+    if (circleRadius>0.f) {
+        const float angle=circleBearing-distance/circleRadius,radius=circleRadius+offset;
+        return {circle.x+radius*std::cos(angle),start.y+direction.y*distance,circle.z+radius*std::sin(angle)};
+    }
     if (!curved()) return start+direction*distance+side*offset;
     const float station=chordAt(distance);
     const auto shape=curve(station);
@@ -76,6 +84,12 @@ V3 CityStreet::at(float distance,float offset) const {
 }
 
 StreetProjection CityStreet::project(V3 position) const {
+    if (circleRadius>0.f) {
+        const auto relative=position-circle;
+        const float angle=std::atan2(relative.z,relative.x);
+        const float distance=std::remainder(circleBearing-angle,2.f*rf::pi)*circleRadius;
+        return {distance,std::hypot(relative.x,relative.z)-circleRadius};
+    }
     const V3 delta=position-start;
     const float longitudinal=delta.x*direction.x+delta.z*direction.z;
     const float transverse=rf::dot(delta,side);

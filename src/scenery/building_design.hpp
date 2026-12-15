@@ -5,6 +5,7 @@
 namespace relay::scenery {
 
 enum class BuildingKind { House, Rowhouse, Apartments, Shop, Workshop, Office, Tower };
+enum class BuildingCharacter { Existing, Civic, HighStreet, Foundry, Waterfront, Terrace, Garden, Rural };
 enum class TowerStyle { Standard, Braced, Finned, OpenCrown };
 enum class RoofForm { Flat, Terrace, Gable, Hip, Shed, Sawtooth, Saltbox, Gambrel, Butterfly, Mansard, Count };
 static_assert(std::tuple_size_v<decltype(WorldArt::buildingRoofForms)> == static_cast<unsigned>(RoofForm::Count));
@@ -24,6 +25,7 @@ struct BuildingDesign {
     TowerStyle towerStyle=TowerStyle::Standard;
     RoofPlan roof;
     unsigned facadeOrdinal{};
+    BuildingCharacter character=BuildingCharacter::Existing;
 
     float height() const { return base+floorHeight*float(floors); }
 };

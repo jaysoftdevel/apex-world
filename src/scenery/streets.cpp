@@ -88,12 +88,13 @@ void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigne
         gfx::lightColorTemperature(3050.f),gfx::lightColorTemperature(2710.f),
         gfx::lightColorTemperature(4010.f),gfx::lightColorTemperature(4600.f),gfx::lightColorTemperature(2880.f)
     };
-    const auto lampColor=districtLampColors[unsigned(district)];
-    const Finish diffuser=district==District::Eastbank?CoolDiffuser:
+    const bool airportRoad=street.airportAccess;
+    const auto lampColor=airportRoad?gfx::lightColorTemperature(3920.f):districtLampColors[unsigned(district)];
+    const Finish diffuser=airportRoad?NeutralDiffuser:district==District::Eastbank?CoolDiffuser:
         district==District::Civic?NeutralDiffuser:WarmDiffuser;
     const float lightsStart=std::min(city.junctions()[street.junctions[0]].radius+4.5f,street.length*.50f);
     const float lightsEnd=std::max(street.length-city.junctions()[street.junctions[1]].radius-4.2f,street.length*.50f);
-    const float lightsSpacing=orchard?71.f:broad?24.f:29.f;
+    const float lightsSpacing=street.airportExpress?33.f:airportRoad?24.f:orchard?71.f:broad?24.f:29.f;
     for (float s=lightsStart;s<=lightsEnd+.01f;s+=lightsSpacing) {
         float side=(id+unsigned(std::lround((s-lightsStart)/lightsSpacing)))%2u?1.f:-1.f;
         const auto lampOffset=[&](float flank) {
@@ -105,7 +106,10 @@ void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigne
         };
         auto foot=lampFoot(side);
         const auto safePole=[&](V3 base) {
-            return city.roadClearance(base)>.81f && !city.occupiesService(base,.7f) &&
+            const bool clearService=airportRoad?
+                (airport::toLocal(base).z<airport::airsideFenceZ || !airport::contains(base,1.3f)):
+                !city.occupiesService(base,.7f);
+            return city.roadClearance(base)>.81f && clearService &&
                 (street.kind==StreetKind::Bridge || city.waterDistance(base.x,base.z)>1.4f);
         };
         if (!safePole(foot)) {
@@ -137,8 +141,10 @@ void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigne
             art.art.batches.push_back(std::move(part));
         }
         auto lamp=stripLight(head-V3{0,.132f,0},V3{0,-1,0}-across*.47f,tangent*(housingLength*.37f),.11f,
-            broad?3110.f:orchard?1560.f:2360.f,broad?44.f:37.f,.62f,1.10f,lampColor);
-        lamp.castShadow=!orchard;
+            street.airportExpress?3410.f:broad?3110.f:orchard?1560.f:2360.f,
+            street.airportExpress?58.f:broad?44.f:37.f,.62f,1.10f,lampColor);
+        lamp.castShadow=!orchard && (!airportRoad || (id+unsigned(s/lightsSpacing))%3u==0u);
+        lamp.stableDirectLighting=airportRoad;
         lamp.shadowId=5200000u+art.art.lights.size();
         lamp.shadowBlendFrames=10;
         art.roadsideLight(lamp,appearance,true);

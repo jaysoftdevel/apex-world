@@ -42,8 +42,7 @@ struct SuburbanLinkLess {
 } // namespace
 
 bool CityLayout::streetLinkClear(V3 from,V3 to,unsigned attachment,float verge,unsigned arrival) const {
-    if (airport::boundary.intersects(from,to,verge+4.f) ||
-        airport::parkwayReserve.intersects(from,to,verge+6.f)) return false;
+    if (airport::boundary.intersects(airport::toLocal(from),airport::toLocal(to),verge+4.f)) return false;
     const auto flat=[](V3 p) { return V3{p.x,0.f,p.z}; };
     const auto direction=rf::normalized(flat(to-from));
     const auto joins=[&](unsigned end,V3 outgoing) {
@@ -63,7 +62,7 @@ bool CityLayout::streetLinkClear(V3 from,V3 to,unsigned attachment,float verge,u
         const float fraction=float(sample)/float(steps);
         const float distance=length*fraction;
         const auto point=rf::mix(from,to,fraction);
-        if (airport::reservesApproach(point,verge+15.f)) return false;
+        if (airport::reservesApproach(point,verge+15.f) || airport::reservesParkway(point,verge+11.f)) return false;
         const int index=cellIndex(point.x,point.z);
         if (index<0 || civicSquare_.contains(point) || occupiesGarage(point,12.f)) return false;
         for (const auto& fuel:fuelSites_)
@@ -353,7 +352,7 @@ unsigned CityLayout::addRuralRoads() {
 void CityLayout::addSuburbanStreets() {
     constexpr auto noJunction=~0u;
     constexpr float halfWidth=5.65f;
-    constexpr unsigned maxBlocksPerQuarter=16u;
+    constexpr unsigned maxBlocksPerQuarter=24u;
     const std::array<std::array<std::string_view,4>,4> districts{{
         {{"Moorberry Lane","Heather Knoll","Bracken Way","Foxglove Close"}},
         {{"Granary Lane","Fallow Crescent","Meadowlark Way","Appletree Rise"}},
@@ -449,6 +448,11 @@ void CityLayout::addSuburbanStreets() {
     // Extend off drivable country corridors in small blocks with two connections.
     // Later rows use the streets already built, so homes lead back to the main network.
     unsigned first=0;
+    constexpr V3 eastExtension[]{
+        {3218.884f,0,164.642f},{3865,0,-343},{4210,0,-1360},{4250,0,-2680},
+        {3770,0,-3750},{2830,0,-4200},{1710,0,-4207},{650,0,-3297}
+    };
+    collector(eastExtension,"East Boundary Road");
     for (unsigned row=0;row<4u;++row) {
         const auto last=unsigned(streets_.size());
         for (unsigned i=first;i<last;++i) {
@@ -498,7 +502,7 @@ void CityLayout::addSuburbanStreets() {
     // Connect unserved meadow blocks to the existing suburban streets, then
     // join neighboring branches into local loops. Warp the survey grid so
     // routes turn with the terrain and settle into differently sized blocks.
-    constexpr int divisions=30;
+    constexpr int divisions=36;
     std::array<SuburbanBlock,divisions*divisions> suburbs;
     // Initialize every junction sentinel explicitly, including skipped blocks.
     suburbs.fill(SuburbanBlock{{},noJunction,0.f});
@@ -553,7 +557,7 @@ void CityLayout::addSuburbanStreets() {
         const float length=rf::flatDistance(a,b);
         const auto quarter=district((a+b)*.5f);
         // Fit a locally useful network while retaining wider outer blocks.
-        if (addedMetres[quarter]+length>38500.f || !safe(a,b) || !streetLinkClear(a,b,start,10.f,finish)) continue;
+        if (addedMetres[quarter]+length>55000.f || !safe(a,b) || !streetLinkClear(a,b,start,10.f,finish)) continue;
         const auto steps=unsigned(std::ceil(length/20.f));
         bool buildable=true;
         for (unsigned k=1;k<steps;++k)
@@ -583,13 +587,13 @@ void CityLayout::addSuburbanStreets() {
             V3 p{x,terrainProfile(x,z),z};
             if (landUse(p)!=LandUse::Meadow || waterDistance(x,z)<25.f || highway_.reserves(p,25.f)) continue;
             const float distance=distanceToStreet(p);
-            if (distance>182.f) pockets.emplace_back(distance,p);
+            if (distance>170.f) pockets.emplace_back(distance,p);
         }
     }
     std::ranges::stable_sort(pockets,std::greater{},&std::pair<float,V3>::first);
     for (const auto& item:pockets) {
         const auto p=item.second;
-        if (distanceToStreet(p)<=182.f) continue;
+        if (distanceToStreet(p)<=170.f) continue;
         std::vector<std::pair<float,unsigned>> junctionCandidates;
         for (unsigned id=0;id<junctions_.size();++id) {
             const auto& node=junctions_[id];
@@ -628,6 +632,11 @@ void CityLayout::addSuburbanStreets() {
         indexJunction(hub);
     }
 
+    // Close the frontage loop on the east bank before the river leaves the map.
+    constexpr V3 southernBank[]{
+        {-1081,0,-4206},{-1035,0,-4423},{-721,0,-4450},{-456,0,-4206}
+    };
+    collector(southernBank,"South Bank Road");
 }
 
 void CityLayout::addFrontageStreets() {

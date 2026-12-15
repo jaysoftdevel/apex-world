@@ -93,7 +93,7 @@ void CityLayout::placeDestinations() {
                     if (outlying && insideBeltway(front)) continue;
                     const float distance=rf::flatDistance(front,plan.target)+
                         (road.kind==StreetKind::Avenue?0.f:20.f)+(!outlying && !insideBeltway(front)?250.f:0.f);
-                    if (distance>=lowest || airport::boundary.contains(front,64.f) ||
+                    if (distance>=lowest || airport::contains(front,64.f) ||
                         airport::reservesApproach(front,72.f) || landUse(front)==LandUse::Civic || landUse(front)==LandUse::Orchard ||
                         std::ranges::any_of(destinations_,[&](const auto& site) {
                             return rf::flatDistance(site.front,front)<118.f;

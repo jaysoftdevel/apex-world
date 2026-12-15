@@ -27,9 +27,7 @@ bool CityLayout::insideBeltway(V3 point) const {
 }
 
 LandUse CityLayout::landUse(V3 p) const {
-    // The thin strips between the perimeter and the map edges are airport setbacks.
-    constexpr airport::Rectangle airportDistrict{airport::boundary.west,airport::boundary.south,bounds_.hi.x,bounds_.hi.z};
-    if (airportDistrict.contains(p)) return LandUse::Airport;
+    if (airport::contains(p)) return LandUse::Airport;
     if (civicSquare_.contains(p)) return LandUse::Civic;
     if (orchards_.contains(p)) return LandUse::Orchard;
     if (insideBeltway(p)) return LandUse::City;
@@ -225,11 +223,12 @@ V3 CityPaving::sidewalkUV(V3 position,V3 reference) const {
     return {position.x/alongRepeat,0,position.z/acrossRepeat};
 }
 
-RoadPoint CityLayout::nearestRoad(V3 position) const {
+RoadPoint CityLayout::nearestRoad(V3 position,bool publicOnly) const {
     RoadPoint best{};
     float nearest=std::numeric_limits<float>::infinity();
     const auto consider=[&](unsigned i) {
         const auto& road=streets_[i];
+        if (publicOnly && road.access!=CityStreet::AirportAccess::Public) return;
         const float along=rf::clamp(road.project(position).along,0.f,road.length);
         const auto planar=road.at(along)-position;
         const float distance=planar.x*planar.x+planar.z*planar.z;
@@ -378,12 +377,13 @@ std::pair<V3,V3> CityLayout::recoveryPoint(V3 position,V3 preferredHeading) cons
     const V3 preferred=rf::normalized({preferredHeading.x,0.f,preferredHeading.z});
     const bool hasHeading=rf::dot(preferred,preferred)>.5f;
     for (const auto& road:streets_) {
+        if (road.access!=CityStreet::AirportAccess::Public) continue;
         const auto projection=road.project(position);
         const float near=std::min(junctions_[road.junctions[0]].radius+2.4f,road.length*.42f);
         const float far=std::min(junctions_[road.junctions[1]].radius+2.4f,road.length*.42f);
         const float s=std::clamp(projection.along,near,road.length-far);
         const float facing=rf::dot(road.heading(s,true),preferred);
-        const bool forward=road.rampDirection?road.rampDirection>0:
+        const bool forward=road.travelDirection()?road.travelDirection()>0:
             hasHeading?facing>=0.f:projection.offset>=0.f;
         auto p=road.at(s,road.laneCenter(forward,0));
         const float distance=rf::flatDistance(position,road.at(s))+(hasHeading?4.5f*(1.f-std::abs(facing)):0.f);
@@ -401,10 +401,11 @@ std::pair<V3,V3> CityLayout::closestStreetRecovery(V3 position,V3 preferredHeadi
     std::pair<V3,V3> result{};
     const V3 preferred=rf::normalized({preferredHeading.x,0.f,preferredHeading.z});
     for (const auto& road:streets_) {
+        if (road.access!=CityStreet::AirportAccess::Public) continue;
         const float endMargin=std::min(2.f,road.length*.35f);
         const float s=std::clamp(road.project(position).along,endMargin,road.length-endMargin);
         for (const bool forward:{true,false}) {
-            if (road.rampDirection && forward!=(road.rampDirection>0)) continue;
+            if (road.travelDirection() && forward!=(road.travelDirection()>0)) continue;
             const V3 heading=road.heading(s,forward);
             for (unsigned lane=0;lane<road.lanesPerDirection();++lane) {
                 const auto p=road.at(s,road.laneCenter(forward,lane));

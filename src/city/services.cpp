@@ -126,7 +126,7 @@ void CityLayout::placeFuelSites() {
                 const RoadPoint entry{id,along-side*FuelSite::entranceOffset}, exit{id,along+side*FuelSite::entranceOffset};
                 FuelSite site{district.name,entry,exit,court,outward,rf::cross({0,1,0},outward),side,apron,district.cents};
                 const float distance=rf::flatDistance(district.center,court)+(street.kind==StreetKind::Avenue?0.f:35.f);
-                if (distance>=best || landUse(court)==LandUse::Civic || airport::boundary.contains(court,45.f) ||
+                if (distance>=best || landUse(court)==LandUse::Civic || airport::contains(court,45.f) ||
                     airport::reservesApproach(court,47.f)) continue;
                 bool clear=true;
                 for (float x:{-FuelSite::halfWidth,0.f,FuelSite::halfWidth}) for (float z:{0.f,-11.f,-FuelSite::depth}) {
@@ -195,7 +195,7 @@ void CityLayout::placeRegionalServices() {
                     for (unsigned x=0;x<=samplesX && clear;++x) for (unsigned z=0;z<=samplesZ;++z) {
                         const auto point=door+right*rf::mix(-width,width,float(x)/float(samplesX))-
                             outward*(depth*float(z)/float(samplesZ));
-                        if (cellIndex(point.x,point.z)<0 || sidewalkClearance(point)<.65f || airport::boundary.contains(point) ||
+                        if (cellIndex(point.x,point.z)<0 || sidewalkClearance(point)<.65f || airport::contains(point) ||
                             airport::reservesApproach(point,15.f) ||
                             waterDistance(point.x,point.z)<14.f || std::abs(landElevation(point.x,point.z)-door.y)>gradeTolerance ||
                             (countryside && landUse(point)!=LandUse::Meadow)) {
@@ -272,6 +272,67 @@ void CityLayout::placeRegionalServices() {
     }
 }
 
+void CityLayout::placeOuterFuelStops() {
+    struct Site { std::string_view name; V3 near; unsigned price; bool airport; };
+    const std::array requests{
+        Site{"Airport Parkway Fuel",rf::mix(airport::parkwayStart,airport::parkwayEnd,.72f),112u,true},
+        Site{"West Heath Fuel",{-3560.f,0.f,1100.f},107u,false},
+        Site{"South Downs Fuel",{-730.f,0.f,-3190.f},102u,false},
+        Site{"East Boundary Fuel",{3240.f,0.f,-1570.f},106u,false},
+        Site{"North Link Fuel",{570.f,0.f,3130.f},109u,false}
+    };
+    for (const auto& request:requests) {
+        std::optional<FuelSite> selected;
+        float score=std::numeric_limits<float>::max();
+        for (unsigned index=0;index<streets_.size();++index) {
+            const auto& road=streets_[index];
+            if (!road.outskirts || road.rampDirection || road.kind==StreetKind::Bridge ||
+                road.access!=CityStreet::AirportAccess::Public || road.circuit!=CircuitSection::None) continue;
+            const float reserve=FuelSite::halfWidth+8.f;
+            const float start=junctions_[road.junctions[0]].radius+reserve;
+            const float end=road.length-junctions_[road.junctions[1]].radius-reserve;
+            if (start>end) continue;
+            const float projected=std::clamp(road.project(request.near).along,start,end);
+            for (float move:{0.f,14.f,-14.f,29.f,-29.f,54.f,-54.f}) for (float side:{-1.f,1.f}) {
+                const float along=projected+move;
+                if (along<start || along>end || insideBeltway(road.at(along))) continue;
+                const float apron=road.vergeWidth(along,side*road.halfWidth)+(road.airportExpress?6.f:3.3f);
+                const auto out=road.lateral(along)*-side;
+                auto court=road.at(along,side*(road.halfWidth+apron));
+                const float gap=rf::flatDistance(court,request.near)+(request.airport && !road.airportExpress?100.f:0.f);
+                if (gap>=score || (request.airport && gap>345.f) || airport::contains(court,28.f) ||
+                    std::ranges::any_of(fuelSites_,[&](const FuelSite& site) {
+                        return rf::flatDistance(court,site.forecourt)<125.f;
+                    })) continue;
+                court.y=streetElevation(road,along,side*(road.halfWidth-.25f))+.023f;
+                const float split=side*FuelSite::entranceOffset;
+                const float edge=side*(road.halfWidth-.25f);
+                if (std::abs(streetElevation(road,along-split,edge)-court.y)>.19f ||
+                    std::abs(streetElevation(road,along+split,edge)-court.y)>.19f) continue;
+                const FuelSite site{request.name,{index,along-split},{index,along+split},court,out,
+                    rf::cross(V3{0.f,1.f,0.f},out),side,apron,request.price};
+                bool clear=true;
+                for (float x:{-FuelSite::halfWidth,0.f,FuelSite::halfWidth})
+                    for (float z:{0.f,-FuelSite::depth*.5f,-FuelSite::depth}) {
+                        const auto point=site.at(x,z);
+                        clear&=cellIndex(point.x,point.z)>=0 && sidewalkClearance(point)>.61f &&
+                            waterDistance(point.x,point.z)>16.f && !airport::contains(point,1.f) &&
+                            !highway_.reserves(point,3.f) && !occupiesGarage(point,3.f) &&
+                            std::abs(landElevation(point.x,point.z)-court.y)<1.9f;
+                    }
+                if (clear) {
+                    score=gap;
+                    selected=site;
+                }
+            }
+        }
+        if (selected) {
+            fuelSites_.push_back(*selected);
+            indexFuel(unsigned(fuelSites_.size()-1u));
+        }
+    }
+}
+
 bool CityLayout::occupiesGarage(V3 position,float margin) const {
     return std::any_of(garages_.begin(),garages_.end(),[&](const GarageSite& site) {
         return site.occupies(position,margin);
@@ -306,7 +367,7 @@ const FuelSite* CityLayout::nearbyFuel(V3 position) const {
 }
 
 bool CityLayout::occupiesService(V3 position,float margin) const {
-    if (airport::boundary.contains(position,margin) || airport::parkwayReserve.contains(position,margin)) return true;
+    if (airport::contains(position,margin) || airport::reservesParkway(position,margin)) return true;
     if (std::ranges::any_of(destinations_,[&](const CityDestination& site) {
         return site.occupies(position,margin);
     })) return true;

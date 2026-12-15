@@ -1,4 +1,5 @@
 #include "parcels.hpp"
+#include "district_design.hpp"
 #include "props.hpp"
 #include "vegetation.hpp"
 
@@ -55,16 +56,31 @@ void recreationPark(Art& a,const CityLayout& city,const Parcel& plot,unsigned se
     };
     const float halfWidth=plot.width*.5f,halfDepth=plot.depth*.5f;
     const bool pocket=plot.width<15.f || plot.depth<17.f;
-    const bool court=plot.width>=20.f && plot.depth>=22.f && seed%4u==1u;
-    const bool plaza=urban && !court && !pocket && seed%4u==2u;
+    const auto district=districtDesign(city,plot.center,false).character;
+    const bool civic=district==BuildingCharacter::Civic;
+    const bool waterfront=district==BuildingCharacter::Waterfront && !pocket;
+    const bool court=plot.width>=20.f && plot.depth>=22.f && !civic && !waterfront && seed%4u==1u;
+    const bool plaza=urban && !court && !pocket && (civic || seed%4u==2u);
     const float commonWidth=std::min(halfWidth-.65f,plaza?6.7f:5.8f);
     const float commonDepth=std::min(halfDepth-1.6f,plaza?5.25f:6.7f);
     const Color green{.71f,.88f,.66f,1},gravel{.81f,.79f,.70f,1};
+    const Color stone{.79f,.80f,.76f,1};
     if (visuals) {
-        surface(Lawn,-halfWidth,halfWidth,-halfDepth,halfDepth,green);
-        surface(ParkGravel,-.95f,.95f,commonDepth*.45f,halfDepth+.09f,gravel,.049f);
-        surface(plaza?PromenadeSetts:ParkGravel,-commonWidth,commonWidth,
-            -commonDepth,commonDepth*.57f,gravel,.048f);
+        surface(plaza?PromenadeFlags:Lawn,-halfWidth,halfWidth,-halfDepth,halfDepth,plaza?stone:green);
+        const auto path=waterfront?Boardwalk:plaza?PromenadeSetts:ParkGravel;
+        surface(path,-.95f,.95f,commonDepth*.57f,halfDepth+.09f,gravel,.049f);
+        surface(path,-commonWidth,commonWidth,
+            -commonDepth,commonDepth*.57f,gravel,.049f);
+        if (plaza) {
+            const float depth=std::min(1.05f,halfDepth-commonDepth*.57f-.75f);
+            for (float side:{-1.f,1.f}) {
+                const float left=side>0.f?1.50f:-halfWidth+.56f;
+                const float right=side>0.f?halfWidth-.56f:-1.50f;
+                const float origin=halfDepth-depth-1.06f;
+                surface(FoundryStone,left,right,origin-.08f,origin+depth+.08f,stone,.060f);
+                surface(Lawn,left+.22f,right-.22f,origin+.12f,origin+depth-.12f,green,.069f);
+            }
+        }
         a.flush(SceneryLayer::PublicSpace);
     }
     if (court) {

@@ -19,12 +19,13 @@ bool markingAreaFits(const CityLayout& city,unsigned street,float start,float en
 
 namespace {
 bool incoming(const CityStreet& road,bool first) {
-    return !road.rampDirection || (first?road.rampDirection<0:road.rampDirection>0);
+    return !road.travelDirection() || (first?road.travelDirection()<0:road.travelDirection()>0);
 }
 
 bool paintContinues(const CityLayout& city,const CityJunction& node,unsigned junction) {
     const auto& a=city.streets()[node.streets[0]];
     const auto& b=city.streets()[node.streets[1]];
+    if (a.circleRadius>0.f && b.circleRadius>0.f) return true;
     const auto broad=[](const CityStreet& road) { return road.kind==StreetKind::Avenue || road.kind==StreetKind::Bridge; };
     if (a.rampDirection || b.rampDirection || a.kind==StreetKind::Drag || b.kind==StreetKind::Drag ||
         broad(a)!=broad(b) || (a.kind==StreetKind::Orchard)!=(b.kind==StreetKind::Orchard) ||

@@ -79,6 +79,26 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
         junctionMesh(a,city,i);
         if (a.deferred && i%32u==31u) a.finishClusters();
     }
+    for (const auto& [center,radius]:city.roundabouts()) {
+        constexpr unsigned pieces=24u;
+        const auto rim=[&](unsigned i) {
+            const float angle=2.f*rf::pi*float(i)/float(pieces);
+            auto p=center+V3{radius*std::cos(angle),0.f,radius*std::sin(angle)};
+            p.y=city.elevation(p.x,p.z)+.105f;
+            return p;
+        };
+        V3 soil=center;
+        soil.y=city.elevation(soil.x,soil.z)+.095f;
+        for (unsigned i=0;i<pieces;++i) {
+            const auto first=rim(i),last=rim(i+1u);
+            const auto tangent=last-first;
+            a.bucket[MeadowGrass].triangle(soil,last,first,{.82f,.86f,.77f,1},{0,1,0});
+            a.beam(BoardConcrete,first,last,.22f,.13f,{.88f,.88f,.83f,1});
+            a.obstacle((first+last)*.5f,{.21f,.16f,rf::length(tangent)},
+                std::atan2(tangent.x,tangent.z),-std::atan2(tangent.y,std::hypot(tangent.x,tangent.z)));
+        }
+        a.flush();
+    }
     highwayNetwork(a,city);
     waterways(a,city);
     // Release the expanded road batches before generating the building and vegetation geometry.

@@ -76,22 +76,22 @@ void roadGuideGantry(Art& a,const CityLayout& city,unsigned from,unsigned juncti
     mid.y=highest+6.48f;
     const float width=std::clamp(float(branch.name.size())*.407f+.73f,3.9f,7.4f);
     a.cube(WeatheredMetal,mid,{width+.15f,1.39f,.152f},zinc,yaw);
-    a.cube(GuideBoard,mid+normal*.082f,{width,1.27f,.028f},{.87f,.94f,.90f,1},yaw);
+    a.cube(SignWhite,mid+normal*.082f,{width,1.27f,.028f},{},yaw);
     for (float edge:{-.572f,.572f})
-        a.cube(White,mid+normal*.103f+up*edge,{width-.115f,.026f,.014f},{.86f,.91f,.87f,1},yaw);
+        a.cube(SignBlack,mid+normal*.103f+up*edge,{width-.115f,.026f,.014f},{},yaw);
     for (float side:{-1.f,1.f}) {
-        a.cube(White,mid+normal*.103f+right*(side*(width*.5f-.075f)),{.026f,1.16f,.014f},{.86f,.91f,.87f,1},yaw);
+        a.cube(SignBlack,mid+normal*.103f+right*(side*(width*.5f-.075f)),{.026f,1.16f,.014f},{},yaw);
         a.beam(WeatheredMetal,mid+right*(side*width*.383f)-normal*.135f-up*.53f,
             mid+right*(side*width*.383f)-normal*.135f+up*.89f,.084f,.092f,zinc);
     }
-    lettering(a,White,branch.name,mid+normal*.118f-right*(width*.091f),right,up,
-        std::min(.109f,width*.69f/(6.f*float(branch.name.size()))),{.98f,1.f,.94f,1});
+    lettering(a,SignBlack,branch.name,mid+normal*.118f-right*(width*.091f),right,up,
+        std::min(.109f,width*.69f/(6.f*float(branch.name.size()))));
     const auto branchHeading=branch.heading(branchForward?0.f:branch.length,branchForward);
     const float turn=rf::dot(branchHeading,right);
     const auto direction=std::abs(turn)>.29f?right*std::copysign(1.f,turn):up;
     const auto lateral=rf::cross(normal,direction);
     const auto arrow=mid+normal*.118f+right*(width*.365f);
-    auto& ink=a.bucket[White];
+    auto& ink=a.bucket[SignBlack];
     ink.quad(arrow-direction*.283f-lateral*.077f,arrow+direction*.026f-lateral*.077f,
         arrow+direction*.026f+lateral*.077f,arrow-direction*.283f+lateral*.077f,{},normal);
     ink.triangle(arrow+direction*.314f,arrow+direction*.02f+lateral*.226f,
@@ -147,11 +147,11 @@ void advanceDirectionSigns(Art& art,const CityLayout& city) {
         std::string_view name;
         RoadPoint road;
         std::vector<float> travel;
-        bool service;
+        bool service,tourist;
     };
     std::vector<Destination> destinations;
-    const auto add=[&](std::string_view name,RoadPoint road,bool service=false) {
-        destinations.push_back({name,road,guideTravelTimes(city,road),service});
+    const auto add=[&](std::string_view name,RoadPoint road,bool service=false,bool tourist=false) {
+        destinations.push_back({name,road,guideTravelTimes(city,road),service,tourist});
     };
     add("WESTBANK",city.nearestRoad({-875.f,0,265.f}));
     add("FOUNDRY",city.nearestRoad({-540.f,0,-165.f}));
@@ -172,6 +172,8 @@ void advanceDirectionSigns(Art& art,const CityLayout& city) {
         add(name,site.approach,true);
     }
     for (const auto& station:city.fuelSites()) add("FUEL",station.approach,true);
+    for (const auto& landmark:city.destinationSites())
+        if (outerLandmark(landmark.kind)) add(landmark.name,landmark.approach,false,true);
     constexpr float width=3.12f;
     struct Direction {
         float rank;
@@ -179,6 +181,7 @@ void advanceDirectionSigns(Art& art,const CityLayout& city) {
         std::string_view name;
         bool service{};
         unsigned entrance=~0u;
+        bool tourist{};
     };
     for (unsigned junction=0;junction<junctions.size();++junction) {
         const auto& node=junctions[junction];
@@ -221,7 +224,7 @@ void advanceDirectionSigns(Art& art,const CityLayout& city) {
                     if (branch==place.road.street)
                         travel=(departs?place.road.along:road.length-place.road.along)/guideSpeed(road.kind);
                     if (travel>journey+.015f) continue;
-                    options.push_back({journey,branch,place.name,place.service});
+                    options.push_back({journey,branch,place.name,place.service,~0u,place.tourist});
                 }
             }
             if (suburban || nearbyService) for (const auto branch:node.streets) {
@@ -273,12 +276,11 @@ void advanceDirectionSigns(Art& art,const CityLayout& city) {
                         bottom=std::min(bottom,post.y);
                         signPost(art,post,center.y+height*.33f-post.y,false);
                     }
-                    const auto panel=roadPanel(art,center,normal,width,height,
-                        selected[0].service && (directions==1u || selected[1].service)?RouteBlue:GuideBoard,SignWhite);
+                    const auto panel=roadPanel(art,center,normal,width,height,SignWhite,SignBlack);
                     const auto driverRight=rf::cross(V3{0,1,0},entering*-1.f);
                     bool advertisesService=false;
                     for (unsigned i=0;i<directions;++i) {
-                        const auto& [rank,branch,name,service,entry]=selected[i];
+                        const auto& [rank,branch,name,service,entry,tourist]=selected[i];
                         const auto& route=roads[branch];
                         const bool leavesForward=route.junctions[0]==junction;
                         const auto leaving=route.heading(leavesForward?0.f:route.length,leavesForward);
@@ -286,16 +288,18 @@ void advanceDirectionSigns(Art& art,const CityLayout& city) {
                         const float alignment=rf::dot(leaving,entering);
                         const bool bends=std::abs(turn)>.29f || alignment<-.4f;
                         const auto arrow=bends?rf::normalized(right*std::copysign(1.f,turn)+up*(alignment>.60f?.82f:0.f)):up;
-                        const float y=.30f-float(i)*.45f;
+                        const float y=(directions==2u?.36f:.19f)-float(i)*.45f;
+                        const bool colored=entry!=~0u || service || tourist;
+                        const Finish ink=colored?SignWhite:SignBlack;
+                        if (colored) signRectangle(art,panel,tourist?TouristBrown:RouteBlue,0.f,y,width-.26f,.39f);
                         signText(art,panel,name,-.30f,y,
-                            std::min(.225f,7.f*2.08f/(6.f*float(name.size()))));
-                        signArrow(art,panel,1.14f,y,arrow,.41f);
+                            std::min(.225f,7.f*2.08f/(6.f*float(name.size()))),ink);
+                        signArrow(art,panel,1.14f,y,arrow,.30f,ink);
                         advertisesService|=service;
                     }
-                    const unsigned feet=unsigned(std::lround(advance*3.28084f/25.f))*25u;
-                    const auto distance=std::to_string(feet)+" FT";
-                    const auto footer=selected[0].entrance!=~0u?"RAMP VIA JCT   "+distance:distance+" AHEAD";
-                    signText(art,panel,footer,0.f,-height*.35f,.129f);
+                    const auto distance=metricSignDistance(advance);
+                    const auto footer=selected[0].entrance!=~0u?"MOTORWAY  "+distance:distance;
+                    signText(art,panel,footer,0.f,-height*.35f,.129f,SignBlack);
                     art.art.advanceSigns.push_back({foot,normal,advance,street,junction,
                         {selected[0].branch,selected[1].branch},directions,advertisesService,selected[0].entrance});
                     ++art.art.streetSigns;

@@ -23,17 +23,47 @@ struct Rectangle {
 
 inline constexpr std::string_view name="Glassport International Airport";
 inline constexpr Rectangle boundary{1120,2250,3660,3650};
+inline constexpr V3 layoutOrigin=boundary.center(), worldOrigin{3010.f,0.f,3210.f};
+inline constexpr float orientation=rf::pi/6.f;
+constexpr V3 worldDirection(V3 v) { return {.8660254038f*v.x+.5f*v.z,v.y,-.5f*v.x+.8660254038f*v.z}; }
+constexpr V3 toWorld(V3 v) {
+    const auto d=worldDirection({v.x-layoutOrigin.x,v.y,v.z-layoutOrigin.z});
+    return {worldOrigin.x+d.x,d.y,worldOrigin.z+d.z};
+}
+constexpr V3 toLocal(V3 v) {
+    const float x=v.x-worldOrigin.x,z=v.z-worldOrigin.z;
+    return {layoutOrigin.x+.8660254038f*x-.5f*z,v.y,layoutOrigin.z+.5f*x+.8660254038f*z};
+}
+constexpr bool contains(V3 position,float margin=0.f) { return boundary.contains(toLocal(position),margin); }
+constexpr std::array<V3,4> worldCorners(Rectangle area) {
+    auto corners=area.corners();
+    for (auto& vertex:corners) vertex=toWorld(vertex);
+    return corners;
+}
+inline Mat4 worldFrame() {
+    const auto shift=worldOrigin-worldDirection(layoutOrigin);
+    return rf::compose(shift,{0.f,std::sin(orientation*.5f),0.f,std::cos(orientation*.5f)});
+}
 inline constexpr float grade=24.f;
 inline constexpr float pavementLift=.080f;
 inline constexpr float controlRoadZ=2440.f;
 inline constexpr float airsideFenceZ=2748.f;
 inline constexpr std::array approachAlignment{
-    V3{458,0,3102}, V3{695,0,2965}, V3{855,0,2720}, V3{990,0,2476}, V3{1090,0,controlRoadZ}
+    V3{458,0,3102}, V3{774,0,3190}, V3{1120,0,3325}, V3{1403,0,3519}, toWorld({1090,0,controlRoadZ})
 };
 bool reservesApproach(V3 point,float margin);
 inline constexpr V3 arrival{1670,0,2634};
+inline constexpr V3 visitorApproach{2340,0,2196};
+inline constexpr std::array perimeterAlignment{
+    V3{1090,0,2440},V3{1058,0,2720},V3{1054,0,3130},V3{1057,0,3580},
+    V3{1130,0,3712},V3{1720,0,3720},V3{2370,0,3710},V3{3050,0,3725},
+    V3{3610,0,3715},V3{3725,0,3615},V3{3720,0,3100},V3{3730,0,2560},
+    V3{3705,0,2260},V3{3590,0,2185},V3{2990,0,2189},V3{2560,0,2196},V3{2340,0,2196}
+};
 inline constexpr float southGateX=2340.f;
-inline constexpr Rectangle parkwayReserve{970,2075,2370,2250};
+inline constexpr V3 parkwayStart{1260.f,0.f,2188.f};
+inline constexpr V3 parkwayEnd=toWorld(visitorApproach);
+bool reservesParkway(V3 point,float margin);
 inline constexpr unsigned interchange=35u;
 inline constexpr std::string_view parkwayName="M3 Airport Parkway";
 struct ParkingGarage {
@@ -60,8 +90,8 @@ struct Runway {
     std::string_view eastbound,westbound;
 };
 inline constexpr std::array runways{
-    Runway{{1260,3038,3520,3086},"09R","27L"},
-    Runway{{1260,3441,3520,3489},"09L","27R"}
+    Runway{{1260,3038,3520,3086},"12R","30L"},
+    Runway{{1260,3441,3520,3489},"12L","30R"}
 };
 inline constexpr std::array aprons{
     Rectangle{1480,2748,2410,2892}, Rectangle{2780,2775,3348,2930}
@@ -90,6 +120,7 @@ struct Barrier {
 };
 inline constexpr unsigned entryBarrierCount=4;
 std::array<Barrier,entryBarrierCount> entryBarriers();
+std::array<Barrier,entryBarrierCount> localEntryBarriers();
 inline V3 boomHalfExtent(const Barrier& barrier) { return {.093f,.088f,barrier.length*.5f}; }
 
 enum class LampType { Edge, Threshold, RunwayEnd, Taxi, Approach };

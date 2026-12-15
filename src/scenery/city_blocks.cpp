@@ -2,6 +2,7 @@
 #include "neighborhood_models.hpp"
 #include "architecture.hpp"
 #include "city_queue.hpp"
+#include "district_design.hpp"
 #include "facilities.hpp"
 #include "industrial.hpp"
 #include "landmarks.hpp"
@@ -457,7 +458,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                     const float core=city.urbanDensity(verge);
                     const bool orchard=use==LandUse::Orchard;
                     const bool suburban=use!=LandUse::City;
-                    const bool services=use!=LandUse::Orchard && (verge.z<-186.f || districtAt(city,verge)==District::Foundry);
+                    const auto district=districtDesign(city,verge,avenue);
                     const float select=random01(seed+167u);
                     const bool rural=road.outskirts && core<.13f;
                     if (road.outskirts && random01(seed+7103u)>.07f+.85f*smooth(core/.42f)) continue;
@@ -471,17 +472,10 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                         kind=select<.18f?BuildingKind::Workshop:
                              select<.25f && road.kind!=StreetKind::Orchard?BuildingKind::Shop:BuildingKind::House;
                     } else if (suburban) {
-                        kind=services && select<.19f?BuildingKind::Workshop:
-                            avenue && select<.25f?BuildingKind::Shop:select<.33f?BuildingKind::Rowhouse:
+                        kind=avenue && select<.22f?BuildingKind::Shop:select<.33f?BuildingKind::Rowhouse:
                             avenue && select>.88f?BuildingKind::Apartments:BuildingKind::House;
                     } else {
-                        const float towers=!compact && pass<2 && core>.64f?(avenue?.29f:.125f)*core:0.f;
-                        if (select<towers) kind=BuildingKind::Tower;
-                        else if (select<.24f && services && core<.55f) kind=BuildingKind::Workshop;
-                        else if (select<.35f && (core>.39f || avenue)) kind=BuildingKind::Office;
-                        else if (select<.54f && (avenue || seed%3u!=0u)) kind=BuildingKind::Shop;
-                        else if (select<.79f) kind=BuildingKind::Apartments;
-                        else kind=BuildingKind::Rowhouse;
+                        kind=districtBuilding(district.character,select,core,avenue,!compact && pass<2);
                     }
                     struct Shape {
                         float width,depth,span,floorHeight;
@@ -498,10 +492,10 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                         {21.f,22.f,6.2f,3.98f,24,24,{{{.69f,.83f,.87f,1},{.83f,.76f,.61f,1},{.74f,.76f,.86f,1}}}}
                     }};
                     const auto& style=styles[unsigned(kind)];
-                    const float fullWidth=style.width+style.span*random01(seed+711u);
-                    const float fullDepth=style.depth+style.span*random01(seed+2381u);
+                    const float fullWidth=(style.width+style.span*random01(seed+711u))*district.width;
+                    const float fullDepth=(style.depth+style.span*random01(seed+2381u))*district.depth;
                     const float setback=kind==BuildingKind::House?3.1f+random01(seed+453u)*3.1f:
-                        kind==BuildingKind::Workshop?4.f:2.05f;
+                        kind==BuildingKind::Workshop?std::max(3.55f,district.setback):district.setback;
                     auto plot=streetSide(road,along,side,fullWidth,fullDepth,setback);
                     if (!fits(plot)) {
                         if (suburban) continue;
@@ -513,8 +507,10 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                     const int levels=rural?1:style.minFloors+int(random01(seed+5791u)*float(style.variedFloors))+
                         int(core*float(extra)*(suburban?.38f:1.f));
                     const float shade=compact?.88f+.061f*float(seed/4817u%5u):.86f+.27f*random01(seed+3271u);
-                    const Color coat=colored(style.paint[(seed/13u)%style.paint.size()],shade);
-                    BuildingDesign design{kind,coat,levels,style.floorHeight,1.f,TowerStyle::Standard,{}};
+                    const Color coat=districtPaint(colored(style.paint[(seed/13u)%style.paint.size()],shade),district.palette);
+                    BuildingDesign design{kind,coat,districtFloors(district.character,kind,levels),style.floorHeight,
+                        1.f,TowerStyle::Standard,{}};
+                    design.character=district.character;
                     if (!prepareFoundation(plot,design)) continue;
                     const auto footprint=planFootprint(plot,kind,rural,seed);
                     const auto& body=footprint.main;
@@ -558,9 +554,9 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                     place(body,SceneryLayer::ArchitectureDetail,[&] {
                         buildingFacadeFixtures(a,width,depth,design,seed);
                         if (kind==BuildingKind::Shop) {
-                            const auto district=districtAt(city,plot.center);
-                            streetFront(a,width,depth,seed,district);
-                            storefront(a,width,depth,design.height(),seed,district);
+                            const auto shopDistrict=districtAt(city,plot.center);
+                            streetFront(a,width,depth,seed,shopDistrict);
+                            storefront(a,width,depth,design.height(),seed,shopDistrict);
                         }
                     },buildingLod);
                     const auto interiors=[&a,&city,body,width,depth,design,kind,seed,detail,setback,door,orchard,coat,buildingLod] {
@@ -664,22 +660,27 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                 const auto curb=road.at(along,side*(road.halfWidth+road.vergeWidth(along,side)));
                 const float density=city.urbanDensity(curb);
                 const float pick=random01(seed+5171u);
-                const unsigned style=avenue && pass==0u?(pick<.27f?2u:pick<.42f+.38f*density?3u:1u):
-                    pick<.41f-.21f*density?0u:pick<.75f+.16f*density?1u:pick<.87f?2u:4u;
-                const auto& choice=infillStyles[style];
-                const float width=std::min(choice.width*rf::mix(.88f,1.23f,random01(seed+421u)),slotWidth-1.6f);
-                const float depth=choice.depth*rf::mix(.85f,1.23f,random01(seed+1297u))*(pass==0u?1.f:.74f);
-                const float setback=rf::mix(1.95f,3.8f,random01(seed+1937u));
+                const auto district=districtDesign(city,curb,avenue);
+                const auto kind=districtBuilding(district.character,pick,density,avenue,false);
+                const auto style=std::ranges::find(infillStyles,kind,&InfillStyle::kind);
+                const auto& choice=style!=infillStyles.end()?*style:infillStyles.front();
+                const float width=std::min(choice.width*district.width*rf::mix(.88f,1.23f,random01(seed+421u)),
+                    slotWidth-1.6f);
+                const float depth=choice.depth*district.depth*
+                    rf::mix(.85f,1.23f,random01(seed+1297u))*(pass==0u?1.f:.74f);
+                const float setback=district.setback*rf::mix(.84f,1.16f,random01(seed+1937u));
                 auto plot=streetSide(road,along,side,width,depth,setback);
                 if (!urbanPlot(plot)) {
                     plot=streetSide(road,along,side,std::max(6.6f,width*.81f),depth*.82f,setback);
                     if (!urbanPlot(plot)) continue;
                 }
                 const int levels=choice.floors+int(random01(seed+317u)*float(choice.variety))+
-                    int(density*float(style==3u && pass==0u?11:style==1u?3:1));
-                const auto hue=colored(choice.palette[seed/29u%choice.palette.size()],
-                    rf::mix(.84f,1.13f,random01(seed+9397u)));
-                BuildingDesign design{choice.kind,hue,levels,choice.floorHeight,1.f,TowerStyle::Standard,{}};
+                    int(density*float(kind==BuildingKind::Office && pass==0u?11:kind==BuildingKind::Apartments?3:1));
+                const auto hue=districtPaint(colored(choice.palette[seed/29u%choice.palette.size()],
+                    rf::mix(.84f,1.13f,random01(seed+9397u))),district.palette);
+                BuildingDesign design{choice.kind,hue,districtFloors(district.character,choice.kind,levels),
+                    choice.floorHeight,1.f,TowerStyle::Standard,{}};
+                design.character=district.character;
                 if (!prepareFoundation(plot,design)) continue;
                 const auto layout=planFootprint(plot,choice.kind,false,seed);
                 const auto& body=layout.main;
@@ -722,12 +723,16 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                 city.waterDistance(corner.x,corner.z)<9.f || (pocket && city.landUse(corner)!=LandUse::Meadow))
                 return false;
         }
-        const bool market=!pocket && road.kind!=StreetKind::Orchard && seed%14u==0u;
-        const auto kind=market?BuildingKind::Shop:BuildingKind::House;
-        const int levels=1+int(!pocket && random01(seed+8101u)<rf::mix(.66f,.11f,spread));
-        const auto color=colored(homePaint[seed/17u%homePaint.size()],rf::mix(.88f,1.04f,random01(seed+5323u)));
+        const auto district=districtDesign(city,plot.center,road.kind==StreetKind::Avenue);
+        const bool depot=!pocket && district.character==BuildingCharacter::Foundry && seed%4u==0u;
+        const bool market=!pocket && !depot && road.kind!=StreetKind::Orchard && seed%14u==0u;
+        const auto kind=depot?BuildingKind::Workshop:market?BuildingKind::Shop:BuildingKind::House;
+        const int levels=1+int(!depot && !pocket && random01(seed+8101u)<rf::mix(.66f,.11f,spread));
+        const auto color=districtPaint(colored(homePaint[seed/17u%homePaint.size()],
+            rf::mix(.88f,1.04f,random01(seed+5323u))),district.palette);
         BuildingDesign design{kind,color,levels,
-            market?3.46f:rf::mix(2.83f,3.06f,random01(seed+4831u)),1.f,TowerStyle::Standard,{}};
+            depot?4.13f:market?3.46f:rf::mix(2.83f,3.06f,random01(seed+4831u)),1.f,TowerStyle::Standard,{}};
+        design.character=district.character;
         if (!prepareFoundation(plot,design)) return false;
         const auto access=accessFor(plot,road,width*(seed%2u==0u?.18f:-.18f));
         if (!access) return false;
@@ -738,7 +743,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         neighborhoodModels.place(plot,design,seed,buildingLod,false,true);
         dressFrontage(plot,design,seed,buildingLod);
         recordBuilding(lot,{plot,{}},design,*access,seed,street,buildingLod,true);
-        a.art.mapBuildings.back().suburbanHouse=!market;
+        a.art.mapBuildings.back().suburbanHouse=kind==BuildingKind::House;
         ++a.art.refinedFronts;
         return true;
     };

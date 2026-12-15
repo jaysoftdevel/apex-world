@@ -91,6 +91,7 @@ Art::Art(gfx::Renderer& g,Color highlight) : renderer_(g),accent(highlight) {
     material(SignBlack,{.019f,.021f,.020f,1},.65f,false);
     material(SignYellow,{.95f,.67f,.085f,1},.58f,false);
     material(RouteBlue,{.042f,.142f,.29f,1},.51f,false);
+    material(TouristBrown,{.20f,.086f,.041f,1},.57f,false);
     finish[SignWhite].emissive={.025f,.025f,.022f,1};
     material(Brick,{.32f,.163f,.099f,1},.91f);
     material(Rubber,{.044f,.054f,.062f,1},.89f);

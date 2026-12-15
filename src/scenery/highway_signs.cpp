@@ -2,8 +2,6 @@
 #include "road_rules.hpp"
 #include "roads.hpp"
 
-#include <cstdio>
-
 namespace relay::scenery {
 
 void lightHighwaySign(Art& art,const RoadPanel& panel,bool overhead,unsigned owner,float output) {
@@ -118,15 +116,14 @@ void highwayGuideSigns(Art& art,const Highway& highway) {
         panel.text(exit.destination,0,.196f,overhead?.43f:.365f);
         if (overhead) {
             if (exit.terminal) {
-                panel.rectangle(SignYellow,-width*.09f,-.457f,2.08f,.365f);
-                panel.text("TWO LANES",-width*.09f,-.45f,.229f,SignBlack);
+                panel.rectangle(SignWhite,-width*.09f,-.457f,2.08f,.365f);
+                panel.text("BOTH LANES",-width*.09f,-.45f,.221f,SignBlack);
             } else {
                 panel.text("EXIT RIGHT",-width*.09f,-.40f,.249f);
             }
             panel.arrow(width*.36f,-.41f,exit.terminal?up:rf::normalized(panel.face().right+up*.78f),.49f);
         } else {
-            const auto feet=int(std::lround(advance*3.28084f/25.f))*25;
-            panel.text(std::to_string(feet)+" FT AHEAD",0.f,-.403f,.282f);
+            panel.text(metricSignDistance(advance),0.f,-.403f,.282f);
         }
         panel.publish(owner);
         lightHighwaySign(art,panel.face(),overhead,owner);
@@ -135,13 +132,17 @@ void highwayGuideSigns(Art& art,const Highway& highway) {
         const auto normal=forward*-1.f;
         const unsigned owner=breakablePost(foot,normal,2.85f,.17f);
         signPost(art,foot,2.38f,false);
-        HighwayPanel panel(art,foot+up*2.42f,normal,.72f,.91f,advisory?SignYellow:SignWhite,SignBlack);
-        panel.text(advisory?"EXIT":"SPEED",0.f,.291f,.131f,SignBlack);
-        if (!advisory) panel.text("LIMIT",0.f,.138f,.131f,SignBlack);
-        panel.text(std::to_string(kph),0.f,advisory?.008f:-.083f,.234f,SignBlack);
-        panel.text("KM/H",0.f,-.295f,.102f,SignBlack);
-        panel.publish(owner);
-        lightHighwaySign(art,panel.face(),false,owner);
+        if (advisory) {
+            HighwayPanel panel(art,foot+up*2.42f,normal,.82f,.83f);
+            panel.text("ADVISORY",0.f,.238f,.116f);
+            panel.text(std::to_string(kph),0.f,-.004f,.289f);
+            panel.text("KM/H",0.f,-.271f,.103f);
+            panel.publish(owner);
+            lightHighwaySign(art,panel.face(),false,owner);
+        } else {
+            const auto panel=speedRoundel(art,foot+up*2.42f,normal,.89f,kph);
+            lightHighwaySign(art,panel,false,owner);
+        }
     };
     for (unsigned style=0;style<3u;++style) for (const auto& exit:exits) {
         const bool overhead=style==0;
@@ -230,8 +231,9 @@ void highwayGuideSigns(Art& art,const Highway& highway) {
                 thru.y=branch.y;
                 braceBoard(thru,thruWidth);
                 HighwayPanel keepStraight(art,thru,normal,thruWidth,1.67f);
-                keepStraight.text(highwayRouteNumber(road),-.34f,.235f,.31f);
-                keepStraight.text("THRU LANES",-.34f,-.284f,.258f);
+                keepStraight.motorway(-1.39f,0.f,.77f);
+                keepStraight.text(highwayRouteNumber(road),-.19f,.235f,.33f);
+                keepStraight.text("CONTINUE",-.19f,-.284f,.242f);
                 keepStraight.arrow(1.36f,.015f,up,.71f);
                 keepStraight.publish();
                 lightHighwaySign(art,keepStraight.face(),true);
@@ -319,8 +321,9 @@ void highwayGuideSigns(Art& art,const Highway& highway) {
                     board+hanger+up*.82f-normal*.19f,.069f,.097f,brace);
             }
             HighwayPanel panel(art,board,normal,width,height);
-            panel.text(route,-.40f,.236f,.343f);
-            panel.text(direction,-.40f,-.250f,.320f);
+            panel.motorway(-1.60f,0.f,.63f);
+            panel.text(route,-.16f,.236f,.343f);
+            panel.text(direction,-.16f,-.250f,.320f);
             panel.arrow(1.46f,0.f,up,.76f);
             panel.publish();
             lightHighwaySign(art,panel.face(),true,~0u,.55f);
@@ -340,8 +343,8 @@ void highwayGuideSigns(Art& art,const Highway& highway) {
             const unsigned owner=breakablePost(foot,normal,2.95f,.19f);
             signPost(art,foot,2.48f,false);
             HighwayPanel panel(art,foot+up*2.48f-at.right*.19f,normal,1.95f,.93f);
-            panel.text(destination,0.f,.205f,.172f);
-            panel.text("ENTRANCE",-.19f,-.15f,.205f);
+            panel.text(destination,0.f,.205f,.190f);
+            panel.motorway(-.31f,-.15f,.34f);
             panel.arrow(.63f,-.118f,up,.33f);
             panel.publish(owner);
             lightHighwaySign(art,panel.face(),false,owner);

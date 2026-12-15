@@ -26,7 +26,8 @@ class GarageArt {
         const auto vertex=[](V3 pos,V3 n) { return gfx::Vertex{pos,n,concrete,pos.x*.23f,pos.z*.23f}; };
         auto& batch=a.bucket[BoardConcrete];
         batch.smoothQuad(vertex(p,normal),vertex(q,normal),vertex(r,normal),vertex(s,normal));
-        a.art.promenade.addStackedQuad(p,q,r,s,covered,raised?slabThickness:0.f);
+        a.art.promenade.addStackedQuad(airport::toWorld(p),airport::toWorld(q),airport::toWorld(r),
+            airport::toWorld(s),covered,raised?slabThickness:0.f);
         if (!raised) return;
         const auto down=up*slabThickness;
         batch.smoothQuad(vertex(s-down,normal*-1.f),vertex(r-down,normal*-1.f),
@@ -179,7 +180,7 @@ class GarageArt {
         }
         a.cube(StandingSeamRoof,place(0,4.14f,halfDepth+3.6f),{21.f,.43f,9.3f},steel);
         sign(a,site.name,place(0,4.11f,halfDepth+8.28f),21.1f,1.03f,.172f,false);
-        sign(a,"ENTRY  /  DECKS 1-6",place(3.55f,3.24f,halfDepth+6.06f),5.9f,.62f,.089f,false);
+        sign(a,"P  /  LEVELS 1-6",place(3.55f,3.24f,halfDepth+6.06f),5.9f,.62f,.089f,false);
         sign(a,"EXIT",place(-3.55f,3.24f,halfDepth+6.06f),4.4f,.62f,.114f,false);
         downlight(a,place(0,3.89f,halfDepth+4.3f),14.2f,1950.f,11.f,3950.f);
         a.flush(SceneryLayer::Buildings);
@@ -195,7 +196,8 @@ public:
         }
         facade();
         a.art.mapBuildings.push_back({.center=place(0,0,0),.front=north,.right=east,
-            .halfWidth=halfWidth,.halfDepth=halfDepth,.landmark=true,.rearWing={}});
+            .halfWidth=halfWidth,.halfDepth=halfDepth,.landmark=true,.rearWing={},
+            .streetAccess=MapStreetAccess{place(0,foot,halfDepth+.07f),{}}});
     }
 };
 

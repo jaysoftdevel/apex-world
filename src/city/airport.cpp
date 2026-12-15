@@ -4,6 +4,13 @@
 
 namespace relay::airport {
 
+namespace {
+constexpr std::array southBypassAlignment{
+    perimeterAlignment.front(),V3{1090,0,2125},V3{1760,0,2180},visitorApproach
+};
+constexpr V3 westVisitorCourt{1000,0,2476},southVisitorCourt{2385,0,2095};
+}
+
 bool Rectangle::intersects(V3 a,V3 b,float margin) const {
     float first=0.f,last=1.f;
     const auto clip=[&](float start,float delta,float lo,float hi) {
@@ -18,14 +25,37 @@ bool Rectangle::intersects(V3 a,V3 b,float margin) const {
 }
 
 bool reservesApproach(V3 point,float margin) {
-    constexpr Rectangle corridor{approachAlignment.front().x,controlRoadZ,boundary.west,approachAlignment.front().z};
-    if (!corridor.contains(point,margin)) return false;
-    for (unsigned i=1;i<approachAlignment.size();++i)
-        if (city_detail::segmentDistance(point,approachAlignment[i-1u],approachAlignment[i])<=margin) return true;
+    constexpr Rectangle corridor{440,3070,1700,3545};
+    if (corridor.contains(point,margin))
+        for (unsigned i=1;i<approachAlignment.size();++i)
+            if (city_detail::segmentDistance(point,approachAlignment[i-1u],approachAlignment[i])<=margin) return true;
+    constexpr Rectangle perimeter{1035,2160,3750,3745};
+    point=toLocal(point);
+    if (perimeter.contains(point,margin) && !boundary.contains(point,-30.f))
+        for (unsigned i=1;i<perimeterAlignment.size();++i)
+            if (city_detail::segmentDistance(point,perimeterAlignment[i-1u],perimeterAlignment[i])<=margin+6.f) return true;
+    constexpr Rectangle southwest{980,2085,2395,2500};
+    if (southwest.contains(point,margin+12.f)) {
+        // The neighbourhood planner runs before the bypass is laid. Reserve its
+        // roadbed, including the swept bends, so later grading cannot cross it.
+        for (std::size_t i=1;i<southBypassAlignment.size();++i)
+            if (city_detail::segmentDistance(point,southBypassAlignment[i-1u],southBypassAlignment[i])<=margin+12.f)
+                return true;
+        return city_detail::segmentDistance(point,perimeterAlignment.front(),westVisitorCourt)<=margin ||
+            city_detail::segmentDistance(point,visitorApproach,southVisitorCourt)<=margin;
+    }
     return false;
 }
 
+bool reservesParkway(V3 point,float margin) {
+    constexpr Rectangle corridor{1080.f,2060.f,2625.f,2630.f};
+    return corridor.contains(point,margin) &&
+        (city_detail::segmentDistance(point,parkwayStart,parkwayEnd)<20.f+margin ||
+         rf::flatDistance(point,parkwayStart)<100.f+margin);
+}
+
 Pavement pavementAt(V3 point) {
+    point=toLocal(point);
     if (!boundary.contains(point)) return Pavement::Turf;
     for (const auto& runway:runways) if (runway.pavement.contains(point)) return Pavement::Asphalt;
     for (const auto& way:taxiways) if (way.contains(point)) return Pavement::Asphalt;
@@ -60,11 +90,21 @@ bool Barrier::requestsAccess(V3 position,float speed,float lift) const {
     return (lift>.04f && std::abs(along)<8.f) || (speed<=8.f && along>=-24.f && along<=3.f);
 }
 
-std::array<Barrier,entryBarrierCount> entryBarriers() {
+std::array<Barrier,entryBarrierCount> localEntryBarriers() {
     return {Barrier{{1165.f,grade+1.06f,controlRoadZ+.75f},{0,0,1},{1,0,0},5.7f},
             Barrier{{1176.f,grade+1.06f,controlRoadZ-.75f},{0,0,-1},{-1,0,0},5.7f},
             Barrier{{southGateX-.75f,grade+1.06f,2278.f},{-1,0,0},{0,0,1},5.7f},
             Barrier{{southGateX+.75f,grade+1.06f,2289.f},{1,0,0},{0,0,-1},5.7f}};
+}
+
+std::array<Barrier,entryBarrierCount> entryBarriers() {
+    auto gates=localEntryBarriers();
+    for (auto& gate:gates) {
+        gate.hinge=toWorld(gate.hinge);
+        gate.arm=worldDirection(gate.arm);
+        gate.approach=worldDirection(gate.approach);
+    }
+    return gates;
 }
 
 float lampPulse(const Lamp& lamp,double seconds) {
@@ -86,20 +126,20 @@ void CityLayout::addAirportInterchange() {
         return id;
     };
     const auto first=static_cast<unsigned>(junctions_.size());
-    const auto junction=node(1260.f,2188.f);
-    const auto curve=node(1650.f,2201.f);
-    const auto straight=node(2010.f,2204.f);
-    airportParkwayEnd_=node(airport::southGateX,2196.f);
-    const auto section=[&](unsigned from,unsigned to,float bow) {
+    const auto create=[&](V3 p){return node(p.x,p.z);};
+    const auto junction=create(airport::parkwayStart);
+    const auto curve=create(rf::mix(airport::parkwayStart,airport::parkwayEnd,.36f));
+    const auto straight=create(rf::mix(airport::parkwayStart,airport::parkwayEnd,.72f));
+    airportParkwayEnd_=create(airport::parkwayEnd);
+    const auto section=[&](unsigned from,unsigned to) {
         const auto id=addStreet(from,to,airport::parkwayName,StreetKind::Avenue,14.55f,.5f,0,true,true);
         auto& street=streets_[id];
         street.airportAccess=street.airportExpress=true;
-        if (bow!=0.f) street.bend(junctions_[from].radius,junctions_[to].radius,bow,0.f);
         indexStreet(id);
     };
-    section(junction,curve,-2.8f);
-    section(curve,straight,0.f);
-    section(straight,airportParkwayEnd_,1.9f);
+    section(junction,curve);
+    section(curve,straight);
+    section(straight,airportParkwayEnd_);
     const auto ring=Highway::beltwayPlan();
     const auto ramp=[&](std::string_view name,V3 foot,V3 mouth,bool enters) {
         const auto edge=node(foot.x,foot.z);
@@ -119,21 +159,28 @@ void CityLayout::addAirportInterchange() {
 }
 
 void CityLayout::addAirportRoads(unsigned ashFord) {
+    using Access=CityStreet::AirportAccess;
     const auto node=[&](float x,float z) {
         const auto id=static_cast<unsigned>(junctions_.size());
         junctions_.push_back({{x,city_detail::terrainProfile(x,z),z},0.f,0.f,{}});
         return id;
     };
-    const auto link=[&](unsigned from,unsigned to,std::string_view name,float width,float sidewalk,float curve=0.f) {
+    const auto link=[&](unsigned from,unsigned to,std::string_view name,float width,float sidewalk,float curve=0.f,
+                        Access access=Access::Public) {
         const auto id=addStreet(from,to,name,StreetKind::Local,width,sidewalk,0,true,true);
         auto& street=streets_[id];
         street.airportAccess=true;
+        street.access=access;
         if (curve!=0.f) street.bend(junctions_[from].radius,junctions_[to].radius,curve,0.f);
         indexStreet(id);
         return id;
     };
 
     const auto first=static_cast<unsigned>(junctions_.size());
+    const auto localNode=[&](float x,float z) {
+        const auto p=airport::toWorld({x,0.f,z});
+        return node(p.x,p.z);
+    };
     unsigned from=ashFord;
     constexpr std::array bows{8.f,5.f,-6.f,-5.f};
     for (unsigned i=1;i<airport::approachAlignment.size();++i) {
@@ -142,34 +189,170 @@ void CityLayout::addAirportRoads(unsigned ashFord) {
         link(from,to,"Airport Boulevard",6.9f,1.35f,bows[i-1u]);
         from=to;
     }
-    const auto parking=node(1850.f,airport::controlRoadZ);
-    const auto east=node(2190.f,airport::controlRoadZ);
-    const auto southAccess=node(airport::southGateX,airport::controlRoadZ);
-    const auto p2=node(2513.f,airport::controlRoadZ),p3=node(2788.f,airport::controlRoadZ);
-    const auto service=node(2885.f,airport::controlRoadZ);
-    link(from,parking,"Terminal Drive",6.9f,1.45f);
-    link(parking,east,"Terminal Drive",6.9f,1.45f);
-    link(east,southAccess,"Terminal Drive",6.9f,1.45f);
-    link(southAccess,p2,"Terminal Drive",6.9f,1.45f);
-    link(p2,p3,"Terminal Drive",6.9f,1.45f);
-    link(p3,service,"Terminal Drive",6.9f,1.45f);
-    link(airportParkwayEnd_,southAccess,"Airport South Access",6.9f,1.45f);
+    // Both ends join the ordinary city network: Airport Boulevard towards
+    // Ash Ford and the M3 interchange towards the Beltway.
+    unsigned bypass=from;
+    std::array<unsigned,airport::perimeterAlignment.size()> perimeterNodes{from};
+    unsigned northSide=0;
+    for (std::size_t i=1;i<airport::perimeterAlignment.size();++i) {
+        const auto p=airport::perimeterAlignment[i];
+        const unsigned next=i+1u==airport::perimeterAlignment.size()?airportParkwayEnd_:localNode(p.x,p.z);
+        if (i==7u) {
+            const auto midway=(p+airport::perimeterAlignment[i-1u])*.5f;
+            northSide=localNode(midway.x,midway.z);
+            link(bypass,northSide,"Airport Perimeter Road",7.75f,2.1f);
+            bypass=northSide;
+        }
+        link(bypass,next,"Airport Perimeter Road",7.75f,2.1f,i%2u?3.5f:-3.5f);
+        perimeterNodes[i]=next;
+        bypass=next;
+    }
+
+    // The wedge between the rotated airport and the map edges belongs to the
+    // city. Link its public streets back to the perimeter at several points.
+    enum NorthDistrict : unsigned {
+        UpperWest, Quickthorn, UpperCenter, UpperEast, UpperCorner,
+        Hazelfield, LindenGreen, EastRise, EasternJunction, AirfieldView,
+        NorthMarket, EastMarket, DistrictCount
+    };
+    constexpr std::array districtPoints{
+        V3{2935,0,4455}, V3{3270,0,4442}, V3{3610,0,4455}, V3{4185,0,4455}, V3{4425,0,4438},
+        V3{3485,0,4095}, V3{3825,0,4112}, V3{4160,0,4100}, V3{4425,0,4100}, V3{4095,0,3790},
+        V3{4425,0,3795}, V3{4436,0,3525}
+    };
+    static_assert(districtPoints.size()==DistrictCount);
+    std::array<unsigned,DistrictCount> districtNodes{};
+    for (unsigned i=0;i<districtNodes.size();++i) districtNodes[i]=node(districtPoints[i].x,districtPoints[i].z);
+    const auto districtStreet=[&](unsigned a,unsigned b,std::string_view name) {
+        indexStreet(addStreet(a,b,name,StreetKind::Local,6.35f,1.8f,0,true,true));
+    };
+    const auto districtRoad=[&](NorthDistrict a,NorthDistrict b,std::string_view name) {
+        districtStreet(districtNodes[a],districtNodes[b],name);
+    };
+    districtStreet(perimeterNodes[5],districtNodes[UpperWest],"Hazelfield Lane");
+    districtStreet(perimeterNodes[6],districtNodes[Hazelfield],"Hazelfield Lane");
+    districtStreet(northSide,districtNodes[LindenGreen],"Linden Green Road");
+    districtStreet(perimeterNodes[7],districtNodes[AirfieldView],"Airfield View Road");
+    districtStreet(perimeterNodes[8],districtNodes[EastMarket],"East Market Road");
+    for (unsigned i=1;i<=UpperCorner;++i) districtStreet(districtNodes[i-1u],districtNodes[i],"North Boundary Road");
+    districtRoad(UpperCenter,Hazelfield,"Hazelfield Lane");
+    districtRoad(Hazelfield,LindenGreen,"Linden Green Road");
+    districtRoad(LindenGreen,EastRise,"Linden Green Road");
+    districtRoad(EastRise,EasternJunction,"Linden Green Road");
+    districtRoad(EastRise,UpperEast,"Airfield View Road");
+    districtRoad(AirfieldView,EastRise,"Airfield View Road");
+    districtRoad(AirfieldView,NorthMarket,"North Market Lane");
+    districtRoad(UpperCorner,EasternJunction,"East Market Road");
+    districtRoad(EasternJunction,NorthMarket,"East Market Road");
+    districtRoad(NorthMarket,EastMarket,"East Market Road");
+
+    unsigned south=from;
+    constexpr std::array bypassBows{-10.f,12.f,6.f};
+    for (std::size_t i=1;i<airport::southBypassAlignment.size();++i) {
+        const auto p=airport::southBypassAlignment[i];
+        const unsigned next=i+1u==airport::southBypassAlignment.size()?airportParkwayEnd_:localNode(p.x,p.z);
+        link(south,next,i==1u?"Airport West Bypass":"Airport South Bypass",7.4f,2.1f,bypassBows[i-1u]);
+        south=next;
+    }
+    const auto parking=localNode(1850.f,airport::controlRoadZ);
+    const auto east=localNode(2190.f,airport::controlRoadZ);
+    const auto southAccess=localNode(airport::southGateX,airport::controlRoadZ);
+    const auto p2=localNode(2513.f,airport::controlRoadZ),p3=localNode(2788.f,airport::controlRoadZ);
+    const auto service=localNode(2885.f,airport::controlRoadZ);
+    const auto freight=[&](unsigned a,unsigned b,std::string_view name) {
+        return link(a,b,name,7.2f,1.55f,0.f,Access::Freight);
+    };
+    freight(from,parking,"Terminal Service Drive");
+    freight(parking,east,"Terminal Service Drive");
+    freight(east,southAccess,"Terminal Service Drive");
+    freight(southAccess,p2,"Cargo Approach");
+    freight(p2,p3,"Cargo Approach");
+    freight(p3,service,"Cargo Approach");
+    freight(airportParkwayEnd_,southAccess,"Airport South Freight Access");
     const std::array parkingNodes{parking,p2,p3};
     for (unsigned i=0;i<airport::garages.size();++i) {
         const auto gate=airport::garages[i].throat;
-        link(parkingNodes[i],node(gate.center().x,gate.north),"Airport Parking",6.25f,0.f);
+        link(parkingNodes[i],localNode(gate.center().x,gate.north),"Airport Parking",6.25f,0.f,0.f,Access::Closed);
     }
 
-    const auto arrivals=node(1552.f,airport::arrival.z);
-    const auto departures=node(2190.f,airport::arrival.z);
-    const auto connector=node(1850.f,airport::arrival.z);
-    link(parking,connector,"Arrivals Approach",6.65f,1.55f);
-    link(east,departures,"Departures Approach",6.65f,1.55f);
-    link(arrivals,connector,"Arrivals Drive",7.20f,1.70f);
-    link(connector,departures,"Departures Drive",7.20f,1.70f);
-    link(service,node(2885.f,2673.f),"Air Cargo Road",6.35f,1.40f);
+    const auto arrivals=localNode(1552.f,airport::arrival.z);
+    const auto departures=localNode(2190.f,airport::arrival.z);
+    const auto connector=localNode(1850.f,airport::arrival.z);
+    link(parking,connector,"Arrivals Approach",6.65f,1.55f,0.f,Access::Closed);
+    link(east,departures,"Departures Approach",6.65f,1.55f,0.f,Access::Closed);
+    link(arrivals,connector,"Arrivals Drive",7.20f,1.70f,0.f,Access::Closed);
+    link(connector,departures,"Departures Drive",7.20f,1.70f,0.f,Access::Closed);
+    const auto cargo=localNode(2885.f,2651.f);
+    const auto cargoEast=localNode(3102.f,2659.f);
+    const auto cargoExit=localNode(3108.f,2516.f);
+    freight(service,cargo,"Air Cargo Road");
+    freight(cargo,cargoEast,"Cargo Loading Loop");
+    freight(cargoEast,cargoExit,"Cargo Loading Loop");
+    freight(cargoExit,service,"Cargo Loading Loop");
+    const auto westVisitor=localNode(airport::westVisitorCourt.x,airport::westVisitorCourt.z);
+    link(from,westVisitor,"West Viewing Court",6.35f,1.8f);
+    const auto southVisitor=localNode(airport::southVisitorCourt.x,airport::southVisitorCourt.z);
+    link(airportParkwayEnd_,southVisitor,"South Visitor Court",6.35f,1.8f);
     for (unsigned id=first;id<junctions_.size();++id) indexJunction(id);
-    airportArrival_=nearestRoad(airport::arrival);
+    airportArrival_=nearestRoad(rf::mix(airport::parkwayStart,airport::parkwayEnd,.975f),true);
+}
+
+void CityLayout::addAirportTurnarounds() {
+    const auto originalNodes=unsigned(junctions_.size());
+    for (unsigned id=0;id<originalNodes;++id) {
+        const auto position=junctions_[id].position;
+        if (junctions_[id].streets.size()!=1u || !airport::contains(position,465.f) ||
+            airport::contains(position,10.f)) continue;
+        const auto& approach=streets_[junctions_[id].streets.front()];
+        if (approach.travelDirection() || approach.access!=CityStreet::AirportAccess::Public) continue;
+        const bool atEnd=approach.junctions[1]==id;
+        const auto forward=approach.heading(atEnd?approach.length:0.f,atEnd);
+        bool built=false;
+        for (const float radius:{20.f,16.f,13.f}) {
+            for (float turn:{0.f,.5f,-.5f,.95f,-.95f}) {
+                const auto center=position+rf::rotate(forward,turn)*radius;
+                const float start=std::atan2(position.z-center.z,position.x-center.x);
+                const auto point=[&](float angle) {
+                    V3 p=center+V3{radius*std::cos(angle),0.f,radius*std::sin(angle)};
+                    p.y=city_detail::terrainProfile(p.x,p.z);
+                    return p;
+                };
+                bool clear=true;
+                for (unsigned i=1;i<12u;++i) {
+                    const auto p=point(start-float(i)*rf::pi/6.f);
+                    if (cellIndex(p.x,p.z)<0 || airport::contains(p,8.f) || highway_.reserves(p,7.f) ||
+                        waterDistance(p.x,p.z)<9.f || (rf::flatDistance(p,position)>10.f && roadClearance(p)<6.f)) {
+                        clear=false;
+                        break;
+                    }
+                }
+                if (!clear) continue;
+                std::array<unsigned,4> nodes{id};
+                for (unsigned i=1;i<nodes.size();++i) {
+                    nodes[i]=unsigned(junctions_.size());
+                    junctions_.push_back({point(start-float(i)*rf::pi*.5f),0.f,0.f,{}});
+                }
+                for (unsigned i=0;i<nodes.size();++i) {
+                    const auto edge=addStreet(nodes[i],nodes[(i+1u)%nodes.size()],"Airport Turnaround",
+                        StreetKind::Local,3.8f,1.25f,0,true,true);
+                    auto& road=streets_[edge];
+                    road.circle=center;
+                    road.circleRadius=radius;
+                    road.circleBearing=start-float(i)*rf::pi*.5f;
+                    road.bow=radius*.30f;
+                    road.length=radius*rf::pi*.5f;
+                    road.direction.y=(junctions_[road.junctions[1]].position.y-road.start.y)/road.length;
+                    road.airportAccess=true;
+                    indexStreet(edge);
+                }
+                for (unsigned i=1;i<nodes.size();++i) indexJunction(nodes[i]);
+                roundabouts_.emplace_back(center,radius-6.f);
+                built=true;
+                break;
+            }
+            if (built) break;
+        }
+    }
 }
 
 } // namespace relay

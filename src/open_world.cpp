@@ -146,7 +146,7 @@ OpenWorld::OpenWorld() {
     ramps(true);
     for (const auto& site:std::span(city.garages()).subspan(unsigned(Facility::Count)))
         waypoints_.push_back(facilityWaypoint(site));
-    for (const auto& site:std::span(fuels).subspan(CityLayout::originalFuelCount))
+    for (const auto& site:std::span(fuels).first(CityLayout::publishedFuelCount).subspan(CityLayout::originalFuelCount))
         waypoints_.push_back(fuelWaypoint(site));
     waypoints_.push_back(facilityWaypoint(Facility::Safehouse));
     const auto landmark=[&](const CityDestination& site) {
@@ -162,6 +162,7 @@ OpenWorld::OpenWorld() {
     ramps(true,true);
     for (const auto& site:city.destinationSites()) if (outerLandmark(site.kind)) landmark(site);
     for (unsigned i=previousEvents;i<events_.size();++i) waypoints_.push_back(eventWaypoint(i));
+    for (const auto& site:std::span(fuels).subspan(CityLayout::publishedFuelCount)) waypoints_.push_back(fuelWaypoint(site));
 }
 Waypoint OpenWorld::facilityWaypoint(Facility kind) const {
     return facilityWaypoint(cityLayout().facility(kind));
@@ -174,7 +175,7 @@ Waypoint OpenWorld::fuelWaypoint(const FuelSite& site) const {
 }
 Waypoint OpenWorld::roadWaypoint(V3 position) const {
     const auto& city=cityLayout();
-    const auto road=city.nearestRoad(position);
+    const auto road=city.nearestRoad(position,true);
     return {city.streets()[road.street].name,road,city.roadPosition(road),false,false,{},{}};
 }
 Venue OpenWorld::district(V3 position) const {

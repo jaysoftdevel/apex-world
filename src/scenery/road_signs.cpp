@@ -3,10 +3,11 @@
 #include "mesh_lettering.hpp"
 #include "furniture.hpp"
 #include "props.hpp"
+#include "road_markings.hpp"
 #include "road_rules.hpp"
 #include "roads.hpp"
 
-#include <cstdio>
+#include <numbers>
 
 namespace relay::scenery {
 
@@ -45,8 +46,6 @@ void streetNameSigns(Art& a,const CityLayout& city) {
             if (base) break;
         }
         if (!base) continue;
-        const auto district=districtAt(city,*base);
-        const auto finish=district==District::Eastbank?Color{.34f,.64f,.88f,1}:Color{.35f,.73f,.58f,1};
         const Color galvanised{.69f,.76f,.79f,1};
         a.flush();
         a.cyl(WeatheredMetal,*base+up*1.099f,{.077f,2.198f,.077f},galvanised);
@@ -67,7 +66,7 @@ void streetNameSigns(Art& a,const CityLayout& city) {
         const std::array blades{describe(avenue,station,2.51f),describe(cross,crossStation,2.28f)};
         for (const auto& blade:blades) {
             const float yaw=std::atan2(blade.normal.x,blade.normal.z);
-            a.rounded(district==District::Eastbank?RouteBlue:GuideBoard,blade.center,{blade.width,.185f,.041f},finish,yaw);
+            a.rounded(RouteBlue,blade.center,{blade.width,.185f,.041f},{},yaw);
             a.rounded(Steel,blade.center+up*.091f,{blade.width-.037f,.020f,.047f},galvanised,yaw);
         }
         for (const auto& blade:blades) {
@@ -102,7 +101,7 @@ RoadPanel roadPanel(Art& art,V3 center,V3 normal,float width,float height,Finish
 void signText(Art& art,const RoadPanel& sign,std::string_view text,float x,float y,float height,Finish ink) {
     const auto size=std::min(height/7.f,(sign.width-.22f)/(float(text.size())*6.f));
     const auto at=[&](float horizontal,float vertical) {
-        return sign.at(x+horizontal*size,y+vertical*size)+sign.normal*.023f;
+        return sign.at(x+horizontal*size,y+vertical*size)+sign.normal*.004f;
     };
     art::stencilRuns(text,[&](float left,float right,float top,float bottom) {
         art.bucket[ink].quad(at(left-.16f,top+.036f),at(right+.22f,top+.036f),
@@ -111,7 +110,7 @@ void signText(Art& art,const RoadPanel& sign,std::string_view text,float x,float
 }
 
 void signArrow(Art& art,const RoadPanel& panel,float x,float y,V3 direction,float length,Finish ink) {
-    const auto center=panel.at(x,y)+panel.normal*.023f;
+    const auto center=panel.at(x,y)+panel.normal*.004f;
     const auto wing=rf::cross(direction,panel.normal);
     const auto tail=center-direction*(length*.5f),neck=center+direction*(length*.12f);
     art.bucket[ink].quad(tail-wing*(length*.11f),neck-wing*(length*.11f),
@@ -126,18 +125,73 @@ void signPost(Art& art,V3 foot,float height,bool collision) {
     if (collision) art.obstacle(foot+V3{0,height*.43f,0},{.12f,height*.86f,.12f});
 }
 
-RoadPanel speedSign(Art& art,V3 foot,V3 direction,unsigned kph) {
-    signPost(art,foot,2.38f);
-    const auto panel=roadPanel(art,foot+V3{0,2.42f,0},direction*-1.f,.72f,.91f,SignWhite,SignBlack);
-    signText(art,panel,"SPEED",0,.291f,.131f,SignBlack);
-    signText(art,panel,"LIMIT",0,.138f,.131f,SignBlack);
-    signText(art,panel,std::to_string(kph),0,-.083f,.234f,SignBlack);
-    signText(art,panel,"KM/H",0,-.295f,.102f,SignBlack);
+namespace {
+RoadPanel roundel(Art& art,V3 center,V3 normal,float diameter,bool speed) {
+    const V3 right=rf::cross(V3{0.f,1.f,0.f},normal);
+    const RoadPanel panel{center+normal*.037f,normal,right,diameter,diameter};
+    constexpr unsigned segments=48u;
+    const float radius=diameter*.5f,inner=radius*(speed?.77f:0.f);
+    const auto at=[&](unsigned i,float scale) {
+        const float angle=2.f*std::numbers::pi_v<float>*float(i)/float(segments);
+        return panel.at(std::cos(angle)*scale,std::sin(angle)*scale);
+    };
+    for (unsigned i=0;i<segments;++i) {
+        const auto a=at(i,radius),b=at(i+1u,radius);
+        const auto depth=normal*.074f;
+        art.bucket[Galvanized].quad(a-depth,b-depth,b,a,{},rf::normalized((a+b)*.5f-panel.face));
+        art.bucket[Galvanized].triangle(b-depth,a-depth,panel.face-depth,{},normal*-1.f);
+        if (speed) {
+            const auto c=at(i+1u,inner),d=at(i,inner);
+            art.bucket[Vermilion].quad(a,b,c,d,{},normal);
+            art.bucket[SignWhite].triangle(d,c,panel.face,{},normal);
+        } else art.bucket[Vermilion].triangle(a,b,panel.face,{},normal);
+    }
     return panel;
 }
 
+void yieldSign(Art& art,V3 foot,V3 normal) {
+    signPost(art,foot,2.27f,false);
+    const V3 center=foot+V3{0.f,2.42f,0.f};
+    const V3 right=rf::cross(V3{0.f,1.f,0.f},normal);
+    const RoadPanel panel{center+normal*.037f,normal,right,.85f,.74f};
+    const std::array edge{panel.at(-.425f,.245f),panel.at(0.f,-.49f),panel.at(.425f,.245f)};
+    const auto back=normal*.074f;
+    for (std::size_t i=0;i<edge.size();++i) {
+        const auto a=edge[i],b=edge[(i+1u)%edge.size()];
+        const auto c=rf::mix(panel.face,b,.69f),d=rf::mix(panel.face,a,.69f);
+        art.bucket[Galvanized].quad(a-back,b-back,b,a,{},rf::normalized((a+b)*.5f-panel.face));
+        art.bucket[Galvanized].triangle(b-back,a-back,panel.face-back,{},normal*-1.f);
+        art.bucket[Vermilion].quad(a,b,c,d,{},normal);
+        art.bucket[SignWhite].triangle(d,c,panel.face,{},normal);
+    }
+}
+}
+
+RoadPanel speedRoundel(Art& art,V3 center,V3 normal,float diameter,unsigned kph) {
+    const auto panel=roundel(art,center,normal,diameter,true);
+    signText(art,panel,std::to_string(kph),0.f,.005f,diameter*.344f,SignBlack);
+    return panel;
+}
+
+RoadPanel noEntryRoundel(Art& art,V3 center,V3 normal,float diameter) {
+    const auto panel=roundel(art,center,normal,diameter,false);
+    RoadPanel marking=panel;
+    marking.face+=normal*.004f;
+    signRectangle(art,marking,SignWhite,0.f,0.f,diameter*.69f,diameter*.19f);
+    return panel;
+}
+
+std::string metricSignDistance(float metres) {
+    if (metres>=1000.f) {
+        const int tenths=int(std::lround(metres/100.f));
+        if (tenths%10==0) return std::to_string(tenths/10)+" KM";
+        return std::to_string(tenths/10)+"."+std::to_string(tenths%10)+" KM";
+    }
+    return std::to_string(std::max(10,int(std::lround(metres/10.f))*10))+" M";
+}
+
 std::string_view highwayRouteNumber(const HighwaySection& highway) {
-    return highway.ring()?"BELTWAY 40":highway.name.substr(0,highway.name.find(' '));
+    return highway.ring()?"M40":highway.name.substr(0,highway.name.find(' '));
 }
 
 std::string highwayDestination(const HighwaySection& road,float station,float side) {
@@ -174,12 +228,46 @@ void streetTrafficSigns(Art& art,const CityLayout& city) {
                 if (!streetFixtureFits(art,city,foot,.35f) || city.sidewalkClearance(foot)>-.22f) continue;
                 foot.y=art.pavingGrid.elevation(city,foot);
                 art.flush();
-                speedSign(art,foot,road.heading(station,forward),streetSpeedLimitKph(city,road.at(station)));
+                signPost(art,foot,2.38f);
+                speedRoundel(art,foot+V3{0.f,2.42f,0.f},road.heading(station,forward)*-1.f,
+                    .78f,streetSpeedLimitKph(city,road.at(station)));
                 ++art.art.streetSigns;
                 auto& post=art.art.obstacles.back();
                 post.position=foot+V3{0,1.44f,0};
                 post.halfExtent.y=1.44f;
                 art.registerRoadsideSign();
+                break;
+            }
+        }
+    }
+    for (unsigned i=0;i<roads.size();++i) {
+        const auto& road=roads[i];
+        if (road.length<41.f || road.kind==StreetKind::Drag || road.sidewalk<.8f) continue;
+        const unsigned priority=streetApproachPriority(road);
+        for (const bool forward:{true,false}) {
+            if (road.travelDirection() && forward!=(road.travelDirection()>0)) continue;
+            const unsigned end=road.junctions[forward?1u:0u];
+            const auto& junction=city.junctions()[end];
+            const auto& markings=approachMarkings(city,i,!forward);
+            if (junction.streets.size()<3u || markings.signalled ||
+                std::ranges::none_of(junction.streets,[&](unsigned other) {
+                    return streetApproachPriority(roads[other])>priority;
+                })) continue;
+            for (float setback:{1.8f,3.8f,6.f}) {
+                const float along=junction.radius+setback;
+                if (along>road.length*.43f) break;
+                const float station=forward?road.length-along:along;
+                const float offset=(forward?1.f:-1.f)*(road.halfWidth+std::min(1.37f,road.sidewalk-.23f));
+                auto foot=road.at(station,offset);
+                if (!streetFixtureFits(art,city,foot,.38f) || !clearAboveRoad(city.highway(),foot,3.f)) continue;
+                foot.y=art.pavingGrid.elevation(city,foot);
+                const auto normal=road.heading(station,forward)*-1.f;
+                art.flush();
+                yieldSign(art,foot,normal);
+                const auto owner=art.roadsideProp(foot+V3{0.f,1.43f,0.f},{.15f,2.86f,.15f},
+                    std::atan2(normal.x,normal.z),RoadsideKind::Sign);
+                art.flushRoadside(owner);
+                ++art.art.streetSigns;
                 break;
             }
         }
@@ -203,20 +291,17 @@ void streetTrafficSigns(Art& art,const CityLayout& city) {
             const auto normal=direction*-1.f;
             const unsigned owner=art.roadsideProp(foot+V3{0,1.42f,0},{.17f,2.84f,.17f},
                 std::atan2(normal.x,normal.z),RoadsideKind::Sign);
-            HighwayPanel panel(art,foot+V3{0,2.43f,0},normal,
-                ramp.entrance?1.66f:.84f,ramp.entrance?.90f:.84f,
-                ramp.entrance?GuideBoard:Vermilion,SignWhite);
             if (ramp.entrance) {
+                HighwayPanel panel(art,foot+V3{0,2.43f,0},normal,1.66f,.90f);
                 panel.text(destination,0,.205f,.16f);
-                panel.text("ENTRANCE",-.18f,-.163f,.13f);
-                panel.arrow(.52f,-.139f,{0,1,0},.26f);
+                panel.motorway(-.48f,-.147f,.31f);
+                panel.arrow(.48f,-.139f,{0,1,0},.29f);
+                panel.publish(owner);
+                lightHighwaySign(art,panel.face(),false,owner);
             } else {
-                panel.text("DO NOT",0,.215f,.126f);
-                panel.rectangle(SignWhite,0,0,.60f,.121f);
-                panel.text("ENTER",0,-.218f,.126f);
+                const auto panel=noEntryRoundel(art,foot+V3{0,2.43f,0},normal,.84f);
+                lightHighwaySign(art,panel,false,owner);
             }
-            panel.publish(owner);
-            lightHighwaySign(art,panel.face(),false,owner);
             ++art.art.streetSigns;
             break;
         }

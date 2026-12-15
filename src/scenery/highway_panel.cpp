@@ -11,7 +11,8 @@ std::array<unsigned char,3> sheeting(Finish finish) {
     case SignBlack: return {23,28,25};
     case SignYellow: return {250,195,46};
     case Vermilion: return {187,38,31};
-    case RouteBlue: return {37,95,156};
+    case RouteBlue: return {31,87,156};
+    case TouristBrown: return {120,76,51};
     default: return {36,110,77};
     }
 }
@@ -72,6 +73,23 @@ void HighwayPanel::arrow(float x,float y,V3 direction,float length,Finish ink) {
         const float head=std::min(forward-length*.105f,(length*.50f-forward)*.79f-side);
         const float coverage=rf::clamp(.5f+std::max(tail,head)/feather);
         if (coverage>0.f) pixel(i,j,ink,coverage);
+    }
+}
+
+void HighwayPanel::motorway(float x,float y,float height) {
+    const float mx=face_.width/float(width_),my=face_.height/float(height_);
+    const int firstX=std::max(0,int(std::floor((x-height*.49f+face_.width*.5f)/mx)));
+    const int lastX=std::min(width_,int(std::ceil((x+height*.49f+face_.width*.5f)/mx)));
+    const int firstY=std::max(0,int(std::floor((face_.height*.5f-y-height*.52f)/my)));
+    const int lastY=std::min(height_,int(std::ceil((face_.height*.5f-y+height*.52f)/my)));
+    const float feather=.73f*std::max(mx,my)/height;
+    for (int j=firstY;j<lastY;++j) for (int i=firstX;i<lastX;++i) {
+        const float lateral=std::abs(((float(i)+.5f)*mx-face_.width*.5f-x)/height);
+        const float vertical=(face_.height*.5f-(float(j)+.5f)*my-y)/height;
+        const float road=std::min(.48f-std::abs(vertical),.049f-std::abs(lateral-(.20f-.25f*vertical)));
+        const float bridge=std::min(.40f-lateral,.054f-std::abs(vertical-.185f));
+        const float coverage=rf::clamp(.5f+std::max(road,bridge)/feather);
+        if (coverage>0.f) pixel(i,j,SignWhite,coverage);
     }
 }
 

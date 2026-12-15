@@ -23,65 +23,64 @@ void architectureFinishes(Art& a,const std::filesystem::path& assets) {
     apron.wetness=.43f;
     apron.clearcoatRoughness=.38f;
 
-    const auto plaster=preparedFinish(a,assets/"materials","roughcast").surface;
+    enum StandardMap { Plaster, SidingMap, LawnMap, MetalSheet, Slate, Felt, Glazing, TimberMap, BarkMap, Leaf };
+    constexpr std::array standard{
+        FinishTexture{"roughcast"},FinishTexture{"timber-siding"},FinishTexture{"cut-lawn"},
+        FinishTexture{"corrugated-zinc"},FinishTexture{"slate-roof"},FinishTexture{"felt-roof"},
+        FinishTexture{"clear-glass",false,false,32,false},FinishTexture{"weathered-timber"},
+        FinishTexture{"oak-bark"},FinishTexture{"broadleaf"}
+    };
+    const auto maps=preparedFinishes(a,assets/"materials",standard);
+
     a.material(Stucco,{.79f,.762f,.716f,1},.97f);
-    bindFinish(a,Stucco,plaster,2.40f,.53f,{48.f,.18f,.22f,.23f});
+    bindFinish(a,Stucco,maps[Plaster].surface,2.40f,.53f,{48.f,.18f,.22f,.23f});
     a.finish[Stucco].macroVariation=.40f;
 
-    const auto siding=preparedFinish(a,assets/"materials","timber-siding").surface;
     a.material(Siding,{.75f,.73f,.70f,1},.91f);
-    bindFinish(a,Siding,siding,2.16f,.58f,{45.f,.11f,.14f,.22f});
+    bindFinish(a,Siding,maps[SidingMap].surface,2.16f,.58f,{45.f,.11f,.14f,.22f});
     // Horizontal siding courses align on both exterior wall axes.
     a.finish[Siding].projection=gfx::TextureProjection::UV;
     a.finish[Siding].macroVariation=.30f;
 
-    const auto lawn=preparedFinish(a,assets/"materials","cut-lawn").surface;
     a.material(Lawn,{.43f,.55f,.34f,1},.97f,false);
-    bindFinish(a,Lawn,lawn,1.63f,.49f,{31.f,.19f,.16f,.24f});
+    bindFinish(a,Lawn,maps[LawnMap].surface,1.63f,.49f,{31.f,.19f,.16f,.24f});
     a.finish[Lawn].macroVariation=.57f;
 
-    const auto sheet=preparedFinish(a,assets/"materials","corrugated-zinc").surface;
     a.material(CorrugatedMetal,{.59f,.61f,.61f,1},.83f);
-    bindFinish(a,CorrugatedMetal,sheet,3.65f,.69f,{31.f,.12f,.12f,.24f});
+    bindFinish(a,CorrugatedMetal,maps[MetalSheet].surface,3.65f,.69f,{31.f,.12f,.12f,.24f});
     a.finish[CorrugatedMetal].metallic=.68f;
     a.finish[CorrugatedMetal].macroVariation=.34f;
     a.finish[CorrugatedMetal].clearcoat=.06f;
     a.finish[CorrugatedMetal].clearcoatRoughness=.36f;
 
-    const auto slate=preparedFinish(a,assets/"materials","slate-roof").surface;
     a.material(RoofTile,{.52f,.49f,.48f,1},.95f);
-    bindFinish(a,RoofTile,slate,2.88f,.62f,{34.f,.17f,.21f,.23f});
+    bindFinish(a,RoofTile,maps[Slate].surface,2.88f,.62f,{34.f,.17f,.21f,.23f});
     a.finish[RoofTile].macroVariation=.43f;
 
-    const auto roof=preparedFinish(a,assets/"materials","felt-roof").surface;
     a.material(Roof,{.31f,.325f,.338f,1},.96f,false);
-    bindFinish(a,Roof,roof,3.6f,.48f,{42.f,.14f,.19f,.16f});
+    bindFinish(a,Roof,maps[Felt].surface,3.6f,.48f,{42.f,.14f,.19f,.16f});
     a.finish[Roof].macroVariation=.47f;
 
-    const auto glazing=preparedFinish(a,assets/"materials","clear-glass",false,false,32,false).surface;
     for (const auto slot:{Glass,DisplayGlass,ArchitecturalGlass,CurtainGlass}) {
         const bool curtain=slot==CurtainGlass;
-        bindFinish(a,slot,glazing,curtain?3.2f:2.55f,curtain?.024f:.041f);
+        bindFinish(a,slot,maps[Glazing].surface,curtain?3.2f:2.55f,curtain?.024f:.041f);
         auto& pane=a.finish[slot];
         pane.clearcoatRoughness=std::max(pane.clearcoatRoughness,curtain?.123f:.100f);
         pane.occlusionStrength=.30f;
     }
 
-    const auto wood=preparedFinish(a,assets/"materials","weathered-timber").surface;
     a.material(Timber,{.55f,.48f,.39f,1},.91f);
-    bindFinish(a,Timber,wood,2.45f,.66f,{38.f,.19f,.19f,.27f});
+    bindFinish(a,Timber,maps[TimberMap].surface,2.45f,.66f,{38.f,.19f,.19f,.27f});
     a.finish[Timber].macroVariation=.45f;
 
-    const auto bark=preparedFinish(a,assets/"materials","oak-bark").surface;
     a.material(Bark,{.48f,.42f,.34f,1},.95f);
-    bindFinish(a,Bark,bark,1.70f,.68f,{32.f,.19f,.24f,.22f});
+    bindFinish(a,Bark,maps[BarkMap].surface,1.70f,.68f,{32.f,.19f,.24f,.22f});
     a.finish[Bark].macroVariation=.37f;
 
-    const auto leaf=preparedFinish(a,assets/"materials","broadleaf").surface;
     a.material(Foliage,{.34f,.44f,.24f,1},.94f);
     a.material(FoliageDark,{.25f,.34f,.18f,1},.96f);
     for (const auto slot:{Foliage,FoliageDark}) {
-        bindFinish(a,slot,leaf,1.12f,.34f);
+        bindFinish(a,slot,maps[Leaf].surface,1.12f,.34f);
         a.finish[slot].macroVariation=.41f;
         a.finish[slot].sheen=.09f;
         a.finish[slot].diffuseWrap=.32f;
@@ -125,12 +124,20 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
         Variant{MeadowGrass,Foliage,"grass-blades",1.71f}, Variant{Stone,FoundryStone,"quay-stone",.37f},
         Variant{Cliff,FoundryStone,"stratified-rock",.25f}, Variant{Rubber,Rubber,"weathered-rubber",1.3f},
     };
-    for (const auto& v:variants) {
+    std::array<FinishTexture,variants.size()+1u> surfaceTextures{};
+    for (std::size_t i=0;i<variants.size();++i) {
+        const auto& v=variants[i];
+        const bool glass=v.finish==SatinGlass || v.finish==SpandrelGlass;
+        const bool virtualize=a.finish[v.base].alphaMode==gfx::AlphaMode::Opaque && v.finish!=BoardConcrete;
+        surfaceTextures[i]={v.name,virtualize,false,32,!glass};
+    }
+    surfaceTextures.back()={"curbside-pavers"};
+    const auto surfaces=preparedFinishes(a,root,surfaceTextures);
+    for (std::size_t i=0;i<variants.size();++i) {
+        const auto& v=variants[i];
         a.finish[v.finish]=a.finish[v.base];
         auto& finish=a.finish[v.finish];
-        const bool glass=v.finish==SatinGlass || v.finish==SpandrelGlass;
-        preparedFinish(a,root,v.name,finish.alphaMode==gfx::AlphaMode::Opaque &&
-            v.finish!=BoardConcrete,false,32,!glass).surface.bind(finish);
+        surfaces[i].surface.bind(finish);
         finish.surface=gfx::SurfaceKind::Textured;
         if (v.scale>0.f) finish.textureScale=v.scale;
     }
@@ -150,7 +157,7 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
     walk.albedo={.66f,.644f,.614f,1};
     walk.projection=gfx::TextureProjection::UV;
     walk.textureScale=1.f;
-    preparedFinish(a,root,"curbside-pavers").surface.bind(walk);
+    surfaces.back().surface.bind(walk);
     walk.normalScale=.49f;
     walk.roughness=.94f;
     walk.wetness=.47f;
@@ -278,13 +285,33 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
         FacadeResponse{{.98f,.97f,.94f,1},.50f,.82f,.74f,.60f,.10f,1.4f},
         FacadeResponse{{.95f,.96f,.96f,1},.37f,.94f,.67f,.26f,.24f,1.82f},
     };
+    struct Atlas { Finish finish; const char* name; };
+    constexpr std::array rooms{
+        Atlas{LoungeRoom,"room-lounge"},Atlas{KitchenRoom,"room-kitchen"},Atlas{ReadingRoom,"room-reading"},
+        Atlas{StudioRoom,"room-studio"},Atlas{WorkRoom,"room-workroom"},Atlas{StairRoom,"room-stairs"},
+        Atlas{ConferenceRoom,"room-conference"},Atlas{ServerRoom,"room-server"},Atlas{CafeRoom,"room-cafe"},
+        Atlas{ConservatoryRoom,"room-conservatory"},Atlas{MusicRoom,"room-music"},Atlas{LaundryRoom,"room-laundry"}
+    };
+    constexpr auto facadeCount=facadeMaterials.size()*facadeMaterials.front().size();
+    std::array<FinishTexture,facadeCount+rooms.size()> atlasTextures{};
+    std::size_t atlasIndex=0;
     for (unsigned group=0;group<facadeMaterials.size();++group) {
         const auto& response=facadeResponses[group];
         for (const auto& facade:facadeMaterials[group]) {
             const auto finish=facade.finish;
             const FacadeOccupancy occupancy{facadeColumns(finish),facadeRows(finish),response.occupied,
                 response.floorVariation,281u+unsigned(finish)*31469u};
-            const auto maps=preparedFinish(a,root,facade.texture,false,true,64,true,occupancy);
+            atlasTextures[atlasIndex++]={facade.texture,false,true,64,true,occupancy};
+        }
+    }
+    for (const auto& room:rooms) atlasTextures[atlasIndex++]={room.name,false,true,64};
+    const auto atlases=preparedFinishes(a,root,atlasTextures);
+    atlasIndex=0;
+    for (unsigned group=0;group<facadeMaterials.size();++group) {
+        const auto& response=facadeResponses[group];
+        for (const auto& facade:facadeMaterials[group]) {
+            const auto finish=facade.finish;
+            const auto& maps=atlases[atlasIndex++];
             a.material(finish,response.tint,1.f);
             auto& m=a.finish[finish];
             maps.surface.bind(m);
@@ -297,15 +324,8 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
             m.metallic=1.f;
         }
     }
-    struct Atlas { Finish finish; const char* name; };
-    constexpr std::array rooms{
-        Atlas{LoungeRoom,"room-lounge"},Atlas{KitchenRoom,"room-kitchen"},Atlas{ReadingRoom,"room-reading"},
-        Atlas{StudioRoom,"room-studio"},Atlas{WorkRoom,"room-workroom"},Atlas{StairRoom,"room-stairs"},
-        Atlas{ConferenceRoom,"room-conference"},Atlas{ServerRoom,"room-server"},Atlas{CafeRoom,"room-cafe"},
-        Atlas{ConservatoryRoom,"room-conservatory"},Atlas{MusicRoom,"room-music"},Atlas{LaundryRoom,"room-laundry"}
-    };
     for (const auto& room:rooms) {
-        const auto maps=preparedFinish(a,root,room.name,false,true,64);
+        const auto& maps=atlases[atlasIndex++];
         a.material(room.finish,{.74f,.73f,.70f,1},.91f,false);
         auto& m=a.finish[room.finish];
         maps.surface.bind(m);

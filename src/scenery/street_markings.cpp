@@ -33,13 +33,14 @@ StreetStripes stripesFor(const CityStreet& street) {
     if (broad) {
         add(-.1375f,.0585f,yellowPaint,false);
         add(.1375f,.0585f,yellowPaint,false);
-    } else if (!street.rampDirection) {
+    } else if (!street.travelDirection()) {
         add(0.f,.061f,yellowPaint,true);
     }
     for (const float side:{-1.f,1.f}) {
         for (unsigned lane=1;lane<lanes;++lane) add(side*float(lane)*laneWidth,.058f,whitePaint,true);
-        if (broad || street.kind==StreetKind::Orchard || street.rampDirection) {
-            const float edge=street.rampDirection?Highway::rampLaneWidth*.5f-.085f:float(lanes)*laneWidth+.10f;
+        if (broad || street.kind==StreetKind::Orchard || street.travelDirection()) {
+            const float edge=street.circleRadius>0.f?street.halfWidth-.32f:
+                street.rampDirection?Highway::rampLaneWidth*.5f-.085f:float(lanes)*laneWidth+.10f;
             add(side*edge,.071f,whitePaint,false);
         }
     }

@@ -12,8 +12,10 @@ namespace relay::city_detail {
 
 float terrainProfile(float x,float z) {
     const auto& site=airport::boundary;
-    const float distance=std::max({site.west-x,x-site.east,site.south-z,z-site.north});
-    if (distance<=0.f) return airport::grade;
+    const auto local=airport::toLocal({x,0.f,z});
+    const float dx=std::max({0.f,site.west-local.x,local.x-site.east});
+    const float dz=std::max({0.f,site.south-local.z,local.z-site.north});
+    if (dx==0.f && dz==0.f) return airport::grade;
     const float hills=smooth((std::abs(x)-1020.f)/780.f);
     const float southernRise=smooth((-z-440.f)/870.f);
     const float radiusSquared=x*x+z*z;
@@ -21,10 +23,21 @@ float terrainProfile(float x,float z) {
     const float foothills=1.f-smooth((radius-1350.f)/650.f);
     const float upland=smooth((radius-1570.f)/1570.f);
     const float countryHills=17.f+12.f*std::sin(x*.0014f-z*.0011f)+7.f*std::cos(z*.0017f+x*.0008f);
-    const float terrain=1.9f+.88f*std::sin(x*.0037f+z*.0033f)+.73f*std::cos(z*.0043f-x*.0028f)+
+    float terrain=1.9f+.88f*std::sin(x*.0037f+z*.0033f)+.73f*std::cos(z*.0043f-x*.0028f)+
         southernRise*(5.2f+2.8f*std::sin(x*.006f)*foothills)+
         hills*(13.f+9.f*std::sin(z*.006f+x*.003f)*foothills)+upland*countryHills;
-    return distance<190.f?rf::mix(airport::grade,terrain,smooth(distance/190.f)):terrain;
+    // Keep the existing ramp feet at their surveyed levels as the parkway
+    // leaves the interchange and heads to the airport's new location.
+    const float interchange=std::hypot(x-1240.f,z-2160.f);
+    if (interchange<360.f) {
+        const float distanceFromFormation=std::clamp(std::max(1120.f-x,2250.f-z),0.f,190.f);
+        const float grading=(1.f-smooth((interchange-140.f)/220.f))*(1.f-smooth(distanceFromFormation/190.f));
+        terrain=rf::mix(terrain,airport::grade,grading);
+    }
+    if (dx>300.f || dz>300.f) return terrain;
+    const float distance=std::hypot(dx,dz);
+    const float transition=232.f+38.f*std::sin(x*.0041f+z*.0033f);
+    return rf::mix(airport::grade,terrain,smooth(distance/transition));
 }
 
 float districtDensity(V3 position,survey::Point site,float width,float length) {

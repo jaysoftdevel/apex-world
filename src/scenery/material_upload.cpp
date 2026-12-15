@@ -5,11 +5,13 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <frontier/jobs.hpp>
 #include <vector>
 #include <jsd/assets.hpp>
 #include <jsd/compiled_texture.hpp>
 
 namespace relay::scenery {
+namespace {
 
 void maskFacadeLighting(gfx::PreparedMipChain& levels,int edge,FacadeOccupancy layout) {
     std::array<float,12u*18u> brightness{};
@@ -64,22 +66,65 @@ void maskFacadeLighting(gfx::PreparedMipChain& levels,int edge,FacadeOccupancy l
     }
 }
 
-PreparedFinish preparedFinish(Art& art,const std::filesystem::path& materials,std::string_view name,
-                              bool virtualize,bool emissive,int coarseEdge,bool compressColor,
-                              FacadeOccupancy occupancy) {
-    if (art.loadHeartbeat) art.loadHeartbeat();
-    const auto storage=compressColor && !virtualize?
+struct FinishMipmaps {
+    jsd::MaterialMipmaps resident;
+    std::array<gfx::PreparedMipChain,3> virtualMaps;
+    int surfaceEdge{};
+};
+
+FinishMipmaps loadFinish(const std::filesystem::path& materials,FinishTexture texture,int sourceLimit,
+                         bool virtualTextures) {
+    const auto storage=texture.compressColor && !texture.virtualize?
         jsd::MaterialAlbedoStorage::PreferBlocks:jsd::MaterialAlbedoStorage::Pixels;
-    auto prepared=jsd::loadMaterialMipmaps(materials/(std::string(name)+".png"),emissive?4u:3u,art.textureSourceLimit,storage);
-    const int size=prepared.edge;
+    FinishMipmaps result;
+    auto& prepared=result.resident;
+    prepared=jsd::loadMaterialMipmaps(materials/(std::string(texture.name)+".png"),
+        texture.emissive?4u:3u,sourceLimit,storage);
+    result.surfaceEdge=prepared.edge;
+    auto& levels=prepared.maps;
+    if (texture.virtualize && virtualTextures && std::has_single_bit(unsigned(prepared.edge))) {
+        result.surfaceEdge=std::min(prepared.edge,64);
+        const auto count=std::bit_width(unsigned(result.surfaceEdge));
+        const auto tail=[count](const gfx::PreparedMipChain& map) {
+            return map.empty()?gfx::PreparedMipChain{}:gfx::PreparedMipChain(map.end()-count,map.end());
+        };
+        for (std::size_t channel=0;channel<result.virtualMaps.size();++channel) {
+            result.virtualMaps[channel]=std::move(levels[channel]);
+            levels[channel]=tail(result.virtualMaps[channel]);
+        }
+        prepared.compressedAlbedo=tail(prepared.compressedAlbedo);
+        prepared.compressedNormal=tail(prepared.compressedNormal);
+    }
+    // BC5 reconstructs normal length. Apply its roughness compensation to
+    // the physical maps, keeping the authored virtual maps intact.
+    if (!prepared.compressedNormal.empty())
+        preserveCompressedNormalRoughness(levels[2],levels[1],result.surfaceEdge);
+    if (texture.emissive && texture.occupancy.columns)
+        maskFacadeLighting(levels[3],prepared.edge,texture.occupancy);
+    if (texture.compressColor && prepared.compressedAlbedo.empty()) {
+        prepared.albedoBlocks=gfx::TextureBlocks::BC1;
+        int edge=result.surfaceEdge;
+        for (const auto& pixels:levels.front()) {
+            for (std::size_t alpha=3;alpha<pixels.size();alpha+=4)
+                if (pixels[alpha]!=255) throw std::invalid_argument("BC1 staged textures require opaque texels");
+            prepared.compressedAlbedo.push_back(gfx::compressBc1(edge,edge,pixels));
+            edge=std::max(1,edge/2);
+        }
+    }
+    return result;
+}
+
+PreparedFinish registerFinish(Art& art,FinishTexture request,FinishMipmaps source) {
+    auto& prepared=source.resident;
     const auto upload=[&](int edge,gfx::PreparedMipChain levels,unsigned channel,gfx::PreparedMipChain blocks={}) {
         auto format=gfx::TextureBlocks::None;
-        if (channel==0 && compressColor) format=blocks.empty()?gfx::TextureBlocks::BC1:prepared.albedoBlocks;
+        if (channel==0 && request.compressColor) format=prepared.albedoBlocks;
         if (channel==1 && !blocks.empty()) format=gfx::TextureBlocks::BC5Normal;
         if (format==gfx::TextureBlocks::None) blocks.clear();
         // Share a readable window layout across the city before driving starts. The renderer
         // still caps the base mip to the selected quality and streams finer material detail.
-        const int baseEdge=occupancy.columns && (channel==0 || channel==3)?std::max(coarseEdge,128):coarseEdge;
+        const int baseEdge=request.occupancy.columns && (channel==0 || channel==3)?
+            std::max(request.coarseEdge,128):request.coarseEdge;
         const auto texture=art.uploadToRenderer([&](auto& renderer) {
             return renderer.stageTextureMips(edge,edge,std::move(levels),channel==0,format,
                 baseEdge,std::move(blocks));
@@ -88,36 +133,62 @@ PreparedFinish preparedFinish(Art& art,const std::filesystem::path& materials,st
         return texture;
     };
     auto& levels=prepared.maps;
-    const bool packedNormal=!prepared.compressedNormal.empty();
     PreparedFinish result;
-    if (virtualize && std::has_single_bit(unsigned(size)) && art.capabilities().gpuVirtualTexturing) {
-        const int fallback=std::min(size,64);
-        const auto count=std::bit_width(unsigned(fallback));
-        const auto tail=[count](const gfx::PreparedMipChain& map) {
-            return map.empty()?gfx::PreparedMipChain{}:gfx::PreparedMipChain(map.end()-count,map.end());
-        };
-        auto normalTail=tail(levels[1]);
-        auto ormTail=tail(levels[2]);
-        // The virtual texture keeps its authored vector lengths. Its ordinary
-        // BC5 fallback needs the lost response in the existing roughness data.
-        if (packedNormal) preserveCompressedNormalRoughness(ormTail,normalTail,fallback);
-        result.surface={upload(fallback,tail(levels[0]),0,tail(prepared.compressedAlbedo)),
-            upload(fallback,std::move(normalTail),1,tail(prepared.compressedNormal)),upload(fallback,std::move(ormTail),2)};
+    const int edge=source.surfaceEdge;
+    result.surface={upload(edge,std::move(levels[0]),0,std::move(prepared.compressedAlbedo)),
+        upload(edge,std::move(levels[1]),1,std::move(prepared.compressedNormal)),upload(edge,std::move(levels[2]),2)};
+    if (!source.virtualMaps.front().empty()) {
         result.surface.virtualTexture=art.uploadToRenderer([&](auto& renderer) {
-            return renderer.stageVirtualTexture(size,
-                std::array{std::move(levels[0]),std::move(levels[1]),std::move(levels[2])});
+            return renderer.stageVirtualTexture(prepared.edge,std::move(source.virtualMaps));
         });
         art.art.virtualMaterials.push_back(result.surface.virtualTexture);
-    } else {
-        if (packedNormal) preserveCompressedNormalRoughness(levels[2],levels[1],size);
-        result.surface={upload(size,std::move(levels[0]),0,std::move(prepared.compressedAlbedo)),
-            upload(size,std::move(levels[1]),1,std::move(prepared.compressedNormal)),upload(size,std::move(levels[2]),2)};
     }
-    if (emissive) {
-        if (occupancy.columns) maskFacadeLighting(levels[3],size,occupancy);
-        result.emission=upload(size,std::move(levels[3]),3);
-    }
+    if (request.emissive) result.emission=upload(prepared.edge,std::move(levels[3]),3);
     return result;
+}
+} // namespace
+
+PreparedFinish preparedFinish(Art& art,const std::filesystem::path& materials,std::string_view name,
+                              bool virtualize,bool emissive,int coarseEdge,bool compressColor,
+                              FacadeOccupancy occupancy) {
+    if (art.loadHeartbeat) art.loadHeartbeat();
+    const FinishTexture texture{name,virtualize,emissive,coarseEdge,compressColor,occupancy};
+    return registerFinish(art,texture,loadFinish(materials,texture,art.textureSourceLimit,
+        art.capabilities().gpuVirtualTexturing));
+}
+
+std::vector<PreparedFinish> preparedFinishes(Art& art,const std::filesystem::path& materials,
+                                             std::span<const FinishTexture> textures) {
+    const int sourceLimit=art.textureSourceLimit;
+    const bool virtualTextures=art.capabilities().gpuVirtualTexturing;
+    const auto prepare=[&](FinishTexture texture) { return loadFinish(materials,texture,sourceLimit,virtualTextures); };
+    std::vector<PreparedFinish> results;
+    results.reserve(textures.size());
+
+    // Keep room for rendering and city construction. Bound decoded assets in RAM
+    // by feeding a worker slot only after its previous result has been registered.
+    constexpr unsigned maxWorkers=4;
+    const unsigned cores=rf::availableHardwareThreads();
+    const auto count=std::min<std::size_t>(cores>2u?std::min(maxWorkers,cores-2u):1u,textures.size());
+    if (count<2u) {
+        for (const auto texture:textures) {
+            if (art.loadHeartbeat) art.loadHeartbeat();
+            results.push_back(registerFinish(art,texture,prepare(texture)));
+        }
+        return results;
+    }
+    rf::Jobs workers(static_cast<unsigned>(count));
+    std::array<std::future<FinishMipmaps>,maxWorkers> pending;
+    const auto schedule=[&](std::size_t index) {
+        pending[index%count]=workers.submit([prepare,texture=textures[index]] { return prepare(texture); });
+    };
+    for (std::size_t i=0;i<count;++i) schedule(i);
+    for (std::size_t i=0;i<textures.size();++i) {
+        if (art.loadHeartbeat) art.loadHeartbeat();
+        results.push_back(registerFinish(art,textures[i],pending[i%count].get()));
+        if (i+count<textures.size()) schedule(i+count);
+    }
+    return results;
 }
 
 void bindFinish(Art& a,Finish slot,const SurfaceMaps& maps,float tileMetres,float normalScale,gfx::MaterialDetail detail) {

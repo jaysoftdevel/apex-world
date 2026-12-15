@@ -36,7 +36,12 @@ BuildingFacadeAppearance buildingFacadeAppearance(const BuildingDesign& design,u
         (kind!=BuildingKind::Tower && modernFacade(design,layoutSeed) && key%5u<2u)?
             FacadeGroup::Office:FacadeGroup::Masonry;
     const auto& styles=facadeMaterials[unsigned(group)];
-    const auto& finish=styles[(key>>16u)%styles.size()];
+    const unsigned character=unsigned(design.character);
+    // Keep a recognisable family on each street while occasional buildings
+    // use a finish from a different era within the same material group.
+    const unsigned variant=character!=0u && key%5u!=0u?
+        character*5u+(key>>16u)%4u:(key>>16u);
+    const auto& finish=styles[variant%styles.size()];
     constexpr std::array mineral{
         Color{.87f,.82f,.72f,1},Color{.75f,.63f,.52f,1},Color{.62f,.70f,.69f,1},Color{.61f,.61f,.60f,1},
         Color{.86f,.76f,.67f,1},Color{.78f,.80f,.76f,1},Color{.67f,.66f,.59f,1},Color{.83f,.85f,.86f,1}

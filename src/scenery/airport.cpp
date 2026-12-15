@@ -1,5 +1,6 @@
 #include "airport_art.hpp"
 #include "airport/air_traffic.hpp"
+#include "highway_panel.hpp"
 #include "roads.hpp"
 
 namespace relay::scenery {
@@ -24,7 +25,7 @@ void boxWithCollision(Art& a,Finish finish,V3 center,V3 size,Color color) {
 void sign(Art& a,std::string_view text,V3 center,float width,float height,float textSize,bool facingSouth) {
     const float side=facingSouth?-1.f:1.f;
     a.rounded(AnodizedTrim,center,{width,height,.16f},blue);
-    a.cube(InteriorCool,center+north*(side*.081f),{width-.16f,height-.16f,.028f},blue);
+    a.cube(RouteBlue,center+north*(side*.081f),{width-.16f,height-.16f,.028f});
     lettering(a,NeutralDiffuser,text,center+north*(side*.103f),east*side,up,textSize,white);
 }
 
@@ -122,7 +123,7 @@ void checkpoint(Art& a) {
         lettering(a,SignWhite,"15",point(x-21.f*side,control+side*3.24f,.105f),
             north*side,east*side,.36f);
     }
-    const auto barriers=airport::entryBarriers();
+    const auto barriers=airport::localEntryBarriers();
     for (const auto& gate:std::span(barriers).first(2)) {
         a.rounded(Vermilion,gate.hinge-up*.41f,{.52f,1.30f,.59f},yellow);
         a.cube(AnodizedTrim,gate.hinge-up*.10f-gate.approach*.24f,{.11f,.30f,.29f},dark);
@@ -151,9 +152,9 @@ void southCheckpoint(Art& a) {
         downlight(a,point(x+side*4.3f,z-2.0f,5.48f),3.7f,1490.f,20.f,3890.f);
     }
     a.cube(StandingSeamRoof,point(x,z,5.81f),{27.3f,.42f,8.75f},steel);
-    sign(a,"AIRPORT SOUTH  /  TERMINALS",point(x,z-4.45f,5.32f),26.4f,1.01f,.103f);
-    sign(a,"BELTWAY  /  M3 PARKWAY",point(x,z+4.45f,5.32f),25.1f,1.01f,.111f,false);
-    const auto barriers=airport::entryBarriers();
+    sign(a,"AIRPORT  /  FREIGHT CLEARANCE ONLY",point(x,z-4.45f,5.32f),26.4f,1.01f,.103f);
+    sign(a,"M40 RING ROAD  /  M3 PARKWAY",point(x,z+4.45f,5.32f),25.1f,1.01f,.111f,false);
+    const auto barriers=airport::localEntryBarriers();
     for (const auto& gate:std::span(barriers).last(2)) {
         a.rounded(Vermilion,gate.hinge-up*.41f,{.53f,1.31f,.59f},yellow);
         a.obstacle(gate.hinge-up*.40f,{.54f,1.30f,.59f});
@@ -197,9 +198,13 @@ void parkwayFurniture(Art& a,const CityLayout& city) {
             a.beam(Galvanized,p,q,.37f,.55f,steel);
             const auto lateral=road.lateral(station),normal=road.heading(station,true)*-1.f;
             const auto display=middle+lateral*6.05f+up*.033f+normal*.42f;
-            const float yaw=std::atan2(normal.x,normal.z);
-            a.rounded(RouteBlue,display,{11.1f,1.25f,.19f},blue,yaw);
-            lettering(a,NeutralDiffuser,"AIRPORT  /  TERMINALS",display+normal*.123f,rf::cross(up,normal),up,.068f,white);
+            HighwayPanel panel(a,display,normal,11.1f,1.25f);
+            panel.motorway(-4.52f,0.f,.67f);
+            panel.text("M3  AIRPORT PARKWAY",-.52f,.22f,.33f);
+            panel.text("PUBLIC PERIMETER ROAD",-.49f,-.27f,.26f);
+            panel.arrow(4.21f,-.02f,up,.79f);
+            panel.publish();
+            lightHighwaySign(a,panel.face(),true,~0u,.76f);
         }
         a.flush();
     }
@@ -244,6 +249,67 @@ void forecourt(Art& a) {
     }
 }
 
+void airportWayfinding(Art& a,const CityLayout& city) {
+    using Access=CityStreet::AirportAccess;
+    for (const auto& road:city.streets()) {
+        if (!road.airportAccess || road.rampDirection || road.length<90.f) continue;
+        const bool restricted=road.access==Access::Freight &&
+            airport::contains(road.at(road.length),-2.f) && !airport::contains(road.start);
+        const bool around=road.access==Access::Public && !road.airportExpress;
+        if (!restricted && !around) continue;
+        for (const bool forward:{true,false}) {
+            if (restricted && !forward) continue;
+            const float distance=std::min(restricted?17.f:44.f,road.length*.24f);
+            const float station=forward?distance:road.length-distance;
+            const auto travel=road.heading(station,forward);
+            auto foot=road.at(station,(forward?1.f:-1.f)*(road.halfWidth+2.25f));
+            foot.y=city.elevation(foot.x,foot.z);
+            if (city.roadClearance(foot)<1.1f || !clearAboveRoad(city.highway(),foot,3.8f)) continue;
+            const auto normal=travel*-1.f;
+            const auto owner=a.roadsideProp(foot+up*1.52f,{.23f,3.04f,.23f},
+                std::atan2(normal.x,normal.z),RoadsideKind::Sign);
+            signPost(a,foot,2.77f,false);
+            HighwayPanel panel(a,foot+up*2.83f,normal,restricted?2.45f:2.86f,.91f,
+                restricted?SignWhite:RouteBlue,restricted?Vermilion:SignWhite);
+            if (restricted) {
+                panel.text("DELIVERIES ONLY",0.f,.19f,.17f,SignBlack);
+                panel.text("NO PUBLIC VEHICLE ACCESS",0.f,-.164f,.115f,SignBlack);
+            } else {
+                panel.text("AIRPORT PERIMETER",-.07f,.17f,.19f);
+                panel.text("M3   /   CITY",-.27f,-.18f,.15f);
+                panel.arrow(.94f,-.14f,up,.32f);
+            }
+            panel.publish(owner);
+            lightHighwaySign(a,panel.face(),false,owner,.78f);
+        }
+    }
+}
+
+void landscapeAirportVerge(Art& a,const CityLayout& city) {
+    const auto local=airport::boundary;
+    const std::array edges{
+        std::pair{V3{local.west,0,local.south},V3{local.east,0,local.south}},
+        std::pair{V3{local.east,0,local.south},V3{local.east,0,local.north}},
+        std::pair{V3{local.east,0,local.north},V3{local.west,0,local.north}},
+        std::pair{V3{local.west,0,local.north},V3{local.west,0,local.south}}
+    };
+    for (const auto& [start,end]:edges) {
+        const auto axis=rf::normalized(end-start);
+        const auto outward=rf::cross(up,axis);
+        for (float distance=25.f;distance<rf::flatDistance(start,end)-22.f;distance+=24.f) {
+            const float offset=23.f+6.f*std::sin(distance*.043f);
+            auto point=airport::toWorld(start+axis*distance+outward*offset);
+            if (airport::contains(point,8.f) || city.roadClearance(point)<6.5f ||
+                city.occupiesService(point,2.5f) || city.waterAt(point.x,point.z)) continue;
+            point.y=city.elevation(point.x,point.z);
+            const float scale=.82f+.24f*std::cos(distance*.072f);
+            a.rounded(HedgeLeaves,point+up*(.53f*scale),{3.6f*scale,1.34f*scale,5.8f*scale},
+                {.62f,.72f,.53f,1},std::atan2(axis.x,axis.z)+airport::orientation);
+        }
+    }
+    a.flush();
+}
+
 } // namespace
 
 void buildAirport(Art& a,const CityLayout& city) {
@@ -256,6 +322,12 @@ void buildAirport(Art& a,const CityLayout& city) {
     interior(AirportWarmPanel,InteriorPlaster,{.18f,.128f,.075f,1});
     interior(AirportCoolPanel,InteriorAcoustic,{.085f,.126f,.151f,1});
     interior(AirportCeiling,InteriorAcoustic,{.084f,.064f,.045f,1});
+    a.flush();
+    a.finishClusters();
+    const auto firstBatch=a.art.batches.size(),firstObstacle=a.art.obstacles.size();
+    const auto firstLight=a.art.lights.size(),firstBay=a.art.parkingBays.size();
+    const auto firstRunwayLight=a.art.airportLamps.size();
+    const auto firstBuilding=a.art.mapBuildings.size();
     constexpr auto site=airport::boundary;
     constexpr float entry=airport::controlRoadZ;
     constexpr float airside=airport::airsideFenceZ;
@@ -275,13 +347,55 @@ void buildAirport(Art& a,const CityLayout& city) {
     perimeter(a,point(airport::cargoHall.east,airside),point(site.east,airside),true);
     checkpoint(a);
     southCheckpoint(a);
-    parkwayFurniture(a,city);
     forecourt(a);
     esplanade(a);
     airportRunways(a);
     airportTerminals(a);
     airportAircraft(a);
     airportParking(a);
+    a.flush();
+    a.finishClusters();
+    const auto frame=airport::worldFrame();
+    for (auto& batch:std::span(a.art.batches).subspan(firstBatch)) {
+        batch.model=frame*batch.model.value_or(Mat4::identity());
+        batch.center=airport::toWorld(batch.center);
+        const auto size=batch.halfExtent;
+        batch.halfExtent={.8660254f*size.x+.50f*size.z,size.y,.50f*size.x+.8660254f*size.z};
+    }
+    for (auto& obstacle:std::span(a.art.obstacles).subspan(firstObstacle)) {
+        obstacle.position=airport::toWorld(obstacle.position);
+        obstacle.yaw+=airport::orientation;
+    }
+    for (auto& lamp:std::span(a.art.lights).subspan(firstLight)) {
+        lamp.position=airport::toWorld(lamp.position);
+        lamp.direction=airport::worldDirection(lamp.direction);
+        lamp.sourceSpan=airport::worldDirection(lamp.sourceSpan);
+        lamp.sourceCrossSpan=airport::worldDirection(lamp.sourceCrossSpan);
+    }
+    for (auto& lamp:std::span(a.art.airportLamps).subspan(firstRunwayLight))
+        lamp.position=airport::toWorld(lamp.position);
+    for (auto& bay:std::span(a.art.parkingBays).subspan(firstBay)) {
+        bay.position=airport::toWorld(bay.position);
+        bay.forward=airport::worldDirection(bay.forward);
+    }
+    for (auto& building:std::span(a.art.mapBuildings).subspan(firstBuilding)) {
+        building.center=airport::toWorld(building.center);
+        building.front=airport::worldDirection(building.front);
+        building.right=airport::worldDirection(building.right);
+        if (auto& access=building.streetAccess) {
+            access->door=airport::toWorld(access->door);
+            const auto entrance=city.nearestRoad(access->door);
+            const auto& road=city.streets()[entrance.street];
+            const auto approach=road.project(access->door);
+            const float verge=std::max(0.f,road.vergeWidth(entrance.along,approach.offset)-.22f);
+            access->sidewalk=road.at(entrance.along,std::copysign(road.halfWidth+verge,approach.offset));
+            access->sidewalk.y=a.pavingGrid.elevation(city,access->sidewalk)+.022f;
+            building.sourceStreet=entrance.street;
+        }
+    }
+    parkwayFurniture(a,city);
+    airportWayfinding(a,city);
+    landscapeAirportVerge(a,city);
     a.finishClusters();
 }
 

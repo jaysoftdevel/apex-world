@@ -19,6 +19,8 @@ constexpr std::array terminals{
     Terminal{airport::terminalB,"TERMINAL 2   /   DEPARTURES","TERMINAL 2",13.1f,true}
 };
 
+constexpr bool entranceBay(unsigned index) { return index%8u==3u || index%8u==4u; }
+
 float roofRise(const Terminal& terminal,float x,float depth) {
     const float along=(x-terminal.shell.west)/terminal.shell.width();
     const float wave=std::sin(2.f*rf::pi*along)*1.23f+std::sin(4.f*rf::pi*along+.63f)*.38f;
@@ -80,7 +82,7 @@ void glassWall(Art& a,V3 from,V3 to,V3 exterior,float h,bool entrance=false) {
         const auto q=rf::mix(from,to,float(index+1u)/float(count));
         const auto center=(p+q)*.5f;
         const float span=rf::flatDistance(p,q);
-        const bool doors=entrance && (index%8u==3u || index%8u==4u);
+        const bool doors=entrance && entranceBay(index);
         if (!doors) {
             a.cube(BoardConcrete,center+up*.34f,{.52f,.68f,span},concrete,yaw);
             pane(p,q,.66f,h-.28f,DisplayGlass,{.78f,.91f,1.f,.67f});
@@ -327,8 +329,22 @@ void airportTerminals(Art& a) {
         roof(a,t);
         entranceCanopy(a,t);
         terminalInterior(a,t);
-        a.art.mapBuildings.push_back({.center=point(h.center().x,h.center().z),.front=north,.right=east,
-            .halfWidth=h.width()*.5f,.halfDepth=h.depth()*.5f,.landmark=true,.rearWing={}});
+        const unsigned paneCount=static_cast<unsigned>(std::ceil(h.width()/7.6f));
+        const float frontage=t.sawtooth?.22f:.41f;
+        const float paneWidth=h.width()/float(paneCount);
+        float entrance=h.west;
+        float gap=h.width();
+        for (unsigned index=0;index<paneCount;++index) {
+            if (!entranceBay(index)) continue;
+            const float distance=(float(index)+.5f)*paneWidth;
+            const float miss=std::abs(distance-h.width()*frontage);
+            if (miss>=gap) continue;
+            gap=miss;
+            entrance=h.west+distance;
+        }
+        a.art.mapBuildings.push_back({.center=point(h.center().x,h.center().z),.front=north*-1.f,.right=east*-1.f,
+            .halfWidth=h.width()*.5f,.halfDepth=h.depth()*.5f,.landmark=true,.rearWing={},
+            .streetAccess=MapStreetAccess{point(entrance,h.south-.06f),{}}});
     }
     for (const auto& gate:airport::stands) pier(a,gate);
     controlTower(a);

@@ -286,6 +286,8 @@ CityLayout::CityLayout() : cells_(columns*rows) {
     frontageStreetEnd_=static_cast<unsigned>(streets_.size());
     placeDestinations();
     addAirportRoads(ashFord);
+    addAirportTurnarounds();
+    placeOuterFuelStops();
     roadMarkings_=buildApproachMarkings(*this);
     for (const auto& section:highway_.sections()) {
         for (const auto& station:section.stations) {

@@ -7,11 +7,12 @@ namespace relay::scenery {
 // Bake the sheeting, border and legends onto one mipmapped face.
 class HighwayPanel {
 public:
-    HighwayPanel(Art&,V3 center,V3 normal,float width,float height,Finish color=GuideBoard,Finish border=SignWhite);
+    HighwayPanel(Art&,V3 center,V3 normal,float width,float height,Finish color=RouteBlue,Finish border=SignWhite);
     const RoadPanel& face() const { return face_; }
     void rectangle(Finish,float x,float y,float width,float height);
     void text(std::string_view,float x,float y,float height,Finish ink=SignWhite);
     void arrow(float x,float y,V3 direction,float length,Finish ink=SignWhite);
+    void motorway(float x,float y,float height);
     void publish(unsigned owner=~0u);
 
 private:

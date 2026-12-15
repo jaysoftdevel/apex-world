@@ -619,12 +619,38 @@ void frontageDetail(Art& a,const Parcel& plot,const BuildingDesign& design,unsig
     a.cube(entranceFinish,{doorX,entrance,front+.082f},{doorWidth,doorHeight,.045f},colored(coat,.63f));
     const float cornice=BuildingDesign::base+design.floorHeight+.07f;
     a.cube(trim,{0,cornice,front+.075f},{width,.18f,.18f},coat);
-    if (retail || glazed) {
+    if (retail && design.character==BuildingCharacter::HighStreet) {
+        const float span=width*.65f,segment=span/7.f;
+        const float head=std::max(cornice-.47f,2.95f);
+        const Color fabric=seed%2u?Color{.55f,.26f,.19f,1}:Color{.29f,.48f,.44f,1};
+        for (int stripe=0;stripe<7;++stripe) {
+            const auto ink=stripe%2?Color{.89f,.85f,.74f,1}:fabric;
+            const float edge=-span*.5f+segment*float(stripe);
+            const V3 topLeft{edge,head,front+.10f},topRight{edge+segment,head,front+.10f};
+            const V3 bottomLeft{edge,head-.32f,front+1.01f},bottomRight{edge+segment,head-.32f,front+1.01f};
+            constexpr V3 normal{0,.944f,.332f},thickness{0,.016f,0};
+            a.bucket[InteriorLinen].quad(topLeft,bottomLeft,bottomRight,topRight,ink,normal);
+            a.bucket[InteriorLinen].quad(topRight-thickness,bottomRight-thickness,bottomLeft-thickness,topLeft-thickness,
+                colored(ink,.86f),normal*-1.f);
+            a.cube(InteriorLinen,{edge+segment*.50f,head-.42f,front+1.01f},{segment,.20f,.032f},ink);
+        }
+        a.beam(WeatheredMetal,{-span*.50f,head-.32f,front+1.02f},{span*.50f,head-.32f,front+1.02f},
+            .034f,.037f,fabric);
+    } else if (retail || glazed) {
         const float length=width*rf::mix(.42f,.73f,random01(seed+2311u));
         a.cube(trim,{width*.065f,cornice-.61f,front+.41f},{length,.17f,.86f},coat);
         for (float side:{-.42f,.42f})
             a.beam(AnodizedTrim,{width*.065f+length*side,cornice-.70f,front+.72f},
                 {width*.065f+length*side,cornice-1.10f,front+.026f},.047f,.052f);
+    } else if (design.kind==BuildingKind::Workshop && design.character==BuildingCharacter::Foundry) {
+        const Color steel{.64f,.67f,.66f,1};
+        const float sill=BuildingDesign::base;
+        a.cube(CorrugatedMetal,{doorX,entrance,front+.102f},{doorWidth,doorHeight,.063f},steel);
+        a.cube(WeatheredMetal,{doorX,sill+doorHeight+.09f,front+.172f},{doorWidth+.27f,.18f,.16f},steel);
+        for (float side:{-1.f,1.f}) {
+            const float x=doorX+side*(doorWidth*.50f+.13f);
+            a.cube(WeatheredMetal,{x,sill+.43f,front+.18f},{.16f,.86f,.22f},{.77f,.58f,.32f,1});
+        }
     } else if (design.kind==BuildingKind::Apartments && seed%3u!=0u) {
         const float x=width*(seed%2u==0u?.24f:-.24f),span=width*.27f;
         const float floor=BuildingDesign::base+design.floorHeight;
@@ -632,6 +658,16 @@ void frontageDetail(Art& a,const Parcel& plot,const BuildingDesign& design,unsig
         a.cube(AnodizedTrim,{x,floor+.91f,front+.71f},{span,.053f,.061f});
         for (float post:{-.44f,0.f,.44f})
             a.cube(AnodizedTrim,{x+span*post,floor+.43f,front+.71f},{.050f,.94f,.054f});
+        if (design.character==BuildingCharacter::Waterfront) {
+            const float y=floor+.48f;
+            a.cube(SatinGlass,{x,y,front+.686f},{span*.94f,.68f,.019f},{.51f,.72f,.73f,1});
+        }
+    } else if (design.kind==BuildingKind::Rowhouse && design.character==BuildingCharacter::Terrace) {
+        a.cube(FoundryStone,{doorX,BuildingDesign::base-.071f,front+.29f},
+            {doorWidth+.27f,.14f,.58f},colored(coat,.74f));
+        for (float side:{-1.f,1.f})
+            a.cube(FoundryStone,{doorX+side*(doorWidth*.5f+.08f),entrance,front+.11f},
+                {.139f,doorHeight,.127f},coat);
     }
     if (!slopedRoof(design.roof)) {
         const float x=width*(seed%2u==0u?.32f:-.32f);

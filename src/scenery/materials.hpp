@@ -18,9 +18,21 @@ struct FacadeOccupancy {
     unsigned seed{};
 };
 
+struct FinishTexture {
+    std::string_view name;
+    bool virtualize=true;
+    bool emissive=false;
+    int coarseEdge=32;
+    bool compressColor=true;
+    FacadeOccupancy occupancy{};
+};
+
 PreparedFinish preparedFinish(Art& art,const std::filesystem::path& materials,std::string_view name,
                               bool virtualize=true,bool emissive=false,int coarseEdge=32,bool compressColor=true,
                               FacadeOccupancy occupancy={});
+// Prepare a bounded window on worker threads and register the results in catalog order.
+std::vector<PreparedFinish> preparedFinishes(Art& art,const std::filesystem::path& materials,
+                                             std::span<const FinishTexture> textures);
 void bindFinish(Art& a,Finish slot,const SurfaceMaps& maps,float tileMetres,float normalScale,gfx::MaterialDetail detail={});
 SurfaceMaps scannedFinish(Art& a,const std::filesystem::path& directory,const char* orm="arm.png");
 void landscapeTexture(Art& a,const std::filesystem::path& assets);
