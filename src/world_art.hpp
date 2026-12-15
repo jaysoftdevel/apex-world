@@ -17,6 +17,7 @@ enum class SceneryLayer {
     Buildings, Skyline
 };
 enum class ReflectiveSurface { None, StreetFilm, Asphalt, Pools, Waterway };
+enum class RoadsideLod { None, Mast, Bench, Bin, Count };
 struct StaticBatch {
     gfx::MeshId mesh;
     gfx::Material material;
@@ -38,6 +39,7 @@ struct StaticBatch {
     unsigned buildingLod=~0u;
     bool windowEmission{};
     bool highwayPanel{};
+    bool roadsideProxy{};
 };
 struct BuildingLod {
     V3 center, halfExtent;
@@ -84,6 +86,9 @@ struct RoadsideSignArt {
     V3 position;
     float yaw{};
     unsigned firstBatch=~0u;
+    RoadsideLod lod=RoadsideLod::None;
+    std::uint64_t lodFrame{};
+    bool proxySelected{};
 };
 struct StaticNode {
     V3 center, halfExtent;
@@ -165,6 +170,7 @@ struct WorldArt {
     std::vector<gfx::Light> lights;
     std::vector<ParkingBay> parkingBays;
     std::vector<unsigned> streetLights;
+    std::vector<float> streetLightOverlapGain;
     std::vector<IntersectionLamp> intersectionLamps;
     std::vector<unsigned> walkwayLights;
     std::vector<unsigned> roadsideLightOwners;

@@ -33,6 +33,18 @@ void junctionMesh(Art& art,const CityLayout& city,unsigned index) {
             q.y=art.pavingGrid.elevation(city,q)+lift;
             return q;
         };
+        // Keep service hardware beyond the crossing and in the furnishing strip.
+        const float cabinetStation=junctionMouth+8.8f;
+        const float cabinetOffset=-width-1.42f;
+        if (arm==0 && index%3u!=1u && cabinetStation+4.f<road.length*.5f && !road.rampDirection &&
+            road.vergeWidth(station(cabinetStation),facing*cabinetOffset)>2.35f) {
+            const auto foot=relative(cabinetStation,cabinetOffset,0.f);
+            const auto cabinetColor=colored(Color{.56f,.64f,.60f,1},.85f+.25f*random01(92111u+index*647u));
+            art.repeatedBevel(Cement,foot+V3{0,.102f,0},{.81f,.19f,.44f},{.70f,.69f,.64f,1},yaw,SceneryLayer::CloseDetail);
+            art.repeatedBevel(PaintedCladding,foot+V3{0,.61f,0},{.71f,1.05f,.35f},cabinetColor,yaw,SceneryLayer::CloseDetail);
+            art.repeatedBevel(AnodizedTrim,foot+forward*.186f+V3{0,.75f,0},{.21f,.071f,.021f},
+                {.62f,.60f,.52f,1},yaw,SceneryLayer::CloseDetail);
+        }
         const unsigned lanes=road.lanesPerDirection();
         const float laneWidth=road.laneWidth();
         const auto vertex=[&](float along,float across,Color color) {

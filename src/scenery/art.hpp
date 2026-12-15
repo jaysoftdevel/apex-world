@@ -41,6 +41,7 @@ public:
     V3 startingDistrict{};
     gfx::MeshId treeBases{};
     gfx::MeshId repeatedBevels{};
+    std::array<gfx::MeshId,unsigned(RoadsideLod::Count)> roadsideProxies{};
     std::array<StaticBatch,2> cycleStand{};
     const Highway* elevatedRoads{};
     PavingGrid& pavingGrid=art.pavingGrid;
@@ -64,7 +65,7 @@ public:
             return result;
         }
     }
-    void repeatedBevel(Finish s,V3 position,V3 size,Color tint,float yaw);
+    void repeatedBevel(Finish s,V3 position,V3 size,Color tint,float yaw,SceneryLayer layer=SceneryLayer::Main);
     unsigned roadsideProp(V3 position,V3 size,float yaw,RoadsideKind kind,bool barrierMounted=false);
     void registerRoadsideSign();
     void flushRoadside(unsigned appearance,SceneryLayer layer=SceneryLayer::Main);

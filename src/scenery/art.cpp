@@ -127,7 +127,7 @@ Art::Art(gfx::Renderer& g,Color highlight) : renderer_(g),accent(highlight) {
     material(Cliff,{.86f,.62f,.44f,1},.94f);
 }
 
-void Art::repeatedBevel(Finish s,V3 position,V3 size,Color tint,float yaw) {
+void Art::repeatedBevel(Finish s,V3 position,V3 size,Color tint,float yaw,SceneryLayer layer) {
     if (!repeatedBevels.value) {
         const auto indexed=gfx::indexTriangleSoup(bevel);
         repeatedBevels=uploadToRenderer([&](auto& device) {
@@ -141,14 +141,59 @@ void Art::repeatedBevel(Finish s,V3 position,V3 size,Color tint,float yaw) {
     const float cosine=std::abs(std::cos(yaw)),sine=std::abs(std::sin(yaw));
     const V3 extent{half.x*cosine+half.z*sine,half.y,half.x*sine+half.z*cosine};
     const bool fixture=material.emissive.r>0.f || material.emissive.g>0.f || material.emissive.b>0.f;
-    art.batches.push_back({repeatedBevels,material,position,extent,{},0.f,SceneryLayer::Main,
+    if (layer==SceneryLayer::CloseDetail) material.castShadow=material.castLocalShadow=false;
+    const float detailRange=layer==SceneryLayer::CloseDetail?84.f:0.f;
+    art.batches.push_back({repeatedBevels,material,position,extent,{},detailRange,layer,
         ReflectiveSurface::None,0.f,fixture,false,objectBasis(position,yaw)*rf::compose({}, {}, size)});
 }
 
 unsigned Art::roadsideProp(V3 position,V3 size,float yaw,RoadsideKind kind,bool barrierMounted) {
     const unsigned appearance=unsigned(art.roadsideSigns.size());
-    art.roadsideSigns.push_back({position,yaw});
+    auto lod=RoadsideLod::None;
+    if (kind==RoadsideKind::StreetLight && size.y>=2.8f) lod=RoadsideLod::Mast;
+    if (kind==RoadsideKind::Bench) lod=RoadsideLod::Bench;
+    if (kind==RoadsideKind::TrashBin) lod=RoadsideLod::Bin;
+    art.roadsideSigns.push_back({.position=position,.yaw=yaw,.lod=lod});
     art.obstacles.push_back({position,size*.5f,yaw,appearance,kind,0.f,barrierMounted});
+    if (lod==RoadsideLod::None) return appearance;
+
+    auto& proxy=roadsideProxies[unsigned(lod)];
+    if (!proxy.value) {
+        // Pack the distant silhouette and its colors into one shared mesh.
+        MeshBuilder silhouette;
+        switch (lod) {
+        case RoadsideLod::Mast:
+            silhouette.box(box,{0,-.020f,0},{.036f,.96f,.15f},{.83f,.87f,.88f,1});
+            silhouette.box(box,{0,.441f,0},{.94f,.035f,.25f},{.74f,.79f,.82f,1});
+            break;
+        case RoadsideLod::Bench:
+            for (float end:{-.365f,.365f})
+                silhouette.box(box,{end,-.254f,.01f},{.065f,.49f,.65f},{.14f,.155f,.148f,1});
+            silhouette.box(box,{0,0,-.09f},{.98f,.062f,.64f},{.39f,.258f,.145f,1});
+            silhouette.box(box,{0,.290f,.33f},{.98f,.405f,.116f},{.36f,.223f,.12f,1});
+            break;
+        case RoadsideLod::Bin:
+            silhouette.box(box,{0,-.041f,0},{.86f,.91f,.86f},{.23f,.30f,.267f,1});
+            silhouette.box(box,{0,.434f,0},{.98f,.130f,.98f},{.17f,.21f,.191f,1});
+            break;
+        default: break;
+        }
+        const auto indexed=gfx::indexTriangleSoup(silhouette.vertices);
+        proxy=uploadToRenderer([&](auto& renderer) {
+            return renderer.createIndexedMesh(indexed.vertices,indexed.indices);
+        });
+    }
+    gfx::Material material{lod==RoadsideLod::Mast?Color{.35f,.38f,.41f,1}:Color{1,1,1,1}};
+    material.roughness=.91f;
+    material.castShadow=material.castLocalShadow=lod!=RoadsideLod::Mast;
+    material.receiveShadow=lod!=RoadsideLod::Mast;
+    const V3 scale=lod==RoadsideLod::Mast?V3{std::clamp(size.y*.72f,2.1f,5.1f),size.y,1.f}:size;
+    const float span=std::hypot(scale.x,scale.z)*.51f;
+    art.batches.push_back({proxy,material,position,{span,scale.y*.51f,span}});
+    auto& batch=art.batches.back();
+    batch.model=objectBasis(position,yaw)*rf::compose({}, {},scale);
+    batch.roadsideSign=appearance;
+    batch.roadsideProxy=true;
     return appearance;
 }
 

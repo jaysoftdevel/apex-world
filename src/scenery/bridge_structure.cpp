@@ -130,6 +130,13 @@ void highwaySupports(Art& art,const Highway& highway,const HighwayBridgePlan& pl
         if (support.capHeight>0.f) {
             const V3 capCenter=position(station.center,(capTop+capBottom)*.5f);
             const V3 capSize{support.capHalfWidth*2.f,support.capHeight,support.capDepth};
+            if (road.mainline()) {
+                const auto access=station.at(support.capHalfWidth+.18f);
+                const V3 box{access.x,capCenter.y,access.z};
+                art.repeatedBevel(WeatheredMetal,box,{.43f,.57f,.36f},colored(concrete,.62f),yaw,SceneryLayer::CloseDetail);
+                art.repeatedBevel(Galvanized,box+V3{0,.285f,0},{.51f,.065f,.40f},
+                    {.65f,.73f,.70f,1},yaw,SceneryLayer::CloseDetail);
+            }
             concreteBlock(art,art.bevel,capCenter,capSize,colored(concrete,.91f),yaw);
             art.obstacle(capCenter,capSize,yaw);
             for (const float side:{-1.f,1.f}) {

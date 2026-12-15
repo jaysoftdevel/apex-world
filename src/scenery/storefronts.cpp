@@ -156,6 +156,13 @@ void storefront(Art& a,float width,float depth,float height,uint32_t seed,Distri
         {.74f,.31f,.17f,1},{.26f,.43f,.36f,1},{.77f,.65f,.42f,1},{.24f,.56f,.66f,1},{.56f,.59f,.31f,1}
     }};
     const Color shopColor=colored(paint[unsigned(district)],.77f+.33f*random01(seed+53u));
+    if (width>7.f && seed%4u!=0u) {
+        const float end=shopX+(seed%2u?1.f:-1.f)*shopWidth*.39f;
+        const auto base=V3{end,.23f,front+.51f};
+        a.rounded(type<3?Timber:PaintedCladding,base,{.67f,.46f,.48f},colored(shopColor,.79f));
+        a.cube(type<3?Timber:AnodizedTrim,base+V3{0,.235f,0},{.76f,.048f,.55f},colored(shopColor,1.13f));
+        a.cube(Charcoal,base+V3{0,.079f,.247f},{.32f,.039f,.013f},{.42f,.43f,.40f,1});
+    }
     const auto frame=district==District::Westbank || district==District::Orchard?Timber:WeatheredMetal;
     a.cube(Charcoal,{shopX,1.37f,front},{shopWidth,2.58f,.14f},{.70f,.61f,.58f,1});
     const float paneWidth=shopWidth/5.f;
