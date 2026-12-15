@@ -10,6 +10,24 @@
 
 namespace relay::scenery {
 
+void uploadTerrainSurface(Art& art,TerrainSurface& surface) {
+    const bool repair=surface.finish==RoadRepair;
+    art.upload(surface.vertices,surface.finish,repair?SceneryLayer::SurfaceDetail:SceneryLayer::Main,
+        surface.low,surface.high,!repair,~0u,&surface.indexed);
+    if (surface.fineVertices.empty()) return;
+
+    auto& batch=art.art.batches.back();
+    batch.coarse=batch.mesh;
+    const auto indexedBytes=surface.fineIndexed.vertices.size()*sizeof(gfx::Vertex)+
+        surface.fineIndexed.indices.size()*sizeof(unsigned);
+    batch.mesh=art.uploadToRenderer([&](auto& renderer) {
+        return indexedBytes<surface.fineVertices.size()*sizeof(gfx::Vertex)?
+            renderer.stageIndexedMesh(std::move(surface.fineIndexed.vertices),std::move(surface.fineIndexed.indices)):
+            renderer.stageMesh(std::move(surface.fineVertices));
+    });
+    batch.streamed=true;
+}
+
 void terrain(Art& art,const CityLayout& city) {
     constexpr int cells=6,finest=6;
     constexpr float tileMetres=108.f;
@@ -34,19 +52,17 @@ void terrain(Art& art,const CityLayout& city) {
         float polished{},rural{},bridgeEdge{};
         const CityStreet* bridge{};
     };
-    struct CachedSample { Sample point; int row=-1; };
-    constexpr int stripRows=cells*finest+1;
+    struct CachedSample { Sample point; bool ready{}; };
+    constexpr int sideSamples=cells*finest+1;
     struct TileSamples {
         std::vector<unsigned char> resolution;
         std::vector<unsigned char> bridge;
-        std::vector<CachedSample> strip;
         std::vector<std::vector<AsphaltRepair>> repairs;
     };
     auto samples=std::make_shared<TileSamples>();
     auto& resolution=samples->resolution;
     resolution.assign(std::size_t(nx)*nz,1);
     samples->bridge.resize(resolution.size());
-    samples->strip.resize(std::size_t(paving.width)*stripRows);
     samples->repairs.resize(std::size_t(tilesX)*tilesZ);
     const auto tileIndex=[tilesX](int x,int z) { return std::size_t(z)*tilesX+x; };
     const auto tileAt=[](float p,float origin,float span,int count) {
@@ -78,24 +94,20 @@ void terrain(Art& art,const CityLayout& city) {
     std::vector<const CityStreet*> bridges;
     for (const auto& street:city.streets())
         if (street.kind==StreetKind::Bridge) bridges.push_back(&street);
-    struct TileProgress {
+    const auto tiled=[&city,&paving,samples,center,divisions,index,tileIndex,bridges,x0,z0,dx,dz]
+                     (int tx,int tz,bool full,bool recordPaving,bool emitGeometry) {
+        TerrainTile tile{static_cast<unsigned>(tileIndex(tx,tz)),{}};
+        std::array<CachedSample,sideSamples*sideSamples> sampleCache{};
+        std::array<Mesh,Count> surfaces;
         std::vector<const CityStreet*> localBridges;
         Mesh fineTerrain;
-        int nextCell{};
         bool refinedSoil{};
-    };
-    const auto tiled=[&art,&city,&paving,samples,center,divisions,index,tileIndex,bridges,x0,z0,dx,dz]
-                     (int tx,int tz,bool full,bool recordPaving,bool emitGeometry,TileProgress& progress,int cellBudget) {
-        auto& strip=samples->strip;
         const auto mid=center(tx*cells+cells/2,tz*cells+cells/2);
-        const auto& localBridges=progress.localBridges;
-        if (!progress.nextCell) {
-            const float reach=std::hypot(dx,dz)*float(cells)*.5f;
-            for (const auto* bridge:bridges) {
-                const float station=std::clamp(bridge->project(mid).along,0.f,bridge->length);
-                if (rf::flatDistance(mid,bridge->at(station))<reach+bridge->halfWidth+bridge->sidewalk+.85f)
-                    progress.localBridges.push_back(bridge);
-            }
+        const float reach=std::hypot(dx,dz)*float(cells)*.5f;
+        for (const auto* bridge:bridges) {
+            const float station=std::clamp(bridge->project(mid).along,0.f,bridge->length);
+            if (rf::flatDistance(mid,bridge->at(station))<reach+bridge->halfWidth+bridge->sidewalk+.85f)
+                localBridges.push_back(bridge);
         }
         const auto sample=[&](float x,float z) {
             const auto g=city.paving(x,z);
@@ -131,9 +143,9 @@ void terrain(Art& art,const CityLayout& city) {
             return result;
         };
         const auto grid=[&](int x,int z) {
-            auto& cached=strip[std::size_t(z%stripRows)*paving.width+x];
-            if (cached.row!=z)
-                cached={sample(x0+float(x)*dx/finest,z0+float(z)*dz/finest),z};
+            const int column=x-tx*cells*finest,row=z-tz*cells*finest;
+            auto& cached=sampleCache[std::size_t(row)*sideSamples+column];
+            if (!cached.ready) cached={sample(x0+float(x)*dx/finest,z0+float(z)*dz/finest),true};
             if (recordPaving) paving.at(x,z)=cached.point.p.y-.012f;
             return cached.point;
         };
@@ -238,13 +250,11 @@ void terrain(Art& art,const CityLayout& city) {
             use==LandUse::Meadow?MeadowSoil:Ground;
         const bool urban=use==LandUse::City || use==LandUse::Civic;
         const bool terrainLod=full && (shore<64.f || (urban && city.sidewalkClearance(mid)<72.f));
-        auto& fineTerrain=progress.fineTerrain;
-        auto& refinedSoil=progress.refinedSoil;
         const auto triangle=[&](const Sample& a,const Sample& b,const Sample& c,bool canRefine) {
             const auto mid=(a.p+b.p+c.p)/3.f;
             const auto emit=[&](Finish finish,const Polygon& poly,bool refine=false,const CityPaving* curbFrame=nullptr) {
                 if (poly.count<3) return;
-                auto& coarse=art.bucket[finish].vertices;
+                auto& coarse=surfaces[finish];
                 const bool ground=finish==soil;
                 const auto surface=[&](const Sample& sample) {
                     auto point=vertex(sample,finish,ground);
@@ -335,8 +345,7 @@ void terrain(Art& art,const CityLayout& city) {
             return std::size_t(row*(finest+1)+column);
         };
         constexpr int tileCells=cells*cells;
-        const int first=progress.nextCell,end=std::min(first+cellBudget,tileCells);
-        for (int cell=first;cell<end;++cell) {
+        for (int cell=0;cell<tileCells;++cell) {
             const int x=tx*cells+cell%cells,z=tz*cells+cell/cells;
             const auto detailLevel=[&](int a,int b) {
                 const int level=divisions(a,b);
@@ -381,42 +390,29 @@ void terrain(Art& art,const CityLayout& city) {
                 for (unsigned k=0;k<count;++k) triangle(mid,rim[k],rim[(k+1)%count],false);
             }
         }
-        progress.nextCell=end;
-        if (!emitGeometry) return true;
-        // Keep the material buckets together until the whole replacement tile can be published.
-        // In driving, give the final indexing and uploads their own scheduler step.
-        if (cellBudget<tileCells && first<tileCells) return false;
-        auto& ground=art.bucket[soil].vertices;
-        if (!ground.empty()) {
-            auto [lo,hi]=Art::limits(ground);
-            if (refinedSoil) {
-                const auto [fineLo,fineHi]=Art::limits(fineTerrain);
-                lo.y=std::min(lo.y,fineLo.y); hi.y=std::max(hi.y,fineHi.y);
-            }
-            art.upload(ground,soil,SceneryLayer::Main,lo,hi,true);
-            if (refinedSoil) {
-                auto& batch=art.art.batches.back();
-                batch.coarse=batch.mesh;
-                auto indexed=gfx::indexTriangleSoup(fineTerrain);
-                const auto indexedBytes=indexed.vertices.size()*sizeof(gfx::Vertex)+indexed.indices.size()*sizeof(unsigned);
-                batch.mesh=art.uploadToRenderer([&](auto& renderer) {
-                    return indexedBytes<fineTerrain.size()*sizeof(gfx::Vertex)?
-                        renderer.stageIndexedMesh(std::move(indexed.vertices),std::move(indexed.indices)):
-                        renderer.stageMesh(std::move(fineTerrain));
-                });
-                batch.streamed=true;
-            }
-        }
-        const auto& pavement=art.bucket[CityAsphalt].vertices;
-        Mesh repairs;
-        for (const auto& repair:samples->repairs[tileIndex(tx,tz)])
-            projectAsphaltRepair(repairs,pavement,repair);
-        if (!repairs.empty()) {
-            const auto [low,high]=Art::limits(repairs);
-            art.upload(repairs,RoadRepair,SceneryLayer::SurfaceDetail,low,high);
-        }
-        art.flush(SceneryLayer::Main,true);
-        return true;
+        if (!emitGeometry) return tile;
+
+        for (const auto& repair:samples->repairs[tile.tile])
+            projectAsphaltRepair(surfaces[RoadRepair],surfaces[CityAsphalt],repair);
+        const auto build=[&](Finish finish) {
+            auto& mesh=surfaces[finish];
+            if (mesh.empty()) return;
+            auto [low,high]=Art::limits(mesh);
+            auto indexed=mesh.size()>=96u?gfx::indexTriangleSoup(mesh):gfx::IndexedTriangles{};
+            tile.surfaces.push_back({finish,std::move(mesh),{},std::move(indexed),{},low,high});
+            if (finish!=soil || !refinedSoil) return;
+            auto& surface=tile.surfaces.back();
+            const auto [fineLow,fineHigh]=Art::limits(fineTerrain);
+            surface.low.y=std::min(low.y,fineLow.y);
+            surface.high.y=std::max(high.y,fineHigh.y);
+            surface.fineIndexed=gfx::indexTriangleSoup(fineTerrain);
+            surface.fineVertices=std::move(fineTerrain);
+        };
+        build(soil);
+        build(RoadRepair);
+        for (unsigned finish=0;finish<Count;++finish)
+            if (finish!=soil && finish!=RoadRepair) build(static_cast<Finish>(finish));
+        return tile;
     };
     if (art.deferred) {
         const auto count=std::size_t(tilesX)*tilesZ;
@@ -424,9 +420,10 @@ void terrain(Art& art,const CityLayout& city) {
         art.terrainFallbackMeshes.resize(count);
     }
     for (int tz=0;tz<tilesZ;++tz) for (int tx=0;tx<tilesX;++tx) {
-        TileProgress progress;
+        if (art.loadHeartbeat) art.loadHeartbeat();
         if (!art.deferred) {
-            tiled(tx,tz,true,true,true,progress,cells*cells);
+            auto tile=tiled(tx,tz,true,true,true);
+            for (auto& surface:tile.surfaces) uploadTerrainSurface(art,surface);
             continue;
         }
         const auto middle=center(tx*cells+cells/2,tz*cells+cells/2);
@@ -440,7 +437,8 @@ void terrain(Art& art,const CityLayout& city) {
         const bool fineAtStartup=refine &&
             CityVisuals::distance(CityVisuals::cellAt(middle),art.startingDistrict)<=CityVisuals::startupRadius;
         const auto first=art.art.batches.size();
-        tiled(tx,tz,!refine,true,!fineAtStartup,progress,cells*cells);
+        auto coarse=tiled(tx,tz,!refine,true,!fineAtStartup);
+        for (auto& surface:coarse.surfaces) uploadTerrainSurface(art,surface);
         if (!refine) continue;
         const unsigned tile=unsigned(tz*tilesX+tx);
         for (auto i=first;i<art.art.batches.size();++i) {
@@ -448,11 +446,9 @@ void terrain(Art& art,const CityLayout& city) {
             fallback.terrainFallbackTile=tile+1u;
             art.terrainFallbackMeshes[tile].push_back(fallback.mesh);
         }
-        art.deferred->addSteps(middle,[tiled,&art,tx,tz,tile,progress=TileProgress{}](bool loading) mutable {
-            if (!tiled(tx,tz,true,false,true,progress,loading?cells*cells:2)) return false;
-            art.builtTerrainTiles.push_back(tile);
-            return true;
-        },true);
+        art.deferred->addTerrain(middle,[tiled,tx,tz] {
+            return tiled(tx,tz,true,false,true);
+        });
     }
 }
 

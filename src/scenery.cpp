@@ -179,11 +179,18 @@ struct CityBuild::Impl {
         gfx::IndexedTriangles indexed;
         V3 low,high;
     };
+    struct TerrainUpload {
+        TerrainTile tile;
+        std::size_t nextSurface{};
+        std::vector<StaticBatch> batches;
+    };
     CityVisuals deferred;
     Art art;
     CityVisuals::Grid::iterator active=deferred.cells.end();
     const bool parallelPreparation=rf::availableHardwareThreads()>=4u;
     std::deque<std::future<PreparedMesh>> prepared;
+    std::deque<std::future<TerrainTile>> preparingTerrain;
+    std::optional<TerrainUpload> readyTerrain;
     std::unique_ptr<rf::Jobs> preparationWorkers;
 
     Impl(gfx::Renderer& renderer,const OpenWorld& world,V3 start,const LoadingProgress& loading,
@@ -196,7 +203,21 @@ struct CityBuild::Impl {
         for (auto& bucket:art.bucket) Mesh{}.swap(bucket.vertices);
     }
 
+    ~Impl() {
+        preparationWorkers.reset();
+        if (!readyTerrain) return;
+        for (const auto& batch:readyTerrain->batches)
+            for (const auto mesh:{batch.mesh,batch.coarse}) if (mesh.value)
+                art.uploadToRenderer([&](auto& renderer) { renderer.destroyMesh(mesh); });
+    }
+
     using Cluster=CityVisuals::Grid::iterator;
+
+    rf::Jobs& workers() {
+        if (!preparationWorkers)
+            preparationWorkers=std::make_unique<rf::Jobs>(parallelPreparation?2u:1u);
+        return *preparationWorkers;
+    }
 
     void publishPrepared() {
         auto mesh=prepared.front().get();
@@ -211,17 +232,32 @@ struct CityBuild::Impl {
             art.finishClusterBatch();
             return;
         }
-        if (!preparationWorkers)
-            preparationWorkers=std::make_unique<rf::Jobs>(2u);
         // The worker owns just this vertex array. The scene and renderer remain on their owning thread.
-        prepared.push_back(preparationWorkers->submit([batch=art.takeClusterBatch()]() mutable {
+        prepared.push_back(workers().submit([batch=art.takeClusterBatch()]() mutable {
             const auto [low,high]=Art::limits(batch.vertices);
             auto indexed=gfx::indexTriangleSoup(batch.vertices);
             return PreparedMesh{std::move(batch),std::move(indexed),low,high};
         }));
     }
 
-    void publishTerrain() {
+    void uploadTerrainStep() {
+        auto& pending=*readyTerrain;
+        auto& batches=art.art.batches;
+        if (pending.nextSurface<pending.tile.surfaces.size()) {
+            const auto first=batches.size();
+            uploadTerrainSurface(art,pending.tile.surfaces[pending.nextSurface++]);
+            // Hold the replacement off the visible index until all surface materials
+            // have their resident coverage. The finer soil mesh is optional.
+            for (auto i=first;i<batches.size();++i) pending.batches.push_back(std::move(batches[i]));
+            batches.resize(first);
+        }
+        if (pending.nextSurface<pending.tile.surfaces.size()) return;
+        for (auto& batch:pending.batches) batches.push_back(std::move(batch));
+        art.builtTerrainTiles.push_back(pending.tile.tile);
+        readyTerrain.reset();
+    }
+
+    void retireTerrainFallback() {
         for (const unsigned tile:art.builtTerrainTiles) {
             art.art.fineTerrainTiles[tile]=1u;
             auto& meshes=art.terrainFallbackMeshes[tile];
@@ -233,8 +269,14 @@ struct CityBuild::Impl {
     }
 
     void finish(Cluster cluster) {
+        for (const auto& build:cluster->second.terrain) {
+            auto tile=build();
+            for (auto& surface:tile.surfaces) uploadTerrainSurface(art,surface);
+            art.builtTerrainTiles.push_back(tile.tile);
+        }
         while (!cluster->second.jobs.empty()) {
-            if (cluster->second.jobs.front()(true)) cluster->second.jobs.pop_front();
+            cluster->second.jobs.front()();
+            cluster->second.jobs.pop_front();
         }
         art.finishClusters();
         if (cluster==active) active=deferred.cells.end();
@@ -243,6 +285,13 @@ struct CityBuild::Impl {
 
     void warm(V3 center,float radius,const LoadingProgress& loading) {
         while (!prepared.empty()) publishPrepared();
+        while (readyTerrain || !preparingTerrain.empty()) {
+            if (!readyTerrain) {
+                readyTerrain.emplace(TerrainUpload{preparingTerrain.front().get(),0u,{}});
+                preparingTerrain.pop_front();
+            }
+            uploadTerrainStep();
+        }
         std::size_t total=0, finished=0;
         if (loading) {
             for (auto cluster=deferred.cells.begin();cluster!=deferred.cells.end();++cluster)
@@ -271,7 +320,7 @@ CityBuild::CityBuild(gfx::Renderer& renderer,const OpenWorld& world,V3 start,con
     }}:LoadingProgress{};
     impl_->warm(start,CityVisuals::startupRadius,districtProgress);
     impl_->art.art.indexBatches();
-    impl_->publishTerrain();
+    impl_->retireTerrainFallback();
     impl_->art.renderDispatch={};
     if (loading) loading("Ready to drive",1.f);
 }
@@ -280,18 +329,33 @@ CityBuild::~CityBuild()=default;
 
 WorldArt& CityBuild::world() { return impl_->art.art; }
 
-std::size_t CityBuild::pendingClusters() const { return impl_->deferred.cells.size()+impl_->prepared.size(); }
+std::size_t CityBuild::pendingClusters() const {
+    const auto& state=*impl_;
+    return state.deferred.cells.size()+state.prepared.size()+state.preparingTerrain.size()+
+        std::size_t(state.readyTerrain.has_value());
+}
 
 bool CityBuild::advance(V3 eye,std::span<const V3> ahead,const rf::CullingFrustum* textureGuard) {
     auto& state=*impl_;
     const auto end=state.deferred.cells.end();
     const auto deadline=std::chrono::steady_clock::now()+std::chrono::microseconds(1250);
     const auto first=world().batches.size();
+    if (!state.readyTerrain) {
+        const auto ready=std::ranges::find_if(state.preparingTerrain,[](const auto& task) {
+            return task.wait_for(std::chrono::seconds(0))==std::future_status::ready;
+        });
+        if (ready!=state.preparingTerrain.end()) {
+            state.readyTerrain.emplace(Impl::TerrainUpload{ready->get(),0u,{}});
+            state.preparingTerrain.erase(ready);
+        }
+    }
+    for (unsigned i=0;i<2u && state.readyTerrain && std::chrono::steady_clock::now()<deadline;++i)
+        state.uploadTerrainStep();
     while (!state.prepared.empty() && std::chrono::steady_clock::now()<deadline &&
            state.prepared.front().wait_for(std::chrono::seconds(0))==std::future_status::ready)
         state.publishPrepared();
     if (state.active==end) {
-        constexpr float viewReach=1380.f,forecastReach=1104.f,firstPenalty=22.f,stepPenalty=12.f;
+        constexpr float viewReach=1500.f,forecastReach=1150.f,firstPenalty=33.f,stepPenalty=15.f;
         V3 low{eye.x-viewReach,0.f,eye.z-viewReach},high{eye.x+viewReach,0.f,eye.z+viewReach};
         float reach=forecastReach-firstPenalty;
         for (const auto point:ahead) {
@@ -317,7 +381,9 @@ bool CityBuild::advance(V3 eye,std::span<const V3> ahead,const rf::CullingFrustu
                 leadPenalty+=stepPenalty;
             }
             if (near>viewReach && approach>forecastReach) continue;
-            const float score=std::min(near,approach)-(cluster->second.critical?24.f:0.f);
+            const float offAxis=textureGuard && near>140.f &&
+                !CityVisuals::intersects(cluster->first,eye.y,*textureGuard)?72.f:0.f;
+            const float score=std::min(near+offAxis,approach)-(cluster->second.critical?24.f:0.f);
             if (score<distance) {
                 state.active=cluster;
                 distance=score;
@@ -327,9 +393,15 @@ bool CityBuild::advance(V3 eye,std::span<const V3> ahead,const rf::CullingFrustu
         if (state.active==end && textureGuard) state.active=state.deferred.nextReadAheadCell(eye,*textureGuard);
     }
     if (state.active!=end) {
+        auto& terrain=state.active->second.terrain;
         auto& jobs=state.active->second.jobs;
+        if (!terrain.empty() && state.preparingTerrain.size()+unsigned(state.readyTerrain.has_value())<2u) {
+            state.preparingTerrain.push_back(state.workers().submit(std::move(terrain.front())));
+            terrain.pop_front();
+        }
         for (unsigned i=0;i<48u && !jobs.empty() && std::chrono::steady_clock::now()<deadline;++i) {
-            if (jobs.front()(false)) jobs.pop_front();
+            jobs.front()();
+            jobs.pop_front();
         }
         if (jobs.empty()) {
             constexpr std::size_t maxPrepared=6;
@@ -337,13 +409,16 @@ bool CityBuild::advance(V3 eye,std::span<const V3> ahead,const rf::CullingFrustu
                 if (std::chrono::steady_clock::now()>=deadline) break;
                 state.stageCluster();
             }
-            if (state.art.clusters.empty()) state.finish(state.active);
+            if (state.art.clusters.empty() && terrain.empty()) {
+                state.deferred.cells.erase(state.active);
+                state.active=end;
+            }
         }
     }
-    if (world().batches.size()==first) return false;
-    world().indexNewBatches();
-    state.publishTerrain();
-    return true;
+    const bool added=world().batches.size()!=first;
+    if (added) world().indexNewBatches();
+    state.retireTerrainFallback();
+    return added;
 }
 
 void CityBuild::warm(V3 center,float radius,const LoadingProgress& loading) {
@@ -352,7 +427,7 @@ void CityBuild::warm(V3 center,float radius,const LoadingProgress& loading) {
     }}:LoadingProgress{};
     const auto publish=[&] {
         world().indexNewBatches();
-        impl_->publishTerrain();
+        impl_->retireTerrainFallback();
     };
     try {
         impl_->warm(center,radius,districtProgress);

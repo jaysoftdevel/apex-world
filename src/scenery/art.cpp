@@ -301,8 +301,9 @@ void Art::upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool i
         i==StandingWater?153.f:layer==SceneryLayer::ArchitectureDetail?145.f:0.f;
     const auto reflection=i==StandingWater?ReflectiveSurface::Pools:i==HarborWater?ReflectiveSurface::Waterway:
         roadFinish(i)?ReflectiveSurface::Asphalt:pavingFinish(i)?ReflectiveSurface::StreetFilm:ReflectiveSurface::None;
+    const unsigned materialFinish=i==MotorwayPaint?unsigned(RoadPaint):i;
     auto m=layer==SceneryLayer::Buildings || layer==SceneryLayer::ArchitectureDetail || buildingLod!=~0u?
-        buildingMaterial(i):finish[i];
+        buildingMaterial(materialFinish):finish[materialFinish];
     if (type==SceneryLayer::SurfaceDetail && (i==CastIron || i==Charcoal)) {
         m.castShadow=false;
         m.depthBias=i==CastIron?2.f:3.f;
@@ -317,8 +318,9 @@ void Art::upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool i
     const bool distantStructure=deferred && structural && hasFallback && !indexTerrain &&
         i!=CityAsphalt && fromStart>235.f;
     // Near-camera pavement overlays start staged even in the directly generated terrain tiles.
+    // Keep motorway lane guidance resident with the deck, including during upload pressure.
     const bool stream=(clusterBatches || i==RoadRepair) && (distantStructure || !structural) &&
-        i!=StandingWater && i!=HarborWater;
+        i!=MotorwayPaint && i!=StandingWater && i!=HarborWater;
     if (stream && vertices.size()>stagedVertices) {
         for (std::size_t offset=0;offset<vertices.size();offset+=stagedVertices) {
             const auto first=vertices.begin()+offset;
@@ -356,6 +358,8 @@ void Art::upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool i
     art.batches.back().ledDisplay=(i>=ShopLed && i<=AdLedQuay) ||
         (i>=BillboardLed && i<=BillboardLedQuay) || i==FuelDiffuser;
     art.batches.back().facadeAtlas=facadeAtlas(i);
+    art.batches.back().motorwayPaint=i==MotorwayPaint;
+    art.batches.back().roadMarking=materialFinish==RoadPaint;
     // The simple pane finishes also appear on street furniture. Only panes in
     // the building layer and the dedicated facade or room finishes fade.
     art.batches.back().windowEmission=windowLightFinish(i,type==SceneryLayer::Buildings);
@@ -380,6 +384,19 @@ void Art::flush(SceneryLayer layer,bool terrainTile,unsigned buildingLod) {
         auto& v=bucket[i].vertices;
         if (v.empty())
             continue;
+        if (i==MotorwayPaint && clusterBatches) {
+            // Solid lines, dashes and merge symbols are emitted in separate passes.
+            // Share their buffer within each cell while keeping bounds local to the road.
+            constexpr float paintCellSize=128.f;
+            for (std::size_t n=0;n<v.size();n+=3u) {
+                const auto center=(v[n].p+v[n+1u].p+v[n+2u].p)/3.f;
+                auto& cell=clusters[{int(std::floor(center.x/paintCellSize)),int(std::floor(center.z/paintCellSize)),
+                    layer,i,buildingLod}];
+                cell.insert(cell.end(),v.begin()+n,v.begin()+n+3u);
+            }
+            v.clear();
+            continue;
+        }
         const auto [lo,hi]=limits(v);
         const auto center=(lo+hi)*.5f,span=hi-lo;
         const auto group=i>=FineBark && i<=FlowerPetals?SceneryLayer::VegetationDetail:layer;

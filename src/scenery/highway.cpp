@@ -133,7 +133,7 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                         rf::mix(1.f,aggregate.b*1.10f,blendToDeck),1.f});
                     return gfx::Vertex{p,n,shade,uv.x,uv.z};
                 }
-                if (finish==RoadPaint) return roadPaintVertex(p,n,color,.31f);
+                if (finish==MotorwayPaint) return roadPaintVertex(p,n,color,.31f);
                 return gfx::Vertex{p,underside?n*-1.f:n,highwayConcreteColor(p,color,.32f),
                     concreteU(sample.u),sample.v*(concreteUnit/3.2f)};
             };
@@ -156,7 +156,8 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                 [](float value,const HighwayStation& station){return value<station.distance;});
             const auto emit=[&](const HighwayStation& b) {
                 const float left=offset(a),right=offset(b);
-                span(RoadPaint,a,b,{left-halfWidth,left+halfWidth},{right-halfWidth,right+halfWidth},highwayPaintLift,color);
+                span(MotorwayPaint,a,b,{left-halfWidth,left+halfWidth},{right-halfWidth,right+halfWidth},
+                    highwayPaintLift,color);
                 a=b;
             };
             for (auto station=next;station!=section.stations.end() && station->distance<end;++station) emit(*station);
@@ -176,7 +177,7 @@ void highwayNetwork(Art& art,const CityLayout& city) {
         const auto outline=[&](const HighwayStation& a,const HighwayStation& b,float side) {
             const float start=outsideLane(section,a,side)-side*edgeInset;
             const float finish=outsideLane(section,b,side)-side*edgeInset;
-            span(RoadPaint,a,b,{start-edgeHalfWidth,start+edgeHalfWidth},{finish-edgeHalfWidth,finish+edgeHalfWidth},
+            span(MotorwayPaint,a,b,{start-edgeHalfWidth,start+edgeHalfWidth},{finish-edgeHalfWidth,finish+edgeHalfWidth},
                 highwayPaintLift,white,false,false,true);
         };
         for (std::size_t i=1;i<section.stations.size();++i) {
@@ -209,7 +210,7 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                 outline(a,b,side);
                 if (section.mainline()) {
                     const float median=side*Highway::innerLaneEdge;
-                    span(RoadPaint,a,b,{median-.087f,median+.087f},{median-.087f,median+.087f},highwayPaintLift,amber);
+                    span(MotorwayPaint,a,b,{median-.087f,median+.087f},{median-.087f,median+.087f},highwayPaintLift,amber);
                 }
             }
             if (i%16==0) art.flush();
@@ -298,7 +299,7 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                     const auto mark=[&](const HighwayStation& station,float offset) {
                         return roadPaintVertex(station.at(offset)+V3{0,highwayPaintLift,0},station.normal,white,.29f);
                     };
-                    art.bucket[RoadPaint].smoothQuad(mark(a,narrow->first),mark(b,wide->second),
+                    art.bucket[MotorwayPaint].smoothQuad(mark(a,narrow->first),mark(b,wide->second),
                         mark(thick,wide->second),mark(shortSide,narrow->first));
                 }
                 if (unsigned(s/5.5f)%32u==0u) art.flush();
@@ -322,8 +323,8 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                             here.normal,white,.49f);
                     };
                     const auto tip=mark(1.12f,0);
-                    art.bucket[RoadPaint].smoothQuad(tip,mark(-.17f,-.42f),mark(-.17f,.42f),tip);
-                    art.bucket[RoadPaint].smoothQuad(mark(-.17f,-.14f),mark(-.17f,.14f),mark(-1.15f,.14f),
+                    art.bucket[MotorwayPaint].smoothQuad(tip,mark(-.17f,-.42f),mark(-.17f,.42f),tip);
+                    art.bucket[MotorwayPaint].smoothQuad(mark(-.17f,-.14f),mark(-.17f,.14f),mark(-1.15f,.14f),
                         mark(-1.15f,-.14f));
                 }
             }
@@ -426,7 +427,7 @@ void highwayNetwork(Art& art,const CityLayout& city) {
         const auto arrow=rf::normalized(forward+lateral*.42f);
         const auto across=rf::cross(arrow,V3{0,1,0});
         const auto root=center+arrow*.54f,tip=center+arrow*2.35f;
-        auto& paint=art.bucket[RoadPaint];
+        auto& paint=art.bucket[MotorwayPaint];
         const auto mark=[&](V3 p){return roadPaintVertex(paintOnDeck(at,p),at.normal,white,.58f);};
         const auto point=mark(tip);
         paint.smoothQuad(point,mark(root-across*.57f),mark(root+across*.57f),point);

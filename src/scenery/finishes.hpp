@@ -39,6 +39,7 @@ enum Finish { Shoulder, Ground, White, Vermilion, Accent, Charcoal, Steel, Cemen
               FacadeFlutedLimestone, FacadeYellowStock, FacadeBlueFaience, FacadeCedarShingle, FacadePaintedBatten,
               FacadeIvoryRoughcast, FacadeBrickArch, FacadeSeafoamSiding, FacadeSlateHung, FacadeRibbedAluminum,
               FacadeWeatheringSteel, FacadeSawtoothClerestory, FacadeEnamelTrim, FacadeSplitfaceBlock, FacadeInsulatedPanel,
+              MotorwayPaint,
               Count };
 static_assert(LaundryRoom-LoungeRoom<16);
 static_assert(DarkLaundryRoom-DarkLoungeRoom==LaundryRoom-LoungeRoom);

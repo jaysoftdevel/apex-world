@@ -40,12 +40,15 @@ struct StaticBatch {
     bool windowEmission{};
     bool highwayPanel{};
     bool roadsideProxy{};
+    bool motorwayPaint{};
+    bool roadMarking{};
 };
 struct BuildingLod {
     V3 center, halfExtent;
     std::vector<gfx::MeshId> streamedMeshes;
     std::vector<gfx::TextureId> colorTextures;
     std::vector<gfx::TextureId> surfaceTextures;
+    std::vector<gfx::TextureId> emissionTextures;
     bool detailed{};
     float detailHoldSeconds{};
 };
