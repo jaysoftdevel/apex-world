@@ -1,6 +1,7 @@
 #pragma once
 
 #include "track.hpp"
+#include "airport.hpp"
 #include "highway.hpp"
 #include "road_markings.hpp"
 #include <span>
@@ -10,7 +11,7 @@ namespace relay {
 
 enum class StreetKind { Local, Avenue, Orchard, Bridge, Drag };
 enum class CircuitSection { None, PaddockStraight, BankedBend };
-enum class LandUse { Meadow, City, Civic, Orchard };
+enum class LandUse { Meadow, City, Civic, Orchard, Airport };
 inline constexpr unsigned foundryWestJunction=5;
 
 struct CityJunction {
@@ -36,6 +37,7 @@ struct CityStreet {
     int rampDirection{}; // Positive is away from the city junction, negative is toward it.
     bool outskirts{};
     bool plannedNeighborhood{};
+    bool airportAccess{};
 
     V3 at(float distance,float offset=0.f) const;
     V3 tangent(float distance) const;
@@ -85,7 +87,7 @@ struct RoadPoint {
     float along{};
 };
 
-enum class DestinationKind { MemorialArch, FoundersColumn, BeaconTower, TreatyPavilion, Hotel, Mall };
+enum class DestinationKind { MemorialArch, FoundersColumn, BeaconTower, TreatyPavilion, Hotel, Mall, Airport };
 
 struct CityDestination {
     std::string_view name;
@@ -211,10 +213,11 @@ public:
 
     CityLayout();
     const auto& streets() const { return streets_; }
-    std::span<const CityStreet> frontageStreets() const { return std::span(streets_).subspan(frontageStreetBegin_); }
+    std::span<const CityStreet> frontageStreets() const { return std::span(streets_).subspan(frontageStreetBegin_,frontageStreetEnd_-frontageStreetBegin_); }
     const auto& junctions() const { return junctions_; }
     const ApproachMarkings& roadMarkings(unsigned street,bool first) const { return roadMarkings_[street][first?0:1]; }
     const auto& river() const { return river_; }
+    RoadPoint airportArrival() const { return airportArrival_; }
     V3 riverBank(std::size_t station,float side) const {
         const auto& row=river_[station];
         return row.position+row.bankNormal*(side*row.halfWidth);
@@ -288,7 +291,10 @@ private:
     void indexStreet(unsigned id);
     bool streetLinkClear(V3 from,V3 to,unsigned attachment=~0u,float verge=10.f,unsigned arrival=~0u) const;
     void extendStreetNetwork(std::span<const std::vector<V3>> rampRunways);
-    void addRuralRoads();
+    unsigned addRuralRoads();
+    void addAirportRoads(unsigned ashFord);
+    void buildRiver();
+    std::span<const unsigned> riverSpans(float x,float z) const;
     void addSuburbanStreets();
     void addFrontageStreets();
     void addMotorwayApproaches(std::vector<std::vector<V3>>& rampRunways,bool afterInfill);
@@ -309,7 +315,13 @@ private:
     std::vector<CityJunction> junctions_;
     std::vector<CityStreet> streets_;
     std::vector<std::array<ApproachMarkings,2>> roadMarkings_;
-    unsigned frontageStreetBegin_{};
+    unsigned frontageStreetBegin_{},frontageStreetEnd_{};
+    RoadPoint airportArrival_{};
+    struct RiverReach {
+        std::vector<unsigned> spans;
+        float west{},east{};
+    };
+    std::array<RiverReach,2> outerRiver_;
     std::vector<RiverStation> river_;
     std::vector<V3> lake_;
     std::vector<CityPool> pools_;

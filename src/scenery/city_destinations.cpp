@@ -226,6 +226,7 @@ void buildCityDestinations(Art& a,const CityLayout& city) {
                 break;
             case DestinationKind::Hotel: cityHotel(a,site); break;
             case DestinationKind::Mall: cityMall(a,site); break;
+            case DestinationKind::Airport: break;
             }
         });
         const float yaw=std::atan2(site.outward.x,site.outward.z);

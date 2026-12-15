@@ -42,6 +42,7 @@ struct SuburbanLinkLess {
 } // namespace
 
 bool CityLayout::streetLinkClear(V3 from,V3 to,unsigned attachment,float verge,unsigned arrival) const {
+    if (airport::boundary.intersects(from,to,verge+4.f)) return false;
     const auto flat=[](V3 p) { return V3{p.x,0.f,p.z}; };
     const auto direction=rf::normalized(flat(to-from));
     const auto joins=[&](unsigned end,V3 outgoing) {
@@ -61,6 +62,7 @@ bool CityLayout::streetLinkClear(V3 from,V3 to,unsigned attachment,float verge,u
         const float fraction=float(sample)/float(steps);
         const float distance=length*fraction;
         const auto point=rf::mix(from,to,fraction);
+        if (airport::reservesApproach(point,verge+15.f)) return false;
         const int index=cellIndex(point.x,point.z);
         if (index<0 || civicSquare_.contains(point) || occupiesGarage(point,12.f)) return false;
         for (const auto& fuel:fuelSites_)
@@ -299,7 +301,7 @@ void CityLayout::extendStreetNetwork(std::span<const std::vector<V3>> runways) {
         if (node.id!=none) indexJunction(node.id);
 }
 
-void CityLayout::addRuralRoads() {
+unsigned CityLayout::addRuralRoads() {
     enum Junction : unsigned {
         NorthWest, SouthWest, SouthEast, NorthEast, EastNorth, WestNorth, WestSouth, EastSouth,
         AshFord, NorthOrchards, MillField, GranaryYard, BrokenMoor, SouthMoor, MoorGate, NorthFork,
@@ -307,7 +309,7 @@ void CityLayout::addRuralRoads() {
     constexpr std::array positions{
         V3{-142.293f,0,3245.846f}, V3{5.087f,0,-3248.893f}, V3{426.267f,0,-3263.532f}, V3{288.381f,0,3233.304f},
         V3{3215.062f,0,436.057f}, V3{-3281.917f,0,165.843f}, V3{-3469.118f,0,-254.243f}, V3{3218.884f,0,164.642f},
-        V3{458,0,3102}, V3{310,0,2965}, V3{-114,0,-3075}, V3{650,0,-3297},
+        airport::approachAlignment.front(), V3{310,0,2965}, V3{-114,0,-3075}, V3{650,0,-3297},
         V3{-3570,0,-18}, V3{-3394,0,-475}, V3{-3168,0,-344}, V3{-590,0,3200}
     };
     const unsigned first=unsigned(junctions_.size());
@@ -344,6 +346,7 @@ void CityLayout::addRuralRoads() {
     granaryCourse_={survey::SouthMill,first+MillField,first+SouthWest,first+SouthEast,first+GranaryYard,
         survey::GranaryEast,survey::MillMeadow};
     for (unsigned i=first;i<junctions_.size();++i) indexJunction(i);
+    return first+AshFord;
 }
 
 void CityLayout::addSuburbanStreets() {

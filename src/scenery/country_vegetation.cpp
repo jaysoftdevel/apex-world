@@ -36,6 +36,7 @@ void countryTreeBelts(Art& a,const CityLayout& city,const Parcels& lots) {
                 auto point=road.at(along,offset);
                 const float height=rf::mix(4.65f,8.9f,random01(key+41u));
                 if (city.sidewalkClearance(point)<height || city.waterDistance(point.x,point.z)<4.f ||
+                    airport::boundary.contains(point,height) ||
                     lots.occupied({point,{0,0,1},{1,0,0},height,height})) continue;
                 point.y=a.pavingGrid.elevation(city,point);
                 tree(a,point,height,random01(key+503u));

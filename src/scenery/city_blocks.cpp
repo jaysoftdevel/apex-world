@@ -37,7 +37,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                 const V3 p=parcel.at(x*(parcel.width*.5f+.71f),z*(parcel.depth*.5f+.84f));
                 const auto use=city.landUse(p);
                 if (city.sidewalkClearance(p)<.61f || city.waterDistance(p.x,p.z)<9.f ||
-                    use==LandUse::Civic) return false;
+                    (use==LandUse::Civic || use==LandUse::Airport)) return false;
             }
         }
         return true;
@@ -453,7 +453,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                     const unsigned seed=i*17957u+unsigned(along*97.f)+(side<0.f?12777u:531u)+unsigned(pass)*77377u;
                     const V3 verge=road.at(along,side*(road.halfWidth+12.f));
                     const auto use=city.landUse(verge);
-                    if (use==LandUse::Civic) continue;
+                    if (use==LandUse::Civic || use==LandUse::Airport) continue;
                     const float core=city.urbanDensity(verge);
                     const bool orchard=use==LandUse::Orchard;
                     const bool suburban=use!=LandUse::City;
@@ -824,7 +824,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
             const unsigned seed=i*37591u+slot*12739u+(side>0.f?2909u:4703u);
             const float along=first+(float(slot)+rf::mix(.34f,.66f,random01(seed)))*width;
             const auto use=city.landUse(road.at(along,side*(road.halfWidth+8.f)));
-            if (use==LandUse::Civic || use==LandUse::Orchard) continue;
+            if (use==LandUse::Civic || use==LandUse::Orchard || use==LandUse::Airport) continue;
             const auto parkPlot=[&]() -> std::optional<std::pair<Parcel,Frontage>> {
                 for (const auto& size:parkSizes) {
                     if (size[0]>width+1.f) continue;

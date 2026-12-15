@@ -27,6 +27,9 @@ bool CityLayout::insideBeltway(V3 point) const {
 }
 
 LandUse CityLayout::landUse(V3 p) const {
+    // The thin strips between the perimeter and the map edges are airport setbacks.
+    constexpr airport::Rectangle airportDistrict{airport::boundary.west,airport::boundary.south,bounds_.hi.x,bounds_.hi.z};
+    if (airportDistrict.contains(p)) return LandUse::Airport;
     if (civicSquare_.contains(p)) return LandUse::Civic;
     if (orchards_.contains(p)) return LandUse::Orchard;
     if (insideBeltway(p)) return LandUse::City;
@@ -92,13 +95,10 @@ float CityLayout::streetElevation(const CityStreet& street,float along,float off
 float CityLayout::waterDistance(float x,float z) const {
     const V3 p{x,0.f,z};
     float distance=80.f;
-    const int cell=cellIndex(x,z);
-    if (cell>=0) {
-        for (const unsigned i:cells_[std::size_t(cell)].riverSpans) {
-            const auto& a=river_[i];
-            const auto& b=river_[i+1];
-            distance=std::min(distance,segmentDistance(p,a.position,b.position)-(a.halfWidth+b.halfWidth)*.5f);
-        }
+    for (const unsigned i:riverSpans(x,z)) {
+        const auto& a=river_[i];
+        const auto& b=river_[i+1];
+        distance=std::min(distance,segmentDistance(p,a.position,b.position)-(a.halfWidth+b.halfWidth)*.5f);
     }
     if (x>335.f && x<760.f && z>-59.f && z<373.f) {
         float gap=80.f;
@@ -114,18 +114,15 @@ float CityLayout::waterDistance(float x,float z) const {
 
 bool CityLayout::waterAt(float x,float z) const {
     const V3 p{x,0.f,z};
-    const int cell=cellIndex(x,z);
     const auto contains=[&](V3 a,V3 b,V3 c) {
         const float ab=rf::cross(b-a,p-a).y,bc=rf::cross(c-b,p-b).y,ca=rf::cross(a-c,p-c).y;
         return (ab>=0.f && bc>=0.f && ca>=0.f) || (ab<=0.f && bc<=0.f && ca<=0.f);
     };
-    if (cell>=0) {
-        for (const unsigned i:cells_[std::size_t(cell)].riverSpans) {
-            const auto a=riverBank(i,-1.f),b=riverBank(i+1,-1.f),c=riverBank(i+1,1.f),d=riverBank(i,1.f);
-            if (x<std::min({a.x,b.x,c.x,d.x}) || x>std::max({a.x,b.x,c.x,d.x}) ||
-                z<std::min({a.z,b.z,c.z,d.z}) || z>std::max({a.z,b.z,c.z,d.z})) continue;
-            if (contains(a,b,c) || contains(a,c,d)) return true;
-        }
+    for (const unsigned i:riverSpans(x,z)) {
+        const auto a=riverBank(i,-1.f),b=riverBank(i+1,-1.f),c=riverBank(i+1,1.f),d=riverBank(i,1.f);
+        if (x<std::min({a.x,b.x,c.x,d.x}) || x>std::max({a.x,b.x,c.x,d.x}) ||
+            z<std::min({a.z,b.z,c.z,d.z}) || z>std::max({a.z,b.z,c.z,d.z})) continue;
+        if (contains(a,b,c) || contains(a,c,d)) return true;
     }
     return x>335.f && x<760.f && z>-59.f && z<373.f && inside(p,lake_);
 }
@@ -327,6 +324,11 @@ SurfaceContact CityLayout::contact(const GroundLocation& g,float x,float z) cons
     asphalt.roughness=.16f;
     asphalt.waterDepth=poolDepth(g,x,z);
     if (g.edge<=0.f) return asphalt;
+    switch (airport::pavementAt(position)) {
+    case airport::Pavement::Asphalt: return asphalt;
+    case airport::Pavement::Concrete: return baseContact(Surface::Concrete);
+    case airport::Pavement::Turf: break;
+    }
     if (civicSquare_.contains({x,0.f,z})) return baseContact(Surface::Concrete);
     auto apron=baseContact(g.street && g.street->kind==StreetKind::Orchard?Surface::Gravel:Surface::Concrete);
     apron.roughness=.45f;

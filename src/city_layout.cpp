@@ -160,29 +160,7 @@ CityLayout::CityLayout() : cells_(columns*rows) {
     streetBounds_.lo=streetBounds_.hi=junctions_.front().position;
     for (unsigned id=0;id<junctions_.size();++id) indexJunction(id);
 
-    constexpr int stationCount=int(std::size(survey::river));
-    const auto atRiver=[](int i) { return survey::worldPosition(survey::river[std::clamp(i,0,stationCount-1)]); };
-    for (int i=0;i<stationCount-1;++i) {
-        const V3 a=atRiver(i-1), b=atRiver(i), c=atRiver(i+1), d=atRiver(i+2);
-        const int steps=int(std::ceil(rf::flatDistance(b,c)/9.f));
-        for (int j=0;j<steps;++j) {
-            const float t=float(j)/float(steps);
-            V3 p=riverSpline(a,b,c,d,t);
-            p.y=waterLevel;
-            const float width=25.2f+2.3f*std::sin((float(i)+t)*.56f)+1.6f*std::cos((float(i)+t)*.92f);
-            river_.push_back({p,width});
-        }
-    }
-    V3 end=atRiver(stationCount-1);
-    end.y=waterLevel;
-    river_.push_back({end,river_.back().halfWidth});
-    for (std::size_t i=0;i<river_.size();++i) {
-        const V3 forward=rf::normalized(river_[std::min(i+1,river_.size()-1)].position-river_[i?i-1:0].position);
-        river_[i].bankNormal=rf::cross({0,1,0},forward);
-    }
-    for (unsigned i=0;i+1<river_.size();++i) {
-        index(river_[i].position,river_[i+1].position,78.f,[&](Cell& cell){ cell.riverSpans.push_back(i); });
-    }
+    buildRiver();
 
     for (const auto point:survey::lake) {
         V3 p=survey::worldPosition(point);
@@ -274,7 +252,7 @@ CityLayout::CityLayout() : cells_(columns*rows) {
         rampRunways.push_back(Highway::localRunway(street.at(street.length),street.heading(street.length,true),
             0u,survey::worldPosition(access.merge),access.side,access.entrance));
     }
-    addRuralRoads();
+    const auto ashFord=addRuralRoads();
     addMotorwayApproaches(rampRunways,false);
     extendStreetNetwork(rampRunways);
     addMotorwayApproaches(rampRunways,true);
@@ -303,7 +281,9 @@ CityLayout::CityLayout() : cells_(columns*rows) {
     addSuburbanStreets();
     placeRegionalServices();
     addFrontageStreets();
+    frontageStreetEnd_=static_cast<unsigned>(streets_.size());
     placeDestinations();
+    addAirportRoads(ashFord);
     roadMarkings_=buildApproachMarkings(*this);
     for (const auto& section:highway_.sections()) {
         for (const auto& station:section.stations) {

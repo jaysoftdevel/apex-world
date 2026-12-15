@@ -168,7 +168,7 @@ struct WorldArt {
     std::vector<unsigned> visibilityRoots;
     std::vector<unsigned> planarWaterBatches;
     SceneVisibility facadeVisibility,lampVisibility,walkwayLightVisibility,monumentLightVisibility,
-        signalVisibility,fixtureVisibility;
+        signalVisibility,fixtureVisibility,airportLampVisibility;
     std::vector<OpaqueFacade> opaqueFacades;
     std::vector<gfx::Light> lights;
     std::vector<ParkingBay> parkingBays;
@@ -180,6 +180,9 @@ struct WorldArt {
     std::vector<unsigned> fuelLights;
     std::vector<unsigned> hotelEntranceLights;
     std::vector<unsigned> fixtureLights;
+    std::vector<unsigned> airportFixtureLights;
+    std::vector<airport::Lamp> airportLamps;
+    gfx::MeshId airportBoom{};
     std::vector<gfx::Light> highwaySignLights;
     std::vector<unsigned> highwaySignLightOwners;
     std::vector<MonumentSpot> monumentSpots;

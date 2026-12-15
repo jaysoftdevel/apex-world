@@ -147,6 +147,9 @@ OpenWorld::OpenWorld() {
         waypoints_.push_back({site.name,site.approach,location,false,false,{},{},false,site.kind});
     }
     for (unsigned i=previousRegionalEvents;i<events_.size();++i) waypoints_.push_back(eventWaypoint(i));
+    const auto arrival=city.airportArrival();
+    waypoints_.push_back({airport::name,arrival,city.roadPosition(arrival),
+        false,false,{},{},false,DestinationKind::Airport});
 }
 Waypoint OpenWorld::facilityWaypoint(Facility kind) const {
     return facilityWaypoint(cityLayout().facility(kind));

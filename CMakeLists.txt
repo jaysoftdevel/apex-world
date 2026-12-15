@@ -1,9 +1,11 @@
 add_library(relay-world STATIC
+    src/city/airport.cpp
     src/city/destination_sites.cpp
     src/city/ground.cpp
     src/city/layout_math.cpp
     src/city/road_markings.cpp
     src/city/road_rules.cpp
+    src/city/river.cpp
     src/city/services.cpp
     src/city/street_geometry.cpp
     src/city/street_network.cpp
@@ -19,6 +21,10 @@ add_library(relay-world STATIC
     src/roadside_audio.cpp
     src/scenery.cpp
     src/scenery/advertising.cpp
+    src/scenery/airport.cpp
+    src/scenery/airport_parking.cpp
+    src/scenery/airport_runways.cpp
+    src/scenery/airport_terminals.cpp
     src/scenery/architecture_materials.cpp
     src/scenery/art.cpp
     src/scenery/bridge_structure.cpp

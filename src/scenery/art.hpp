@@ -18,6 +18,7 @@ private:
     gfx::Renderer& renderer_;
     std::map<std::pair<int,int>,unsigned> buildingTiles_;
     std::vector<MeshBuilder> buildingSilhouettes_;
+    std::map<std::tuple<int,int,unsigned,unsigned>,Mesh> facadeClusters_;
 
 public:
     static constexpr float walkCellSize=24.f;

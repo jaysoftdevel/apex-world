@@ -1,5 +1,6 @@
 #include "scenery/advertising.hpp"
 #include "scenery/art.hpp"
+#include "scenery/airport_art.hpp"
 #include "scenery/city_queue.hpp"
 #include "scenery/city_destinations.hpp"
 #include "scenery/facilities.hpp"
@@ -106,6 +107,9 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
         if (a.deferred) a.finishClusters();
     };
     orchardCircuit(a,city,world.track(Venue::Orchard));
+    setStage("Building Glassport International Airport",.78f);
+    buildAirport(a);
+    setStage("Adding street fixtures and landscaping",.82f);
     orchardRows(a,city,lots);
     countryTreeBelts(a,city,lots);
     civicSquare(a,city);

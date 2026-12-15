@@ -216,7 +216,9 @@ void terrain(Art& art,const CityLayout& city) {
             Color color;
             float uv=1.f/3.45f;
             if (ground) {
-                constexpr std::array<V3,4> colors{{{.41f,.54f,.297f},{.37f,.39f,.35f},{.48f,.48f,.40f},{.50f,.57f,.278f}}};
+                constexpr std::array<V3,static_cast<unsigned>(LandUse::Airport)+1u> colors{{
+                    {.41f,.54f,.297f},{.37f,.39f,.35f},{.48f,.48f,.40f},{.50f,.57f,.278f},{.40f,.51f,.31f}
+                }};
                 const float shade=.83f+.22f*broad+.15f*pattern(x*.0027f,z*.0027f,33,4119);
                 const float shore=city.waterDistance(x,z);
                 const float wet=1.f-smooth((shore+.5f)/11.f);
@@ -247,7 +249,7 @@ void terrain(Art& art,const CityLayout& city) {
         const float shore=city.waterDistance(mid.x,mid.z);
         const auto use=city.landUse(mid);
         const auto soil=shore<11.f?ShoreSoil:use==LandUse::Orchard?OrchardSoil:
-            use==LandUse::Meadow?MeadowSoil:Ground;
+            (use==LandUse::Meadow || use==LandUse::Airport)?MeadowSoil:Ground;
         const bool urban=use==LandUse::City || use==LandUse::Civic;
         const bool terrainLod=full && (shore<64.f || (urban && city.sidewalkClearance(mid)<72.f));
         const auto triangle=[&](const Sample& a,const Sample& b,const Sample& c,bool canRefine) {

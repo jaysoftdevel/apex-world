@@ -239,6 +239,14 @@ unsigned Art::buildingTile(V3 position) {
 }
 
 void Art::finishBuildingLods() {
+    // Building placement flushes its other clusters in small sweeps. Keep the
+    // inexpensive façade panels together until all buildings in a cell are known.
+    while (!facadeClusters_.empty()) {
+        if (loadHeartbeat) loadHeartbeat();
+        auto entry=facadeClusters_.extract(facadeClusters_.begin());
+        const auto [low,high]=limits(entry.mapped());
+        upload(entry.mapped(),std::get<2>(entry.key()),SceneryLayer::Buildings,low,high,false,std::get<3>(entry.key()));
+    }
     gfx::Material material;
     material.roughness=.91f;
     // The resident shell also blocks sunlight while the full building meshes stream in.
@@ -400,6 +408,17 @@ void Art::flush(SceneryLayer layer,bool terrainTile,unsigned buildingLod) {
         const auto [lo,hi]=limits(v);
         const auto center=(lo+hi)*.5f,span=hi-lo;
         const auto group=i>=FineBark && i<=FlowerPetals?SceneryLayer::VegetationDetail:layer;
+        if (clusterBatches && group==SceneryLayer::Buildings && buildingLod!=~0u &&
+            facadeAtlas(i) && span.x<=75.f && span.z<=75.f && v.size()<=36500u) {
+            auto& panels=facadeClusters_[{int(std::floor(center.x/53.f)),int(std::floor(center.z/53.f)),i,buildingLod}];
+            if (panels.size()+v.size()>stagedVertices) {
+                const auto [low,high]=limits(panels);
+                upload(panels,i,group,low,high,false,buildingLod);
+            }
+            panels.insert(panels.end(),v.begin(),v.end());
+            v.clear();
+            continue;
+        }
         if (terrainTile || !clusterBatches || span.x>75.f || span.z>75.f || v.size()>36500) {
             upload(v,i,group,lo,hi,terrainTile,buildingLod);
             continue;

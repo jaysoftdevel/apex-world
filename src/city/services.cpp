@@ -126,7 +126,8 @@ void CityLayout::placeFuelSites() {
                 const RoadPoint entry{id,along-side*FuelSite::entranceOffset}, exit{id,along+side*FuelSite::entranceOffset};
                 FuelSite site{district.name,entry,exit,court,outward,rf::cross({0,1,0},outward),side,apron,district.cents};
                 const float distance=rf::flatDistance(district.center,court)+(street.kind==StreetKind::Avenue?0.f:35.f);
-                if (distance>=best || landUse(court)==LandUse::Civic) continue;
+                if (distance>=best || landUse(court)==LandUse::Civic || airport::boundary.contains(court,45.f) ||
+                    airport::reservesApproach(court,47.f)) continue;
                 bool clear=true;
                 for (float x:{-FuelSite::halfWidth,0.f,FuelSite::halfWidth}) for (float z:{0.f,-11.f,-FuelSite::depth}) {
                     const V3 p=site.at(x,z);
@@ -194,7 +195,8 @@ void CityLayout::placeRegionalServices() {
                     for (unsigned x=0;x<=samplesX && clear;++x) for (unsigned z=0;z<=samplesZ;++z) {
                         const auto point=door+right*rf::mix(-width,width,float(x)/float(samplesX))-
                             outward*(depth*float(z)/float(samplesZ));
-                        if (cellIndex(point.x,point.z)<0 || sidewalkClearance(point)<.65f ||
+                        if (cellIndex(point.x,point.z)<0 || sidewalkClearance(point)<.65f || airport::boundary.contains(point) ||
+                            airport::reservesApproach(point,15.f) ||
                             waterDistance(point.x,point.z)<14.f || std::abs(landElevation(point.x,point.z)-door.y)>gradeTolerance ||
                             (countryside && landUse(point)!=LandUse::Meadow)) {
                             clear=false;
@@ -304,6 +306,7 @@ const FuelSite* CityLayout::nearbyFuel(V3 position) const {
 }
 
 bool CityLayout::occupiesService(V3 position,float margin) const {
+    if (airport::boundary.contains(position,margin)) return true;
     if (std::ranges::any_of(destinations_,[&](const CityDestination& site) {
         return site.occupies(position,margin);
     })) return true;

@@ -1,0 +1,313 @@
+#include "airport_art.hpp"
+
+namespace relay::scenery {
+namespace {
+
+using namespace airfield;
+using airport::Rectangle;
+
+struct Terminal {
+    Rectangle shell;
+    std::string_view title,code;
+    float crown;
+    bool sawtooth;
+};
+
+constexpr std::array terminals{
+    Terminal{airport::terminalA,"TERMINAL 1   /   ARRIVALS","TERMINAL 1",14.7f,false},
+    Terminal{airport::terminalB,"TERMINAL 2   /   DEPARTURES","TERMINAL 2",13.1f,true}
+};
+
+float roofRise(const Terminal& terminal,float fraction) {
+    if (terminal.sawtooth) return 9.7f+(terminal.crown-9.7f)*std::min(fraction/.74f,(1.f-fraction)/.26f);
+    return 10.1f+(terminal.crown-10.1f)*std::sin(rf::pi*fraction);
+}
+
+void roof(Art& a,const Terminal& terminal) {
+    const auto area=terminal.shell;
+    constexpr unsigned subdivisions=12;
+    const auto profile=[&](float x,float t) {
+        return point(x,rf::mix(area.south-1.6f,area.north+1.6f,t),roofRise(terminal,t));
+    };
+    for (float x=area.west-2.1f;x<area.east+2.1f;x+=21.f) {
+        const float end=std::min(x+21.f,area.east+2.1f);
+        for (unsigned i=0;i<subdivisions;++i) {
+            const float u=float(i)/float(subdivisions),v=float(i+1u)/float(subdivisions);
+            const auto p=profile(x,u),q=profile(x,v),r=profile(end,v),s=profile(end,u);
+            a.bucket[StandingSeamRoof].quad(p,q,r,s,terminal.sawtooth?steel:concrete);
+            a.bucket[AirportCeiling].quad(s-up*.19f,r-up*.19f,q-up*.19f,p-up*.19f,white);
+            a.beam(AnodizedTrim,p+up*.08f,q+up*.08f,.072f,.071f,steel);
+        }
+        a.flush(SceneryLayer::Buildings);
+    }
+    for (float edge:{area.west-1.35f,area.east+1.35f}) {
+        for (unsigned i=0;i<subdivisions;++i) {
+            const float u=float(i)/float(subdivisions),v=float(i+1u)/float(subdivisions);
+            const auto p=profile(edge,u),q=profile(edge,v);
+            a.bucket[StandingSeamRoof].quad(p,q,point(edge,q.z,9.94f),point(edge,p.z,9.94f),
+                steel,{edge<area.west?-1.f:1.f,0,0});
+            a.beam(AnodizedTrim,p,q,.19f,.17f,dark);
+        }
+    }
+    for (float z:{area.south-1.56f,area.north+1.56f})
+        a.beam(AnodizedTrim,point(area.west-2.1f,z,roofRise(terminal,0.f)),
+            point(area.east+2.1f,z,roofRise(terminal,0.f)),.24f,.43f,steel);
+    a.flush(SceneryLayer::Buildings);
+}
+
+void glassWall(Art& a,V3 from,V3 to,V3 exterior,float h,bool entrance=false) {
+    const V3 across=rf::normalized(to-from);
+    const float length=rf::flatDistance(from,to);
+    const float yaw=std::atan2(across.x,across.z);
+    const auto count=static_cast<unsigned>(std::ceil(length/7.6f));
+    const auto pane=[&](V3 p,V3 q,float bottom,float top,Finish finish,Color tint) {
+        a.bucket[finish].quad(p+up*bottom,q+up*bottom,q+up*top,p+up*top,tint,exterior,1.f,top-bottom);
+    };
+    for (unsigned index=0;index<count;++index) {
+        const auto p=rf::mix(from,to,float(index)/float(count));
+        const auto q=rf::mix(from,to,float(index+1u)/float(count));
+        const auto center=(p+q)*.5f;
+        const float span=rf::flatDistance(p,q);
+        const bool doors=entrance && (index%8u==3u || index%8u==4u);
+        if (!doors) {
+            a.cube(BoardConcrete,center+up*.34f,{.52f,.68f,span},concrete,yaw);
+            pane(p,q,.66f,h-.28f,DisplayGlass,{.78f,.91f,1.f,.67f});
+        } else {
+            const auto jamb=across*(span*.34f);
+            pane(p,center-jamb,.07f,h-.28f,DisplayGlass,white);
+            pane(center+jamb,q,.07f,h-.28f,DisplayGlass,white);
+            pane(center-jamb,center+jamb,3.15f,h-.28f,DisplayGlass,white);
+            for (float slide:{-.85f,-.58f,.58f,.85f}) {
+                const auto edge=center+jamb*slide+exterior*.11f;
+                a.beam(AnodizedTrim,edge,edge+up*3.13f,.073f,.073f,dark);
+            }
+            a.beam(AnodizedTrim,center-jamb+up*3.17f,center+jamb+up*3.17f,.17f,.14f,steel);
+        }
+        a.beam(AnodizedTrim,p,p+up*h,.135f,.16f,dark);
+        a.beam(AnodizedTrim,p+up*(h-.26f),q+up*(h-.26f),.18f,.34f,steel);
+        a.beam(AnodizedTrim,p+up*4.8f,q+up*4.8f,.14f,.092f,steel);
+        for (float t:{.33f,.67f}) {
+            const auto bar=rf::mix(p,q,t);
+            a.beam(AnodizedTrim,bar+up*(doors?3.2f:.66f),bar+up*(h-.32f),.067f,.070f,steel);
+        }
+        if (!doors) a.obstacle(center+up*(h*.5f),{.29f,h,span},yaw);
+        if ((index+1u)%5u==0u || index+1u==count) a.flush(SceneryLayer::Buildings);
+    }
+}
+
+void entranceCanopy(Art& a,const Terminal& t) {
+    const auto h=t.shell;
+    const float center=h.center().x,z=h.south;
+    const float width=h.width()*.91f;
+    a.cube(StandingSeamRoof,point(center,z-4.9f,5.21f),{width,.39f,10.6f},steel);
+    a.beam(AnodizedTrim,point(center-width*.5f,z-10.20f,5.05f),point(center+width*.5f,z-10.20f,5.05f),
+        .39f,.66f,dark);
+    sign(a,t.title,point(center,z-10.45f,5.05f),39.4f,1.56f,.246f);
+    for (float x=h.west+13.f;x<h.east-5.f;x+=18.f) {
+        const auto post=point(x,z-9.1f);
+        a.beam(BridgeSteel,post,post+up*5.12f,.29f,.42f,steel);
+        a.beam(BridgeSteel,post+up*3.65f,point(x,z-.15f,5.03f),.17f,.20f,steel);
+        a.obstacle(post+up*2.52f,{.37f,5.05f,.43f});
+        downlight(a,point(x-4.f,z-6.65f,4.96f),5.2f,1120.f,14.f,3650.f);
+    }
+    a.flush(SceneryLayer::Buildings);
+}
+
+void seating(Art& a,V3 seat,float facing) {
+    a.cube(AnodizedTrim,seat+up*.27f,{3.68f,.12f,.28f},dark);
+    for (float dx:{-1.42f,1.42f}) a.cube(AnodizedTrim,seat+V3{dx,.24f,0},{.09f,.48f,.58f},steel);
+    for (int i=-2;i<=2;++i) {
+        const auto pos=seat+east*(float(i)*.72f);
+        a.rounded(InteriorAcoustic,pos+up*.49f,{.63f,.12f,.55f},blue);
+        a.rounded(InteriorAcoustic,pos+up*.76f+north*(.27f*facing),{.62f,.49f,.11f},blue);
+    }
+}
+
+void checkIn(Art& a,V3 pos,std::string_view zone) {
+    a.rounded(RibbedConcrete,pos+up*.56f,{4.4f,1.12f,.96f},concrete);
+    a.cube(AnodizedTrim,pos+up*1.14f,{4.48f,.13f,1.03f},dark);
+    for (float dx:{-1.15f,1.15f}) {
+        const auto desk=pos+east*dx;
+        a.cube(AnodizedTrim,desk+up*1.38f,{.57f,.44f,.13f},dark);
+        a.cube(InteriorCool,desk+V3{0,1.41f,-.072f},{.48f,.31f,.021f},blue);
+        a.cube(Rubber,desk+V3{0,.10f,1.24f},{.69f,.18f,2.1f},dark);
+    }
+    sign(a,zone,pos+up*2.87f,4.72f,.66f,.077f);
+}
+
+void baggage(Art& a,V3 pos) {
+    a.rounded(PressedSteel,pos+up*.34f,{13.4f,.68f,4.55f},steel);
+    a.rounded(Rubber,pos+up*.70f,{12.9f,.09f,4.03f},dark);
+    a.rounded(BoardConcrete,pos+up*.78f,{9.34f,.23f,1.35f},concrete);
+    for (int i=-13;i<=13;++i) for (float side:{-1.f,1.f})
+        a.cube(Steel,pos+V3{float(i)*.43f,.745f,side*1.39f},{.026f,.017f,1.1f},steel);
+    sign(a,"BAGGAGE CLAIM",pos+up*3.2f,7.3f,.81f,.113f);
+}
+
+void terminalInterior(Art& a,const Terminal& t) {
+    const auto h=t.shell;
+    const float z=h.center().z;
+    for (float x=h.west+13.f;x<h.east-10.f;x+=21.f) {
+        const auto center=point(x,z);
+        for (float side:{-1.f,1.f}) {
+            const auto post=center+north*(side*18.6f);
+            boxWithCollision(a,BoardConcrete,post+up*4.87f,{.69f,9.74f,.79f},concrete);
+            a.beam(Galvanized,post+up*8.39f,center+up*(t.crown-.92f),.17f,.23f,steel);
+            downlight(a,post+up*6.4f,7.6f,2400.f,19.f,3850.f);
+            seating(a,post-north*(side*6.4f),side);
+        }
+        const unsigned room=static_cast<unsigned>((x-h.west)/21.f);
+        if (t.sawtooth || room%3u!=1u) checkIn(a,center+V3{0,0,3.2f},room%2u?"CHECK-IN   B":"CHECK-IN   A");
+        else baggage(a,center+V3{0,0,4.8f});
+        // The tall concourse screens reflect ceiling light and let passengers cross between the bays.
+        const auto screen=center+V3{0,3.8f,20.8f};
+        a.cube(room%3u==0u?AirportCoolPanel:AirportWarmPanel,screen,{13.4f,6.45f,.34f},
+            room%3u==0u?white:warm);
+        a.cube(AnodizedTrim,screen+V3{0,-2.52f,-.21f},{13.6f,.27f,.15f},dark);
+        for (float dx:{-4.1f,4.1f})
+            a.cube(NeutralDiffuser,screen+V3{dx,2.38f,-.216f},{2.5f,.088f,.061f},warm);
+        a.cube(InteriorWarm,center+V3{0,6.1f,26.8f},{12.3f,1.42f,.26f},warm);
+        a.cube(PressedSteel,center+V3{0,5.2f,23.2f},{20.95f,.48f,8.35f},steel);
+        for (float rail:{-1.f,1.f})
+            a.beam(Galvanized,center+V3{-10.5f,6.35f,23.2f+rail*4.f},
+                center+V3{10.5f,6.35f,23.2f+rail*4.f},.075f,.096f,steel);
+        a.flush(SceneryLayer::Buildings);
+    }
+    sign(a,t.code,point(h.center().x,h.south+9.f,4.31f),13.f,.88f,.134f);
+    const auto stairs=point(h.center().x+13.8f,h.north-17.f);
+    for (unsigned step=0;step<24u;++step) {
+        const float n=float(step)+1.f;
+        a.cube(InteriorTile,stairs+V3{0,.108f*n,.51f*n},{3.74f,.216f*n,.52f},concrete);
+    }
+    for (float side:{-1.f,1.f}) a.beam(Galvanized,stairs+V3{side*1.79f,1.03f,.25f},
+        stairs+V3{side*1.79f,6.18f,12.4f},.12f,.14f,steel);
+    a.flush(SceneryLayer::Buildings);
+}
+
+void bridge(Art& a,float x,float z,float direction,unsigned gate) {
+    const auto root=point(x,z,4.05f);
+    const auto elbow=root+north*10.f+east*(6.f*direction);
+    const auto docking=elbow+north*14.f+east*(11.f*direction)+up*.44f;
+    const std::array spans{root,elbow,docking};
+    for (unsigned i=1;i<spans.size();++i) {
+        const auto p=spans[i-1u],q=spans[i];
+        const auto side=rf::normalized(rf::cross(up,q-p));
+        a.beam(BridgeSteel,p,q,3.45f,.34f,steel);
+        a.beam(StandingSeamRoof,p+up*2.8f,q+up*2.8f,3.58f,.29f,concrete);
+        for (float sign:{-1.f,1.f}) {
+            const auto offset=side*(sign*1.55f);
+            a.bucket[DisplayGlass].quad(p+offset+up*.30f,q+offset+up*.30f,
+                q+offset+up*2.45f,p+offset+up*2.45f,white);
+            a.beam(BridgeSteel,p+offset+up*2.62f,q+offset+up*2.62f,.18f,.21f,steel);
+            for (float t:{0.f,.33f,.66f,1.f}) {
+                const auto upright=rf::mix(p,q,t)+offset;
+                a.beam(AnodizedTrim,upright,upright+up*2.8f,.105f,.11f,dark);
+            }
+        }
+        const auto base=q-up*(q.y-airport::grade);
+        boxWithCollision(a,BridgeSteel,base+up*1.97f,{.75f,3.94f,.80f},steel);
+        a.cube(BoardConcrete,base+up*.31f,{1.9f,.62f,1.9f},concrete);
+        downlight(a,q+up*2.62f,2.65f,660.f,12.f,3930.f);
+    }
+    const auto label=std::array{"GATE A1","GATE A2","GATE B1"}[gate];
+    sign(a,label,docking+V3{0,1.7f,.99f},3.40f,.69f,.092f,false);
+    a.flush(SceneryLayer::Buildings);
+}
+
+void pier(Art& a,Rectangle h,unsigned gate) {
+    const auto p=h.center();
+    surface(a,AirportTerrazzo,h,airport::grade+.09f,concrete);
+    a.cube(StandingSeamRoof,point(p.x,p.z,7.39f),{h.width()+1.1f,.49f,h.depth()+.57f},steel);
+    for (float x:{h.west,h.east}) {
+        glassWall(a,point(x,h.south),point(x,h.north),east*(x==h.west?-1.f:1.f),7.14f);
+    }
+    glassWall(a,point(h.west,h.north),point(h.east,h.north),north,7.14f);
+    for (float z=h.south+7.f;z<h.north-6.f;z+=12.5f) {
+        seating(a,point(p.x-5.3f,z),1.f);
+        seating(a,point(p.x+5.3f,z),-1.f);
+        downlight(a,point(p.x,z,6.8f),7.5f,1620.f,15.f,4150.f);
+    }
+    a.flush(SceneryLayer::Buildings);
+    bridge(a,p.x,h.north,gate==1u?-1.f:1.f,gate);
+}
+
+void controlTower(Art& a) {
+    const auto at=airport::tower;
+    boxWithCollision(a,BoardConcrete,point(at.x,at.z,3.85f),{22.9f,7.7f,17.1f},concrete);
+    boxWithCollision(a,RibbedConcrete,point(at.x,at.z,17.1f),{8.95f,31.8f,8.95f},concrete);
+    a.cube(StandingSeamRoof,point(at.x,at.z,7.89f),{24.f,.49f,18.3f},steel);
+    for (unsigned level=0;level<5;++level) {
+        const float y=8.5f+float(level)*4.84f;
+        a.cube(AnodizedTrim,point(at.x,at.z,y),{9.64f,.35f,9.64f},steel);
+        a.cube(InteriorCool,point(at.x,at.z-4.51f,y+2.07f),{2.10f,2.26f,.13f},blue);
+    }
+    a.rounded(PressedSteel,point(at.x,at.z,32.85f),{14.9f,1.65f,14.9f},steel);
+    const auto cab=point(at.x,at.z,36.16f);
+    for (float side:{-1.f,1.f}) {
+        for (float station:{-5.0f,-1.7f,1.7f,5.0f}) {
+            a.beam(AnodizedTrim,cab+V3{station,-2.14f,side*6.45f},cab+V3{station,2.27f,side*7.58f},.18f,.16f,steel);
+            a.beam(AnodizedTrim,cab+V3{side*6.45f,-2.14f,station},cab+V3{side*7.58f,2.27f,station},.18f,.16f,steel);
+        }
+        for (const auto axis:{east,north}) {
+            const V3 base=cab+axis*(side*6.5f)-up*2.14f;
+            const V3 cap=cab+axis*(side*7.60f)+up*2.26f;
+            const auto along=rf::cross(axis,up);
+            a.bucket[DisplayGlass].quad(base-along*6.5f,base+along*6.5f,cap+along*7.6f,cap-along*7.6f,white,axis*side);
+            a.cube(InteriorCool,cab+axis*(side*4.63f)-up*.52f,{4.75f,.95f,4.75f},blue);
+        }
+    }
+    a.cube(StandingSeamRoof,cab+up*2.59f,{16.12f,.60f,16.12f},steel);
+    a.cyl(Galvanized,cab+up*4.4f,{.23f,3.4f,.23f},steel);
+    a.cube(AmberLamp,cab+up*6.20f,{.37f,.29f,.37f},yellow);
+    a.beam(AnodizedTrim,cab+up*5.1f-east*2.3f,cab+up*5.1f+east*2.3f,.14f,.16f,concrete);
+    a.rounded(Galvanized,cab+up*3.98f+V3{3.1f,0,2.1f},{2.7f,2.38f,2.7f},concrete);
+    sign(a,"AIR TRAFFIC CONTROL",point(at.x,at.z-8.67f,4.5f),16.f,1.07f,.161f);
+    downlight(a,cab-up*1.0f,9.2f,1870.f,14.f,3800.f);
+    a.flush(SceneryLayer::Buildings);
+}
+
+void cargoTerminal(Art& a) {
+    const auto h=airport::cargoHall;
+    const auto center=h.center();
+    boxWithCollision(a,CorrugatedMetal,point(center.x,center.z,5.5f),{h.width(),11.f,h.depth()},steel);
+    a.cube(StandingSeamRoof,point(center.x,center.z,11.38f),{h.width()+1.f,.72f,h.depth()+1.2f},concrete);
+    sign(a,"GLASSPORT AIR CARGO",point(center.x,h.south-.28f,8.57f),35.2f,1.77f,.245f);
+    for (float x=h.west+13.f;x<h.east-10.f;x+=17.f) {
+        for (float z:{h.south-.081f,h.north+.081f}) {
+            a.cube(PressedSteel,point(x,z,2.81f),{9.6f,5.62f,.21f},dark);
+            a.cube(InteriorWarm,point(x,z,7.26f),{9.9f,1.26f,.20f},warm);
+            downlight(a,point(x,z+(z>center.z?1.70f:-1.70f),6.1f),4.4f,1540.f,17.f,3700.f);
+        }
+    }
+    a.flush(SceneryLayer::Buildings);
+}
+
+} // namespace
+
+void airportTerminals(Art& a) {
+    for (const auto& t:terminals) {
+        const auto h=t.shell;
+        surface(a,AirportTerrazzo,h,airport::grade+.08f,concrete);
+        glassWall(a,point(h.west,h.south),point(h.east,h.south),north*-1.f,10.07f,true);
+        float previous=h.west;
+        for (const auto& pier:airport::piers) {
+            if (pier.west<h.west || pier.east>h.east) continue;
+            glassWall(a,point(previous,h.north),point(pier.west,h.north),north,10.07f);
+            boxWithCollision(a,PressedSteel,point(pier.center().x,h.north,8.73f),{pier.width(),2.69f,.29f},steel);
+            previous=pier.east;
+        }
+        glassWall(a,point(previous,h.north),point(h.east,h.north),north,10.07f);
+        glassWall(a,point(h.west,h.south),point(h.west,h.north),east*-1.f,10.07f);
+        glassWall(a,point(h.east,h.south),point(h.east,h.north),east,10.07f);
+        roof(a,t);
+        entranceCanopy(a,t);
+        terminalInterior(a,t);
+        a.art.mapBuildings.push_back({.center=point(h.center().x,h.center().z),.front=north,.right=east,
+            .halfWidth=h.width()*.5f,.halfDepth=h.depth()*.5f,.landmark=true,.rearWing={}});
+    }
+    for (unsigned i=0;i<airport::piers.size();++i) pier(a,airport::piers[i],i);
+    controlTower(a);
+    cargoTerminal(a);
+}
+
+} // namespace relay::scenery

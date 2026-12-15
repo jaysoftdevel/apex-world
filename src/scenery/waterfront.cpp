@@ -433,8 +433,11 @@ void shorelineGuards(Art& a,const CityLayout& city) {
         a.flush();
     };
     for (const float side:{-1.f,1.f}) {
-        for (std::size_t i=1;i<city.river().size();++i)
-            guard(city.riverBank(i-1,side),city.riverBank(i,side),city.river()[i-1].bankNormal*side,city.river()[i].bankNormal*side);
+        for (std::size_t i=1;i<city.river().size();++i) {
+            const auto from=city.riverBank(i-1,side),to=city.riverBank(i,side);
+            if (from.z>city.bounds().hi.z || to.z<city.bounds().lo.z) continue;
+            guard(from,to,city.river()[i-1].bankNormal*side,city.river()[i].bankNormal*side);
+        }
     }
     const auto& lake=city.lake();
     const auto lakeLand=[&](std::size_t i) {
