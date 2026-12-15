@@ -1,6 +1,5 @@
 #include "roads.hpp"
 #include "road_surface.hpp"
-#include "city_queue.hpp"
 #include "signs.hpp"
 #include "furniture.hpp"
 #include "bridge_structure.hpp"
@@ -20,102 +19,15 @@ void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigne
             art.pavingGrid.elevation(city,p))+lift;
         return p;
     };
-    const auto strip=[&art,&city,&street,id,paved](float d0,float d1,float left,float right,Color shade,bool dashed=false) {
-        if (d1-d0<.20f || (dashed && (!markingAreaFits(city,id,d0,d1,left,right) ||
-            street.circuitWeight((d0+d1)*.5f)>.68f))) return;
-        auto& mesh=art.bucket[RoadPaint];
-        const int segments=std::max(1,int(std::ceil((d1-d0)/(street.curved()?1.20f:2.05f))));
-        const float abrasion=street.kind==StreetKind::Drag?.13f:dashed?.45f:.26f;
-        const auto vertex=[&](float distance,float offset) {
-            return roadPaintVertex(paved(distance,offset,paintLift),{0,1,0},shade,abrasion);
-        };
-        for (int i=0;i<segments;++i) {
-            const float a=rf::mix(d0,d1,float(i)/segments),b=rf::mix(d0,d1,float(i+1)/segments);
-            if (street.circuitWeight((a+b)*.5f)>.68f) continue;
-            if (!dashed && !markingAreaFits(city,id,a,b,left,right)) continue;
-            mesh.smoothQuad(vertex(a,left),vertex(b,left),vertex(b,right),vertex(a,right));
-        }
-    };
-    if (street.kind==StreetKind::Drag) {
-        constexpr Color bright{.92f,.94f,.88f,1.f}, amber{.94f,.67f,.33f,1};
-        for (int lane=-4;lane<=4;++lane) {
-            const float offset=3.56f*float(lane);
-            strip(18.f,street.length-17.f,offset-.064f,offset+.064f,bright);
-        }
-        for (float station:{72.f,168.f,474.336f,972.672f}) {
-            const bool start=station<200.f;
-            for (int lane=-4;lane<4;++lane) {
-                const float edge=3.56f*float(lane);
-                const float offset=edge+1.78f;
-                strip(station-.12f,station+.13f,edge+.06f,edge+3.49f,start?amber:bright);
-                if (start) {
-                    for (float side:{-1.f,1.f})
-                        strip(station-7.85f,station-.72f,offset+side*1.23f-.066f,offset+side*1.23f+.066f,bright);
-                    strip(station-7.85f,station-7.70f,offset-1.23f,offset+1.23f,bright);
-                } else {
-                    for (unsigned box=0;box<8;++box) {
-                        const float x=edge+.445f*float(box);
-                        const float from=station+.14f+(box%2u?.46f:0.f);
-                        strip(from,from+.43f,x+.02f,x+.429f,bright);
-                    }
-                }
-            }
-        }
-        art.flush();
-        return;
-    }
+    streetLaneMarkings(art,city,street,id);
+    if (street.kind==StreetKind::Drag) return;
     const bool broad=street.kind==StreetKind::Avenue || street.kind==StreetKind::Bridge;
     const float first=city.junctions()[street.junctions[0]].radius+6.2f;
     const float last=street.length-city.junctions()[street.junctions[1]].radius-6.2f;
     const unsigned lanes=street.lanesPerDirection();
     const float laneWidth=street.laneWidth();
-    const auto mouth=approachMarkings(city,id,true);
-    const float paintFirst=mouth.start;
+    const float paintFirst=approachMarkings(city,id,true).start;
     const float paintLast=street.length-(street.rampDirection?0.f:approachMarkings(city,id,false).start);
-    const float spacing=broad?12.2f:9.6f,length=spacing*.25f;
-    const auto paintStation=[strip,&street,broad,orchard,spacing,length,paintLast,lanes,laneWidth](float s) {
-        const float end=std::min(s+spacing,paintLast),dash=std::min(end,s+length);
-        if (broad) {
-            for (const float side:{-1.f,1.f})
-                strip(s,end,side*.079f,side*.196f,yellowPaint);
-        } else if (!street.rampDirection) {
-            if (dash-s>=length*.85f) strip(s,dash,-.061f,.061f,yellowPaint,true);
-        }
-        for (const float side:{-1.f,1.f}) {
-            for (unsigned lane=1;lane<lanes;++lane) {
-                const float offset=float(lane)*laneWidth;
-                if (dash-s>=length*.85f) strip(s,dash,side*(offset-.058f),side*(offset+.058f),whitePaint,true);
-            }
-            if (broad || orchard || street.rampDirection) {
-                const float shoulder=street.rampDirection?Highway::rampLaneWidth*.5f-.085f:float(lanes)*laneWidth+.10f;
-                strip(s,end,side*(shoulder-.071f),side*(shoulder+.071f),whitePaint);
-            }
-        }
-    };
-    for (float s=paintFirst;s+.25f<paintLast;) {
-        const float begin=s;
-        unsigned count=0;
-        for (;count<4u && s+.25f<paintLast;++count) s+=spacing;
-        const auto paint=[&art,paintStation,begin,count,spacing] {
-            float station=begin;
-            for (unsigned i=0;i<count;++i,station+=spacing) paintStation(station);
-            art.flush();
-        };
-        if (art.deferred && !street.rampDirection && street.kind!=StreetKind::Bridge)
-            art.deferred->add(street.at(rf::mix(begin,s,.5f)),paint,true);
-        else paint();
-    }
-    if (street.rampDirection && paintLast-paintFirst>7.f) {
-        const float heading=float(street.rampDirection),s=rf::mix(paintFirst,paintLast,.50f);
-        const auto at=[&](float length,float across) {
-            return roadPaintVertex(paved(s+length*heading,across*heading,paintLift),{0,1,0},whitePaint,.42f);
-        };
-        auto& mesh=art.bucket[RoadPaint];
-        const auto tip=at(1.12f,0.f);
-        mesh.smoothQuad(tip,at(-.17f,-.42f),at(-.17f,.42f),tip);
-        mesh.smoothQuad(at(-.17f,-.14f),at(-.17f,.14f),at(-1.15f,.14f),at(-1.15f,-.14f));
-    }
-    art.flush();
     if (street.kind==StreetKind::Avenue && width-float(lanes)*laneWidth>=2.63f && last-first>36.f) {
         const float side=id%2u?-1.f:1.f;
         const float station=rf::mix(first,last,.43f+.13f*random01(id*547u+63u));
@@ -136,7 +48,14 @@ void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigne
                 const float divide=station-halfParkingStrip+float(slot)*spacing;
                 art.bucket[RoadPaint].smoothQuad(at(divide,inner),at(divide+.10f,inner),
                     at(divide+.10f,width-.15f),at(divide,width-.15f));
-                if (slot<3) strip(divide+.10f,divide+spacing,side*inner,side*(inner+.09f),whitePaint);
+                if (slot==3) continue;
+                paintStreetStrip(art,city,street,id,divide+.10f,divide+spacing,side*inner,
+                    side*(inner+.09f),whitePaint,.26f);
+                const float along=divide+.5f*spacing+.05f;
+                const float across=side*(width-1.195f);
+                const auto forward=rf::normalized((paved(along+1.f,across,0.f)-paved(along-1.f,across,0.f))*side);
+                art.art.parkingBays.push_back({paved(along,across,0.f),forward,2.07f,spacing-.10f,
+                    id*0x85ebca6bu+unsigned(slot)*0x9e3779b9u});
             }
         }
         art.flush();
@@ -182,7 +101,7 @@ void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigne
         };
         const auto lampFoot=[&](float flank) {
             const float offset=lampOffset(flank);
-            return street.kind==StreetKind::Bridge?bridgeWalkwayPoint(city,street,s,offset):paved(s,offset,0.f);
+            return street.kind==StreetKind::Bridge?bridgeWalkwayPoint(art,city,street,s,offset):paved(s,offset,0.f);
         };
         auto foot=lampFoot(side);
         const auto safePole=[&](V3 base) {
@@ -218,7 +137,7 @@ void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigne
             art.art.batches.push_back(std::move(part));
         }
         auto lamp=stripLight(head-V3{0,.132f,0},V3{0,-1,0}-across*.47f,tangent*(housingLength*.37f),.11f,
-            broad?2770.f:orchard?1380.f:2100.f,broad?38.f:32.f,.51f,.98f,lampColor);
+            broad?3110.f:orchard?1560.f:2360.f,broad?44.f:37.f,.62f,1.10f,lampColor);
         lamp.castShadow=!orchard;
         lamp.shadowId=5200000u+art.art.lights.size();
         lamp.shadowBlendFrames=10;
@@ -260,8 +179,8 @@ void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigne
                         bool closeFrom,bool closeTo) {
         auto& mesh=art.bucket[finish];
         const auto section=[&](float station) {
-            const auto inner=bridgeWalkwayPoint(city,street,station,offset-width*.5f);
-            const auto outer=bridgeWalkwayPoint(city,street,station,offset+width*.5f);
+            const auto inner=bridgeWalkwayPoint(art,city,street,station,offset-width*.5f);
+            const auto outer=bridgeWalkwayPoint(art,city,street,station,offset+width*.5f);
             return std::array{inner+up*bottom,inner+up*top,outer+up*top,outer+up*bottom};
         };
         const unsigned steps=std::max(1u,unsigned(std::ceil((to-from)/1.4f)));
@@ -298,7 +217,7 @@ void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigne
             const bool closeFrom=s==railStart || !railFits(s-span,s,edge);
             const bool closeTo=far==railEnd || !railFits(far,std::min(far+span,railEnd),edge);
             mounts[mountCount++]={edge,closeFrom,closeTo};
-            const auto at=[&](float t) { return bridgeWalkwayPoint(city,street,rf::mix(s,far,t),edge); };
+            const auto at=[&](float t) { return bridgeWalkwayPoint(art,city,street,rf::mix(s,far,t),edge); };
             // Use one bridge grade for low walls, rail bars and mounts at every station.
             rail(foundry?FoundryStone:Cement,s,far,edge,.44f,-.27f,.38f,closeFrom,closeTo);
             rail(WeatheredMetal,s,far,edge,.135f,1.055f,1.205f,closeFrom,closeTo);
@@ -325,7 +244,16 @@ void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigne
                     V3{0,-.6f,0}+inward*.80f,street.direction*.27f,.045f,105.f,6.2f,.35f,1.02f,
                     districtLampColors[0]));
             }
-            art.obstacle(center+V3{0,.53f,0},{.36f,1.06f,far-s-.02f},yaw);
+            const unsigned colliders=std::max(1u,unsigned(std::ceil((far-s)/3.2f)));
+            for (unsigned piece=0;piece<colliders;++piece) {
+                const auto a=at(float(piece)/float(colliders));
+                const auto b=at(float(piece+1u)/float(colliders));
+                const auto delta=b-a;
+                const float along=rf::flatDistance(a,b);
+                const float grade=-std::atan2(delta.y,along);
+                art.obstacle((a+b)*.5f+up*.49f,{.42f,1.08f,rf::length(delta)+.012f},
+                    std::atan2(delta.x,delta.z),grade);
+            }
         }
         const auto support=paved(s,0.f,-.38f);
         const auto other=paved(far,0.f,-.38f);

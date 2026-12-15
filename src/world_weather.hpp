@@ -57,8 +57,10 @@ private:
 #endif
 };
 
-enum class SignalAspect { Red, Amber, Green };
+enum class SignalAspect { Red, Amber, Green, Dark };
 SignalAspect signalAspect(double seconds,unsigned junction,bool alternate);
+bool signalFlashes(const WeatherFrame&,bool overnightFlash);
+SignalAspect signalAspect(const WeatherFrame&,unsigned junction,bool alternate,bool overnightFlash);
 
 class Highway;
 class WeatherSurface final : public TerrainSurface {

@@ -31,7 +31,7 @@ void terrain(Art& art,const CityLayout& city) {
     struct Sample {
         V3 p,normal;
         float road,verge,kerb;
-        float polished{},rural{},kerbRelief{},bridgeEdge{};
+        float polished{},rural{},bridgeEdge{};
         const CityStreet* bridge{};
     };
     struct CachedSample { Sample point; int row=-1; };
@@ -141,7 +141,7 @@ void terrain(Art& art,const CityLayout& city) {
             const auto* bridge=a.bridge && b.bridge?(t<.5f?a.bridge:b.bridge):(a.bridge?a.bridge:b.bridge);
             return Sample{rf::mix(a.p,b.p,t),rf::normalized(rf::mix(a.normal,b.normal,t)),
                 rf::mix(a.road,b.road,t),rf::mix(a.verge,b.verge,t),rf::mix(a.kerb,b.kerb,t),
-                rf::mix(a.polished,b.polished,t),rf::mix(a.rural,b.rural,t),0.f,
+                rf::mix(a.polished,b.polished,t),rf::mix(a.rural,b.rural,t),
                 rf::mix(a.bridgeEdge,b.bridgeEdge,t),bridge};
         };
         struct Polygon {
@@ -180,15 +180,18 @@ void terrain(Art& art,const CityLayout& city) {
                 }
                 if (weight>0.f) {
                     const auto level=[&](float at) { return city.streetElevation(bridge,at,offset); };
-                    s.p.y=rf::mix(s.p.y,level(station)+.012f+s.kerbRelief,weight);
+                    s.p.y=rf::mix(s.p.y,level(station)+.012f,weight);
                     const float slope=level(station+.5f)-level(station-.5f);
                     const float crossfall=city.streetElevation(bridge,station,offset+.5f)-
                         city.streetElevation(bridge,station,offset-.5f);
                     const V3 up{0,1,0};
                     const auto deckNormal=rf::normalized(up-bridge.heading(station,true)*slope-bridge.lateral(station)*crossfall);
-                    const float kerb=1.f-smooth(edge/.09f)*smooth((.59f-edge)/.12f);
-                    s.normal=rf::normalized(rf::mix(s.normal,deckNormal,weight*kerb));
+                    s.normal=rf::normalized(rf::mix(s.normal,deckNormal,weight));
                 }
+            } else if (s.road>=-.012f && s.road<=CityStreet::curbRampWidth+.012f && s.verge<.02f) {
+                // Material cuts can fall between terrain samples. Project both sides of the
+                // seam onto the same continuous profile that the tires already use.
+                s.p.y=city.elevation(s.p.x,s.p.z)+.012f;
             }
             const float x=s.p.x,z=s.p.z;
             if (finish==CityAsphalt) {
@@ -217,9 +220,9 @@ void terrain(Art& art,const CityLayout& city) {
             } else if (finish==GravelShoulder) color={.78f,.70f,.62f,1};
             else if (finish==FoundryKerb) {
                 // The raised arris stays cleaner while the street-facing foot gathers spray and grit.
-                const float foot=1.f-smooth(s.road/.105f);
-                const float tint=.84f+.071f*(broad-.5f)-.15f*foot;
-                color={tint,tint*(.985f-.031f*foot),tint*(.934f-.066f*foot),1};
+                const float foot=(1.f-smooth(s.road/.14f))*(.68f+.32f*pattern(x*.029f,z*.029f,7,4493));
+                const float tint=.87f+.071f*(broad-.5f)-.18f*foot;
+                color={tint,tint*(.986f-.037f*foot),tint*(.950f-.064f*foot),1};
             }
             else {
                 const float shade=.79f+broad*.125f+.10f*pattern(x*.0051f,z*.0051f,39,6061);
@@ -294,28 +297,12 @@ void terrain(Art& art,const CityLayout& city) {
                 } else {
                     const auto curb=clip(apron,&Sample::kerb,0.f,true);
                     emit(CityWalk,clip(apron,&Sample::kerb,0.f,false),false,&g);
-                    // Build the bevel, crown and back slope from the same clipped boundary as the road.
-                    constexpr float bevel=.052f,back=.19f;
-                    const V3 ab=b.p-a.p,ac=c.p-a.p;
-                    const float determinant=ab.x*ac.z-ab.z*ac.x;
-                    if (curb.count<3 || std::abs(determinant)<1.e-6f) return;
-                    const V3 across=rf::normalized(V3{((b.road-a.road)*ac.z-(c.road-a.road)*ab.z)/determinant,0,
-                        (ab.x*(c.road-a.road)-ac.x*(b.road-a.road))/determinant});
-                    const auto profile=[&](Polygon band,float from,float to,float heightFrom,float heightTo) {
-                        for (unsigned i=0;i<band.count;++i) {
-                            auto& p=band.points[i];
-                            const float presence=rf::clamp(-p.kerb/.17f)*rf::clamp(-p.verge/.11f);
-                            const float rise=(heightTo-heightFrom)/(to-from)*presence;
-                            p.kerbRelief=presence*rf::mix(heightFrom,heightTo,rf::clamp((p.road-from)/(to-from)));
-                            p.p.y+=p.kerbRelief;
-                            p.normal=rf::normalized(p.normal-across*rise);
-                        }
-                        emit(FoundryKerb,band);
-                    };
-                    const auto rear=clip(curb,&Sample::road,bevel,false);
-                    profile(clip(curb,&Sample::road,bevel,true),0.f,bevel,0.f,.071f);
-                    profile(clip(rear,&Sample::road,back,true),bevel,back,.071f,.066f);
-                    profile(clip(rear,&Sample::road,back,false),back,.57f,.066f,0.f);
+                    // Give the rolled edge enough vertices to follow its physical curve.
+                    constexpr float lower=CityStreet::curbRampWidth*.30f,upper=CityStreet::curbRampWidth*.70f;
+                    const auto back=clip(curb,&Sample::road,lower,false);
+                    emit(FoundryKerb,clip(curb,&Sample::road,lower,true));
+                    emit(FoundryKerb,clip(back,&Sample::road,upper,true));
+                    emit(FoundryKerb,clip(back,&Sample::road,upper,false));
                 }
             };
             for (const auto* bridge:localBridges) {

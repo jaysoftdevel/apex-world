@@ -62,13 +62,13 @@ void roadTextures(Art& a,const std::filesystem::path& assets) {
     a.material(CityAsphalt,tint,.99f,false);
     // The scan already resolves stone chips below the scale of the procedural grain.
     const auto grain=scanned?gfx::MaterialDetail{}:gfx::MaterialDetail{84.f,.047f,.064f,.14f};
-    bindFinish(a,CityAsphalt,asphalt,asphaltTileMetres,scanned?.69f:.54f,grain);
+    bindFinish(a,CityAsphalt,asphalt,asphaltTileMetres,scanned?.58f:.51f,grain);
     auto& road=a.finish[CityAsphalt];
     road.projection=gfx::TextureProjection::UV;
     road.textureScale=scanned?asphaltTileMetres/6.f:1.f;
     road.wetness=.91f;
     road.wetnessVariation=scanned?.87f:.92f;
-    road.clearcoatRoughness=.33f;
+    road.clearcoatRoughness=.39f;
     // The terrain vertices already carry broad pavement age and traffic polishing.
     // With the photographic aggregate this avoids a second, competing noise pattern.
     road.macroVariation=scanned?.12f:.17f;
@@ -77,10 +77,11 @@ void roadTextures(Art& a,const std::filesystem::path& assets) {
 
     auto& repair=a.finish[RoadRepair];
     repair=road;
-    repair.roughness=.86f;
+    repair.roughness=.90f;
     repair.normalScale*=.72f;
     repair.wetness*=.79f;
-    repair.wetnessVariation=.70f;
+    repair.wetnessVariation=.65f;
+    repair.clearcoatRoughness=.43f;
     repair.detail={};
     repair.macroVariation=0.f;
     repair.parallaxDepthMetres=0.f;
@@ -104,7 +105,7 @@ void streetFinishes(Art& a,const std::filesystem::path& assets) {
     a.material(Paving,{.61f,.596f,.571f,1},.98f,false);
     bindFinish(a,Paving,stone,2.4f,.55f,{49.f,.14f,.17f,.27f});
     auto& p=a.finish[Paving];
-    p.wetness=.40f;
+    p.wetness=.34f;
     p.wetnessVariation=.88f;
     p.clearcoatRoughness=.52f;
     p.macroVariation=.37f;
@@ -118,7 +119,7 @@ void streetFinishes(Art& a,const std::filesystem::path& assets) {
     paint.roughness=.73f;
     paint.wetness=.19f;
     paint.wetnessVariation=.86f;
-    paint.clearcoatRoughness=.46f;
+    paint.clearcoatRoughness=.49f;
 
     const auto sheeting=preparedFinish(a,assets/"materials","sign-sheeting",false,false,128,false).surface;
     for (const auto slot:{GuideBoard,RouteBlue,SignWhite,SignYellow}) {
@@ -151,10 +152,10 @@ void foundryFinishes(Art& a,const std::filesystem::path& assets) {
     const auto kerb=preparedFinish(a,assets/"materials","granite-kerb").surface;
     a.material(FoundryKerb,{.69f,.67f,.63f,1},.96f,false);
     kerb.bind(a.finish[FoundryKerb]);
-    a.finish[FoundryKerb].normalScale=.59f;
+    a.finish[FoundryKerb].normalScale=.53f;
     a.finish[FoundryKerb].macroVariation=.36f;
     a.finish[FoundryKerb].wetness=.36f;
-    a.finish[FoundryKerb].wetnessVariation=.83f;
+    a.finish[FoundryKerb].wetnessVariation=.76f;
     a.finish[FoundryKerb].clearcoat=.045f;
     a.finish[FoundryKerb].clearcoatRoughness=.57f;
     a.finish[FoundryKerb].detail={41.f,.15f,.19f,.22f};

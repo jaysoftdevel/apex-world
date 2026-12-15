@@ -25,8 +25,12 @@ float asphaltWeather(float x,float z,uint32_t seed) {
 
 float asphaltTireWear(float laneOffset,float laneWidth) {
     const float lateral=std::abs(std::remainder(laneOffset,laneWidth));
-    // Include the traffic-polished lane between the two more visible tire paths.
-    return .35f+.65f*(1.f-smooth(std::abs(lateral-.77f)/.91f));
+    // Keep distinct wheel tracks, with lighter polishing between them. Scale
+    // their spread down on narrow streets without stretching the aggregate.
+    const float axleHalf=std::min(.78f,laneWidth*.24f);
+    const float tracks=1.f-smooth(std::abs(lateral-axleHalf)/.64f);
+    const float laneMiddle=1.f-smooth(lateral/(laneWidth*.5f));
+    return .24f+.68f*tracks+.08f*laneMiddle;
 }
 
 Color asphaltFinish(V3 p,float wear,float shoulder,float rural,float drainage) {
@@ -34,17 +38,17 @@ Color asphaltFinish(V3 p,float wear,float shoulder,float rural,float drainage) {
     // so the scanned aggregate can repeat independently of visible repairs.
     const float age=asphaltWeather((p.x+.28f*p.z)*.009f,(p.z-.13f*p.x)*.012f,33547u);
     const float binder=asphaltWeather((p.x-.51f*p.z)*.053f,(p.z+.27f*p.x)*.044f,61231u);
-    const float repairs=asphaltWeather((p.x+.32f*p.z)*.037f,(p.z-.21f*p.x)*.095f,51791u);
-    const float patch=smooth((.70f*repairs+.30f*age-.61f)/.19f);
+    const float repairs=asphaltWeather((p.x+.32f*p.z)*.031f,(p.z-.21f*p.x)*.068f,51791u);
+    const float patch=smooth((.65f*repairs+.35f*age-.62f)/.20f);
     const float seam=4.f*patch*(1.f-patch);
-    const float dust=shoulder*(.31f+.46f*rural)*(.43f+.57f*binder);
-    const float polished=wear*(.61f+.39f*binder)*(1.f-.65f*patch);
-    const float fade=(age-.5f)*.18f+(binder-.5f)*.058f;
-    const float runoff=drainage*(.34f+.66f*binder);
-    const float lightness=1.f+fade-.16f*patch-.017f*seam-.113f*polished-.019f*shoulder-.083f*runoff;
-    return {lightness+.082f*dust+.024f*runoff,
-            lightness*(.994f+.010f*patch)+.038f*dust+.012f*runoff,
-            lightness*(.982f+.021f*patch)-.018f*dust-.010f*runoff,1.f};
+    const float dust=shoulder*(.25f+.57f*rural)*(.43f+.57f*binder);
+    const float polished=wear*(.68f+.32f*binder)*(1.f-.62f*patch);
+    const float fade=(age-.5f)*.154f+(binder-.5f)*.046f;
+    const float runoff=drainage*(.56f+.44f*binder);
+    const float lightness=1.f+fade-.133f*patch-.016f*seam-.107f*polished-.014f*shoulder-.102f*runoff;
+    return {lightness+.080f*dust+.013f*runoff,
+            lightness*(.996f+.007f*patch)+.041f*dust+.006f*runoff,
+            lightness*(.990f+.012f*patch)-.020f*dust-.013f*runoff,1.f};
 }
 
 gfx::Vertex roadPaintVertex(V3 point,V3 normal,Color paint,float abrasion) {

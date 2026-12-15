@@ -107,7 +107,13 @@ void parkingDeck(Art& a,const CityDestination& site,unsigned level) {
     if (level>0u && level+1u<floorCount) guard(a,{15.88f,y,-rampEnd},{15.88f,y,rampEnd},steel);
     // Two rows of stalls, a central traffic aisle and generous turning heads at both ends.
     for (float side:{-1.f,1.f}) {
-        for (int bay=-5;bay<=5;++bay) lanePaint(a,side*12.98f,y,float(bay)*2.68f,5.08f,.106f);
+        for (int bay=-5;bay<=5;++bay) {
+            lanePaint(a,side*12.98f,y,float(bay)*2.68f,5.08f,.106f);
+            if (bay==5) continue;
+            const V3 position{side*12.98f,y,(float(bay)+.5f)*2.68f};
+            const unsigned seed=0x4654f12bu+site.design*257u+level*37u+unsigned(bay+5)+unsigned(side>0.f)*11u;
+            a.art.parkingBays.push_back({worldPoint(site,position),site.right*side,2.574f,5.08f,seed,covered});
+        }
         lanePaint(a,side*10.51f,y,0,.104f,26.8f);
     }
     for (int dash=-3;dash<=3;++dash) lanePaint(a,0,y,4.62f*float(dash),.087f,1.67f,amber);

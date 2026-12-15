@@ -1,7 +1,9 @@
 #include "signs.hpp"
+#include "highway_panel.hpp"
 #include "mesh_lettering.hpp"
 #include "furniture.hpp"
 #include "props.hpp"
+#include "road_rules.hpp"
 #include "roads.hpp"
 
 #include <cstdio>
@@ -124,14 +126,13 @@ void signPost(Art& art,V3 foot,float height,bool collision) {
     if (collision) art.obstacle(foot+V3{0,height*.43f,0},{.12f,height*.86f,.12f});
 }
 
-RoadPanel speedSign(Art& art,V3 foot,V3 direction,unsigned mph,bool advisory) {
+RoadPanel speedSign(Art& art,V3 foot,V3 direction,unsigned kph) {
     signPost(art,foot,2.38f);
-    const auto panel=roadPanel(art,foot+V3{0,2.42f,0},direction*-1.f,.72f,.91f,
-        advisory?SignYellow:SignWhite,SignBlack);
-    signText(art,panel,advisory?"EXIT":"SPEED",0,.283f,.142f,SignBlack);
-    if (!advisory) signText(art,panel,"LIMIT",0,.095f,.142f,SignBlack);
-    signText(art,panel,std::to_string(mph),0,advisory?.024f:-.192f,.278f,SignBlack);
-    if (advisory) signText(art,panel,"MPH",0,-.270f,.124f,SignBlack);
+    const auto panel=roadPanel(art,foot+V3{0,2.42f,0},direction*-1.f,.72f,.91f,SignWhite,SignBlack);
+    signText(art,panel,"SPEED",0,.291f,.131f,SignBlack);
+    signText(art,panel,"LIMIT",0,.138f,.131f,SignBlack);
+    signText(art,panel,std::to_string(kph),0,-.083f,.234f,SignBlack);
+    signText(art,panel,"KM/H",0,-.295f,.102f,SignBlack);
     return panel;
 }
 
@@ -173,7 +174,7 @@ void streetTrafficSigns(Art& art,const CityLayout& city) {
                 if (!streetFixtureFits(art,city,foot,.35f) || city.sidewalkClearance(foot)>-.22f) continue;
                 foot.y=art.pavingGrid.elevation(city,foot);
                 art.flush();
-                speedSign(art,foot,road.heading(station,forward),avenue?35u:25u);
+                speedSign(art,foot,road.heading(station,forward),streetSpeedLimitKph(city,road.at(station)));
                 ++art.art.streetSigns;
                 auto& post=art.art.obstacles.back();
                 post.position=foot+V3{0,1.44f,0};
@@ -198,21 +199,25 @@ void streetTrafficSigns(Art& art,const CityLayout& city) {
             if (!streetFixtureFits(art,city,foot,.38f)) continue;
             foot.y=art.pavingGrid.elevation(city,foot);
             art.flush();
-            signPost(art,foot,2.44f);
-            const auto panel=roadPanel(art,foot+V3{0,2.43f,0},direction*-1.f,
+            signPost(art,foot,2.44f,false);
+            const auto normal=direction*-1.f;
+            const unsigned owner=art.roadsideProp(foot+V3{0,1.42f,0},{.17f,2.84f,.17f},
+                std::atan2(normal.x,normal.z),RoadsideKind::Sign);
+            HighwayPanel panel(art,foot+V3{0,2.43f,0},normal,
                 ramp.entrance?1.66f:.84f,ramp.entrance?.90f:.84f,
                 ramp.entrance?GuideBoard:Vermilion,SignWhite);
             if (ramp.entrance) {
-                signText(art,panel,destination,0,.205f,.16f);
-                signText(art,panel,"ENTRANCE",-.18f,-.163f,.13f);
-                signArrow(art,panel,.52f,-.139f,{0,1,0},.26f);
+                panel.text(destination,0,.205f,.16f);
+                panel.text("ENTRANCE",-.18f,-.163f,.13f);
+                panel.arrow(.52f,-.139f,{0,1,0},.26f);
             } else {
-                signText(art,panel,"DO NOT",0,.215f,.126f);
-                signRectangle(art,panel,SignWhite,0,0,.60f,.121f);
-                signText(art,panel,"ENTER",0,-.218f,.126f);
+                panel.text("DO NOT",0,.215f,.126f);
+                panel.rectangle(SignWhite,0,0,.60f,.121f);
+                panel.text("ENTER",0,-.218f,.126f);
             }
+            panel.publish(owner);
+            lightHighwaySign(art,panel.face(),false,owner);
             ++art.art.streetSigns;
-            art.registerRoadsideSign();
             break;
         }
     }

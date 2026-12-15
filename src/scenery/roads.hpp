@@ -20,9 +20,9 @@ inline float bridgePavementHeight(const Art& art,const CityLayout& city,const Ci
     const float weight=bridgeGradeWeight(city,bridge,station,offset);
     return weight>=1.f?deck:rf::mix(art.pavingGrid.elevation(city,bridge.at(station,offset)),deck,weight);
 }
-inline V3 bridgeWalkwayPoint(const CityLayout& city,const CityStreet& bridge,float station,float offset) {
+inline V3 bridgeWalkwayPoint(const Art& art,const CityLayout& city,const CityStreet& bridge,float station,float offset) {
     auto point=bridge.at(station,offset);
-    point.y=city.streetElevation(bridge,station,offset)+.012f;
+    point.y=bridgePavementHeight(art,city,bridge,station,offset)+.012f;
     return point;
 }
 
@@ -30,8 +30,11 @@ using StreetLampMeshes=std::array<std::vector<StaticBatch>,4>;
 void utilityCovers(Art& art,const CityLayout& city);
 void sidewalkFixture(Art& art,const CityLayout& city,const CityStreet& street,float station,float side,unsigned type);
 StreetLampMeshes streetLampMeshes(Art& art);
+void streetLaneMarkings(Art&,const CityLayout&,const CityStreet&,unsigned id);
+void throughJunctionMarkings(Art&,const CityLayout&,unsigned junction);
 void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigned id,const StreetLampMeshes& lamps);
 void junctionMesh(Art& art,const CityLayout& city,unsigned index);
+void junctionStreetLights(Art& art,const CityLayout& city,const StreetLampMeshes& lamps);
 void waterways(Art& art,const CityLayout& city);
 void highwayNetwork(Art& art,const CityLayout& city);
 

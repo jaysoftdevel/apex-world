@@ -9,7 +9,11 @@ void junctionMesh(Art& art,const CityLayout& city,unsigned index) {
     const auto& node=city.junctions()[index];
     const auto& streets=city.streets();
     const float r=node.radius;
-    if (node.streets.size()<3) { art.flush(); return; }
+    if (node.streets.size()<3) {
+        if (node.streets.size()==2u) throughJunctionMarkings(art,city,index);
+        art.flush();
+        return;
+    }
     for (unsigned arm=0;arm<node.streets.size();++arm) {
         const unsigned id=node.streets[arm];
         const auto& road=streets[id];
@@ -94,7 +98,7 @@ void junctionMesh(Art& art,const CityLayout& city,unsigned index) {
         art.repeatedBevel(Charcoal,head,{.402f,.91f,.236f},{.70f,.73f,.65f,1},yaw);
         for (float y:{-.29f,0.f,.29f})
             art.repeatedBevel(Charcoal,head+forward*.158f+V3{0,y+.12f,0},{.31f,.068f,.242f},{.60f,.62f,.55f,1},yaw);
-        art.art.signalHeads.push_back({head+forward*.147f,yaw,index,marks.alternate,appearance});
+        art.art.signalHeads.push_back({head+forward*.147f,yaw,index,marks.alternate,appearance,marks.overnightFlash});
         if (arm==0 || (node.streets.size()>=5 && arm==2)) {
             auto name=std::string(road.name);
             for (auto& ch:name) ch=char(std::toupper(static_cast<unsigned char>(ch)));

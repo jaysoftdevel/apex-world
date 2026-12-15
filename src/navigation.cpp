@@ -4,6 +4,7 @@
 #include <functional>
 #include <limits>
 #include <queue>
+#include <stdexcept>
 
 namespace relay {
 namespace {
@@ -416,6 +417,55 @@ std::vector<std::array<std::optional<HighwayEntranceDirection>,2>> highwayEntran
         }
     }
     return plans;
+}
+
+std::vector<V3> motorwayRacePath(const CityLayout& city,unsigned entrance,unsigned exit,bool loop) {
+    const auto& highway=city.highway().sections();
+    const auto& entry=highway[entrance];
+    const auto& leave=highway[exit];
+    const auto& entryStreet=city.streets()[entry.street];
+    const auto& exitStreet=city.streets()[leave.street];
+    const unsigned startJunction=entryStreet.junctions[0],endJunction=exitStreet.junctions[0];
+    const auto approach=[&](unsigned junction,unsigned feeder,bool arriving) {
+        const auto& node=city.junctions()[junction];
+        const auto eligible=[&](unsigned street) {
+            const auto& road=city.streets()[street];
+            return street!=feeder && !road.rampDirection && road.length>42.f;
+        };
+        const auto best=std::ranges::find_if(node.streets,eligible);
+        const unsigned id=best==node.streets.end()?feeder:*best;
+        const auto& street=city.streets()[id];
+        const float atJunction=junction==street.junctions[0]?0.f:street.length;
+        const float distance=std::min(street.length*.86f,126.f);
+        const float away=atJunction==0.f?distance:street.length-distance;
+        return RoadLeg{id,arriving?away:atJunction,arriving?atJunction:away};
+    };
+    const auto start=approach(startJunction,entry.street,true);
+    const auto finish=approach(endJunction,leave.street,false);
+    std::vector<RoadLeg> legs{
+        start,{entry.street,0.f,entryStreet.length},
+        {entrance,0.f,entry.length(),0.f,RouteSurface::Ramp},
+        {entry.mergeHighway,entry.mergeDistance,leave.mergeDistance,entry.mergeSide,RouteSurface::Mainline},
+        {exit,leave.length(),0.f,0.f,RouteSurface::Ramp},{leave.street,exitStreet.length,0.f},finish
+    };
+    if (loop) {
+        // Continue to the end of the exit road, then use the directed street and motorway graph
+        // to reach the approach from the far end, keeping the course tangent at the start line.
+        const auto& out=city.streets()[finish.section];
+        const auto& in=city.streets()[start.section];
+        const float outEnd=finish.end>finish.start?out.length:0.f;
+        const float inEnd=start.end>start.start?0.f:in.length;
+        legs.back().end=outEnd;
+        const auto back=shortestRoute(city,{finish.section,outEnd},{start.section,inEnd},{});
+        if (back.empty() && out.junctions[outEnd>0.f]!=in.junctions[inEnd>0.f])
+            throw std::logic_error("A mixed motorway course has no return route");
+        legs.insert(legs.end(),back.begin(),back.end());
+        legs.push_back({start.section,inEnd,start.start});
+    }
+    const auto startPosition=city.streets()[start.section].at(start.start);
+    std::vector<V3> path;
+    traceRoute(path,city,legs,startPosition,nullptr,nullptr,{});
+    return path;
 }
 
 void Navigation::select(const CityLayout& city,V3 player,Waypoint target) {

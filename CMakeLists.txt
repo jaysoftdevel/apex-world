@@ -3,6 +3,7 @@ add_library(relay-world STATIC
     src/city/ground.cpp
     src/city/layout_math.cpp
     src/city/road_markings.cpp
+    src/city/road_rules.cpp
     src/city/services.cpp
     src/city/street_geometry.cpp
     src/city/street_network.cpp
@@ -12,6 +13,7 @@ add_library(relay-world STATIC
     src/highway/barriers.cpp
     src/highway/bridge_supports.cpp
     src/highway/grading.cpp
+    src/highway/races.cpp
     src/navigation.cpp
     src/open_world.cpp
     src/roadside_audio.cpp
@@ -34,8 +36,10 @@ add_library(relay-world STATIC
     src/scenery/fuel_station.cpp
     src/scenery/garage_workshop.cpp
     src/scenery/highway.cpp
+    src/scenery/highway_panel.cpp
     src/scenery/highway_signs.cpp
     src/scenery/industrial.cpp
+    src/scenery/junction_lighting.cpp
     src/scenery/junctions.cpp
     src/scenery/landmarks.cpp
     src/scenery/material_upload.cpp
@@ -52,6 +56,7 @@ add_library(relay-world STATIC
     src/scenery/sign_atlas.cpp
     src/scenery/storefronts.cpp
     src/scenery/street_furniture.cpp
+    src/scenery/street_markings.cpp
     src/scenery/street_materials.cpp
     src/scenery/street_props.cpp
     src/scenery/streets.cpp

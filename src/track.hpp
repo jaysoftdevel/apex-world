@@ -17,9 +17,12 @@ enum class Venue { Westbank, River, Orchard, Lakeside, DocklandsSprint, CrownSpr
     HighridgeCircuit, WhiteBarnSprint, GlasshouseCircuit, EastfieldSprint,
     GranaryEndurance, VineyardSprint, BeaconRidgeCircuit, MoorlandEndurance,
     CrownPasturesCircuit, HedgerowSprint, CopperHillEndurance, CharterFieldsSprint,
-    MeadowgateCircuit, OldMillSprint, FenlandSprint, SlateHillsEndurance, Count };
+    MeadowgateCircuit, OldMillSprint, FenlandSprint, SlateHillsEndurance,
+    BeltwayCircuit, CrossCitySprint, NorthSouthStaging,
+    NorthfieldsInterchangeCircuit, MarketToMeadowSprint, BeltwayStaging,
+    InnerBeltwayCircuit, NorthLinkSprint, HarborInterchangeCircuit, OrchardExchangeSprint, Count };
 inline constexpr unsigned venueCount=unsigned(Venue::Count);
-enum class EventType { Circuit, Sprint, Drag, Endurance };
+enum class EventType { Circuit, Sprint, Drag, Endurance, Staging };
 enum class Surface { Asphalt, Wet, Gravel, Earth, Concrete, Grass, Kerb, WetConcrete };
 struct SurfaceSpec {
     float grip, rolling, loose, peakRatio, peakAngle, slidingGrip;
@@ -74,6 +77,11 @@ class Track final : public TerrainSurface {
 public:
     explicit Track(Venue venue);
     Venue venue() const { return venue_; }
+    std::optional<unsigned> motorway() const { return motorway_; }
+    bool mixedCourse() const {
+        return venue_==Venue::NorthfieldsInterchangeCircuit || venue_==Venue::MarketToMeadowSprint ||
+            venue_==Venue::HarborInterchangeCircuit || venue_==Venue::OrchardExchangeSprint;
+    }
     bool closed() const { return trackInfo(venue_).type==EventType::Circuit || trackInfo(venue_).type==EventType::Endurance; }
     float length() const { return length_; }
     float halfWidth() const { return halfWidth_; }
@@ -97,9 +105,13 @@ public:
     rf::AABB bounds() const { return bounds_; }
 
 private:
+    void buildStreetCourse();
+    void buildMotorwayCourse(unsigned);
+    void buildMixedCourse();
     struct Interval { const TrackPoint& from; const TrackPoint& to; float position, fraction; };
     Interval interval(float s) const;
     Venue venue_;
+    std::optional<unsigned> motorway_;
     struct Gate { float distance,halfWidth; };
     std::vector<Gate> gates_;
     float length_{}, halfWidth_{};

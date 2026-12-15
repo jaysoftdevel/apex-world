@@ -32,6 +32,7 @@ struct HighwayEntranceDirection {
 
 // For each street, entry [0] approaches junctions[0] and entry [1] approaches junctions[1].
 std::vector<std::array<std::optional<HighwayEntranceDirection>,2>> highwayEntranceDirections(const CityLayout&);
+std::vector<V3> motorwayRacePath(const CityLayout&,unsigned entrance,unsigned exit,bool loop);
 
 class Navigation {
 public:

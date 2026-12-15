@@ -14,7 +14,8 @@ struct HighwayStation {
     V3 center, right, normal{0,1,0};
     float distance{};
     std::array<float,2> auxiliaryWidth{};
-    V3 at(float offset) const { return center+right*offset; }
+    float crossfall{};
+    V3 at(float offset) const { return center+right*offset+V3{0.f,crossfall*offset,0.f}; }
     float auxiliary(float side) const { return auxiliaryWidth[side>0.f]; }
 };
 
@@ -64,6 +65,7 @@ struct HighwayWall {
     struct Joint {
         V3 center, across;
         float footingDrop{};
+        float heightScale=1.f;
     };
     std::vector<Joint> joints;
     float halfWidth{};
@@ -130,7 +132,8 @@ public:
     static constexpr float auxiliaryLaneCenter=outerLaneEdge+auxiliaryBufferWidth+auxiliaryLaneWidth*.5f;
     static constexpr float rampLaneWidth=3.65f;
     static constexpr float rampHalfWidth=rampLaneWidth*.5f+rampClearance+.225f;
-    static constexpr float rampGroundBlendLength=5.f;
+    static constexpr float rampGroundBlendLength=8.f;
+    static constexpr float barrierCenterOffset=.075f;
     static constexpr float connectorHalfWidth=rampLaneWidth+rampClearance+.225f;
     static constexpr float connectorLaneCenter=auxiliaryLaneCenter+auxiliaryLaneWidth*.5f;
     static constexpr float terminalLaneCenter=innerLaneEdge+laneWidth;

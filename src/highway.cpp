@@ -241,7 +241,8 @@ HighwayStation HighwaySection::at(float distance) const {
     const float t=(distance-a.distance)/(b.distance-a.distance);
     return {rf::mix(a.center,b.center,t),rf::normalized(rf::mix(a.right,b.right,t)),
         rf::normalized(rf::mix(a.normal,b.normal,t)),distance,
-        {rf::mix(a.auxiliaryWidth[0],b.auxiliaryWidth[0],t),rf::mix(a.auxiliaryWidth[1],b.auxiliaryWidth[1],t)}};
+        {rf::mix(a.auxiliaryWidth[0],b.auxiliaryWidth[0],t),rf::mix(a.auxiliaryWidth[1],b.auxiliaryWidth[1],t)},
+        rf::mix(a.crossfall,b.crossfall,t)};
 }
 
 float HighwaySection::edge(const HighwayStation& station,float side) const {
@@ -639,16 +640,17 @@ std::optional<HighwayContact> Highway::contact(V3 p,float tolerance) const {
             return std::array{rest,u,t};
         };
         const std::array offset{link.edge(a,-1.f),link.edge(b,-1.f),link.edge(b,1.f),link.edge(a,1.f)};
-        float t=0.f,lateral=0.f;
+        float t=0.f,lateral=0.f,height=0.f;
         if (const auto first=weights(1u,2u)) {
             t=(*first)[1]+(*first)[2];
             lateral=offset[0]*(*first)[0]+offset[1]*(*first)[1]+offset[2]*(*first)[2];
+            height=face[0].y*(*first)[0]+face[1].y*(*first)[1]+face[2].y*(*first)[2];
         } else if (const auto second=weights(2u,3u)) {
             t=(*second)[1];
             lateral=offset[0]*(*second)[0]+offset[2]*(*second)[1]+offset[3]*(*second)[2];
+            height=face[0].y*(*second)[0]+face[2].y*(*second)[1]+face[3].y*(*second)[2];
         } else continue;
         t=rf::clamp(t);
-        const float height=rf::mix(a.center.y,b.center.y,t);
         if (p.y<height-tolerance || (result && result->height>=height)) continue;
         const auto right=rf::normalized(rf::mix(a.right,b.right,t));
         result=HighwayContact{height,rf::mix(a.distance,b.distance,t),lateral,

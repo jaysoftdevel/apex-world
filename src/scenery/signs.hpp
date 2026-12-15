@@ -15,7 +15,7 @@ RoadPanel roadPanel(Art& art,V3 center,V3 normal,float width,float height,Finish
 void signText(Art& art,const RoadPanel& sign,std::string_view text,float x,float y,float height,Finish ink=SignWhite);
 void signArrow(Art& art,const RoadPanel& panel,float x,float y,V3 direction,float length,Finish ink=SignWhite);
 void signPost(Art& art,V3 foot,float height,bool collision=true);
-RoadPanel speedSign(Art& art,V3 foot,V3 direction,unsigned mph,bool advisory=false);
+RoadPanel speedSign(Art& art,V3 foot,V3 direction,unsigned kph);
 std::string_view highwayRouteNumber(const HighwaySection& highway);
 std::string highwayDestination(const HighwaySection& road,float station,float side);
 bool clearAboveRoad(const Highway& highway,V3 foot,float height,unsigned ownSection=~0u);

@@ -48,7 +48,7 @@ float CityLayout::streetElevation(const CityStreet& street,float along,float off
         street.length-along-junctions_[street.junctions[1]].radius);
     const float fade=smooth(junctionDistance/8.f);
     const float u=rf::clamp(std::abs(offset)/street.halfWidth);
-    float curb=smooth((std::abs(offset)-street.halfWidth)/.60f);
+    float curb=smooth((std::abs(offset)-street.halfWidth)/CityStreet::curbRampWidth);
     if (curb>0.f) {
         if (const auto* cell=serviceCell(street.at(along,offset))) {
             for (const unsigned id:cell->garages) {
@@ -72,7 +72,7 @@ float CityLayout::streetElevation(const CityStreet& street,float along,float off
     const float usable=street.length-first.radius-last.radius;
     const float grade=usable>2.f?smooth((along-first.radius)/usable):smooth(along/street.length);
     const float circuit=street.circuitWeight(along);
-    float verge=.107f*curb,crossfall=0.f;
+    float verge=CityStreet::curbRise*curb,crossfall=0.f;
     if (circuit>0.f) {
         const float edge=std::abs(offset)-street.halfWidth;
         const float kerb=street.circuit==CircuitSection::BankedBend?
@@ -205,7 +205,7 @@ CityPaving CityLayout::paving(float x,float z) const {
         verge=std::min(verge,square.contains(p)?-distance:distance);
     }
     // The curb band fades across an apron while its outer pavement stays part of the same mesh.
-    const float kerb=std::max({location.edge-.57f,(apron-.34f)*1.3f,.23f-drivingLane});
+    const float kerb=std::max({location.edge-CityStreet::curbRampWidth,(apron-.34f)*1.3f,.23f-drivingLane});
     return {std::min(location.edge,drivingLane),verge,kerb,sampleHeight(location,x,z),road?road->kind:StreetKind::Local,
         apron>.5f,road && road->circuitWeight(location.along)>.32f,road,location.junction};
 }
@@ -271,7 +271,8 @@ float CityLayout::sampleHeight(const GroundLocation& location,float x,float z) c
     if (location.edge>blendEnd) {
         height=landElevation(x,z);
     } else {
-        const float street=location.junction?location.junction->position.y+.107f*smooth(location.edge/.60f):
+        const float street=location.junction?location.junction->position.y+
+            CityStreet::curbRise*smooth(location.edge/CityStreet::curbRampWidth):
             streetElevation(*location.street,location.along,location.offset);
         height=location.edge<=sidewalk?street:
             rf::mix(street,landElevation(x,z),smooth((location.edge-sidewalk)/(blendEnd-sidewalk)));

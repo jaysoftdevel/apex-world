@@ -15,6 +15,8 @@ struct WorldObstacle {
     float yaw{};
     unsigned roadsideSign=~0u;
     RoadsideKind roadsideKind=RoadsideKind::Sign;
+    float pitch{};
+    bool barrierMounted{};
 };
 
 class PromenadeGround {

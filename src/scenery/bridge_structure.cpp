@@ -54,7 +54,7 @@ void concreteBlock(Art& art,const Mesh& unit,V3 center,V3 size,Color cement,floa
 void bridgeRailHardware(Art& art,const CityLayout& city,const CityStreet& bridge,
                         float from,float to,float offset,bool first,bool last) {
     const auto sleeve=[&](float at,float length) {
-        const auto p=bridgeWalkwayPoint(city,bridge,at,offset);
+        const auto p=bridgeWalkwayPoint(art,city,bridge,at,offset);
         const auto tangent=bridge.heading(at,true);
         const float yaw=std::atan2(tangent.x,tangent.z);
         art.cube(PressedSteel,p+up*1.130f,{.169f,.179f,length},zinc,yaw);
@@ -69,7 +69,7 @@ void bridgeRailHardware(Art& art,const CityLayout& city,const CityStreet& bridge
     auto& anchors=art.bucket[Galvanized];
     for (float part:{0.f,.25f,.50f,.75f}) {
         const float station=rf::mix(from,to,part);
-        const auto footing=bridgeWalkwayPoint(city,bridge,station,offset);
+        const auto footing=bridgeWalkwayPoint(art,city,bridge,station,offset);
         const auto forward=bridge.heading(station,true),right=bridge.lateral(station);
         for (float along:{-.077f,.077f}) for (float across:{-.073f,.073f})
             boltHead(anchors,footing+up*.417f+forward*along+right*across,right,up,.035f,.023f);

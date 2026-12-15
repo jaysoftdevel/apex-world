@@ -83,7 +83,7 @@ public:
                 }
                 continue;
             }
-            auto material=art_.finish[part.finish];
+            auto material=art_.buildingMaterial(part.finish);
             material.albedo=tint(material.albedo,appearance.color);
             const bool fixture=material.emissive.r>0.f || material.emissive.g>0.f || material.emissive.b>0.f;
             art_.art.batches.push_back({part.mesh,material,rf::transformPoint(transform,part.center),

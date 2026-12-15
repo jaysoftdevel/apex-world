@@ -145,10 +145,10 @@ void Art::repeatedBevel(Finish s,V3 position,V3 size,Color tint,float yaw) {
         ReflectiveSurface::None,0.f,fixture,false,objectBasis(position,yaw)*rf::compose({}, {}, size)});
 }
 
-unsigned Art::roadsideProp(V3 position,V3 size,float yaw,RoadsideKind kind) {
+unsigned Art::roadsideProp(V3 position,V3 size,float yaw,RoadsideKind kind,bool barrierMounted) {
     const unsigned appearance=unsigned(art.roadsideSigns.size());
     art.roadsideSigns.push_back({position,yaw});
-    art.obstacles.push_back({position,size*.5f,yaw,appearance,kind});
+    art.obstacles.push_back({position,size*.5f,yaw,appearance,kind,0.f,barrierMounted});
     return appearance;
 }
 
@@ -191,17 +191,6 @@ unsigned Art::buildingTile(V3 position) {
 }
 
 void Art::finishBuildingLods() {
-    const auto collect=[](auto& textures,gfx::TextureId texture) {
-        if (texture.value && std::ranges::find(textures,texture)==textures.end()) textures.push_back(texture);
-    };
-    for (const auto& batch:art.batches) {
-        if (!batch.facadeAtlas || batch.buildingLod==~0u) continue;
-        auto& lod=art.buildingLods[batch.buildingLod];
-        collect(lod.facadeColors,batch.material.albedoTexture);
-        collect(lod.facadeColors,batch.material.emissiveTexture);
-        collect(lod.facadeSurfaces,batch.material.normalTexture);
-        collect(lod.facadeSurfaces,batch.material.ormTexture);
-    }
     gfx::Material material;
     material.roughness=.91f;
     // The resident shell also blocks sunlight while the full building meshes stream in.
@@ -211,6 +200,10 @@ void Art::finishBuildingLods() {
         const auto mask=makeSkylineWindowMask();
         material.emissiveTexture=uploadToRenderer([&](auto& renderer) {
             return renderer.createTexture(skylineWindowMaskEdge,skylineWindowMaskEdge,mask,false);
+        });
+        const auto color=makeSkylineColorMap();
+        material.albedoTexture=uploadToRenderer([&](auto& renderer) {
+            return renderer.createTexture(skylineColorEdge,skylineColorEdge,color,true);
         });
         material.emissive=skylineWindowRadiance;
     }
@@ -235,6 +228,20 @@ void Art::finishBuildingLods() {
     buildingSilhouettes_.clear();
 }
 
+gfx::Material Art::buildingMaterial(unsigned slot) const {
+    auto material=finish[slot];
+    if (material.albedoTexture.value || material.alphaMode!=gfx::AlphaMode::Opaque || material.glassIOR>0.f ||
+        material.emissive.r>0.f || material.emissive.g>0.f || material.emissive.b>0.f) return material;
+    const auto& finishMaps=finish[material.metallic>.30f?PressedSteel:LimeRender];
+    material.albedoTexture=finishMaps.albedoTexture;
+    material.normalTexture=finishMaps.normalTexture;
+    material.normalScale=material.metallic>.30f?.19f:.40f;
+    material.projection=finishMaps.projection;
+    material.textureScale=finishMaps.textureScale;
+    material.detail=finishMaps.detail;
+    return material;
+}
+
 void Art::upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool indexTerrain,unsigned buildingLod) {
     const auto type=i==Tar && layer==SceneryLayer::Main?SceneryLayer::SurfaceDetail:layer;
     const float detailRange=layer==SceneryLayer::Billboard?425.f:layer==SceneryLayer::Advertising?237.f:
@@ -245,7 +252,8 @@ void Art::upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool i
         i==StandingWater?153.f:layer==SceneryLayer::ArchitectureDetail?145.f:0.f;
     const auto reflection=i==StandingWater?ReflectiveSurface::Pools:i==HarborWater?ReflectiveSurface::Waterway:
         roadFinish(i)?ReflectiveSurface::Asphalt:pavingFinish(i)?ReflectiveSurface::StreetFilm:ReflectiveSurface::None;
-    auto m=finish[i];
+    auto m=layer==SceneryLayer::Buildings || layer==SceneryLayer::ArchitectureDetail || buildingLod!=~0u?
+        buildingMaterial(i):finish[i];
     if (type==SceneryLayer::SurfaceDetail && (i==CastIron || i==Charcoal)) {
         m.castShadow=false;
         m.depthBias=i==CastIron?2.f:3.f;

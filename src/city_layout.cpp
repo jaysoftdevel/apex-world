@@ -352,6 +352,10 @@ std::span<const unsigned> CityLayout::route(Venue venue) const {
     case Venue::OldMillSprint: return survey::oldMillSprint;
     case Venue::FenlandSprint: return survey::fenlandSprint;
     case Venue::SlateHillsEndurance: return survey::slateHillsEndurance;
+    case Venue::BeltwayCircuit: case Venue::CrossCitySprint: case Venue::NorthSouthStaging:
+    case Venue::NorthfieldsInterchangeCircuit: case Venue::MarketToMeadowSprint: case Venue::BeltwayStaging:
+    case Venue::InnerBeltwayCircuit: case Venue::NorthLinkSprint: case Venue::HarborInterchangeCircuit:
+    case Venue::OrchardExchangeSprint: return {};
     case Venue::Count: break;
     }
     throw std::invalid_argument("Unknown Glassport route");

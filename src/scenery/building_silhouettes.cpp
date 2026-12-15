@@ -132,6 +132,25 @@ std::vector<unsigned char> makeSkylineWindowMask() {
     return pixels;
 }
 
+std::vector<unsigned char> makeSkylineColorMap() {
+    constexpr int cell=skylineColorEdge/skylineWindowCells;
+    std::vector<unsigned char> pixels(std::size_t(skylineColorEdge)*skylineColorEdge*4u,255u);
+    for (int y=0;y<skylineColorEdge;++y) for (int x=0;x<skylineColorEdge;++x) {
+        const int u=x%cell,v=y%cell;
+        const unsigned room=unsigned(y/cell*skylineWindowCells+x/cell);
+        const float relief=random01(room+617u);
+        const bool glass=u>=4 && u<12 && v>=4 && v<11;
+        const bool frame=u>=3 && u<13 && v>=3 && v<12;
+        const float shade=glass?rf::mix(.59f,.78f,relief)*rf::mix(.94f,1.08f,float(v-4)/6.f):
+            frame?.85f:rf::mix(.92f,1.f,relief);
+        const auto pixel=(std::size_t(y)*skylineColorEdge+x)*4u;
+        pixels[pixel]=static_cast<unsigned char>(255.f*shade*(glass?.92f:1.f));
+        pixels[pixel+1u]=static_cast<unsigned char>(255.f*shade*(glass?.97f:1.f));
+        pixels[pixel+2u]=static_cast<unsigned char>(255.f*shade);
+    }
+    return pixels;
+}
+
 void addBuildingSilhouette(Art& a,const Parcel& plot,const BuildingDesign& design,unsigned seed,unsigned tile,bool wing) {
     MeshBuilder local;
     const auto appearance=buildingFacadeAppearance(design,seed);

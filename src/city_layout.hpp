@@ -22,6 +22,7 @@ struct CityJunction {
 struct StreetProjection { float along{}, offset{}; };
 
 struct CityStreet {
+    static constexpr float curbRise=.107f,curbRampWidth=.72f;
     static constexpr float circuitKerbWidth=.92f;
     std::array<unsigned,2> junctions;
     std::string_view name;

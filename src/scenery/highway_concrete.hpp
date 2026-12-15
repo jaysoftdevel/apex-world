@@ -26,12 +26,13 @@ inline Color highwayConcreteColor(V3 p,Color cement,float drainage) {
 }
 
 inline void highwayConcreteQuad(MeshBuilder& mesh,const std::array<V3,4>& positions,V3 normal,Color cement,
-                               const std::array<UV,4>& coordinates,const std::array<float,4>& drainage) {
+                               const std::array<UV,4>& coordinates,const std::array<float,4>& drainage,
+                               const std::array<V3,4>& normals={}) {
     std::array<Color,4> colors;
     for (unsigned i=0;i<positions.size();++i)
         colors[i]=highwayConcreteColor(positions[i],cement,drainage[i]);
     const auto vertex=[&](unsigned i) {
-        return gfx::Vertex{positions[i],{},colors[i],coordinates[i].u,coordinates[i].v};
+        return gfx::Vertex{positions[i],normals[i],colors[i],coordinates[i].u,coordinates[i].v};
     };
     const auto triangle=[&](gfx::Vertex a,gfx::Vertex b,gfx::Vertex c) {
         V3 face=rf::cross(b.p-a.p,c.p-a.p);
@@ -41,7 +42,8 @@ inline void highwayConcreteQuad(MeshBuilder& mesh,const std::array<V3,4>& positi
             std::swap(b,c);
             face=face*-1.f;
         }
-        a.n=b.n=c.n=face/area;
+        for (auto* vertex:{&a,&b,&c})
+            if (rf::dot(vertex->n,face)<=0.f) vertex->n=face/area;
         mesh.vertices.insert(mesh.vertices.end(),{a,b,c});
     };
     triangle(vertex(0),vertex(1),vertex(2));

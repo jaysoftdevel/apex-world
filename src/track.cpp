@@ -66,7 +66,27 @@ constexpr std::array<TrackInfo,venueCount> names{{
     {"Fenland Sprint","Sprint","Western marsh roads","Start on Marsh Road, climb Beacon Hill and finish near the old fen farm.",
         {.38f,.84f,1.f,1},1,EventType::Sprint,street|sport,1,5},
     {"Slate Hills Endurance","Endurance","Western ridge roads","Race four laps between the slate fields and the steep Moorlook ridge.",
-        {.84f,.63f,1.f,1},4,EventType::Endurance,pro|elite,15,20}
+        {.84f,.63f,1.f,1},4,EventType::Endurance,pro|elite,15,20},
+    {"Beltway Circuit","Circuit","Beltway 40","Run a full lap of the closed Beltway on its outer carriageway.",
+        {.37f,.85f,.95f,1},1,EventType::Circuit,sport|pro|elite,9,20},
+    {"Cross-City Sprint","Sprint","East–West Expressway","Race across Glassport on the eastbound motorway.",
+        {.38f,.90f,.83f,1},1,EventType::Sprint,street|sport|pro,4,14},
+    {"North–South Staging","Staging","North–South Expressway","Stage side by side for a standing-start half mile.",
+        {1.f,.67f,.33f,1},1,EventType::Staging,sport|pro|elite,5,20},
+    {"Northfields Interchange Circuit","Circuit","Beltway and northern suburbs","Join the Beltway, take the next district exit and return through the northern neighborhoods.",
+        {.66f,.92f,.40f,1},2,EventType::Circuit,sport|pro|elite,6,16},
+    {"Market to Meadow Sprint","Sprint","City streets, Beltway and southern suburbs","Leave the city, run the Beltway and finish past the off-ramp in the outer neighborhoods.",
+        {.32f,.89f,1.f,1},1,EventType::Sprint,street|sport|pro,3,13},
+    {"Beltway Staging","Staging","Beltway 40","A staged quarter-mile sprint on the closed motorway.",
+        {1.f,.55f,.29f,1},1,EventType::Staging,street|sport|pro,1,16},
+    {"Inner Beltway Circuit","Circuit","Beltway 40 inner carriageway","A full motorway lap in the opposite direction on the inner lanes.",
+        {.66f,.84f,1.f,1},1,EventType::Circuit,sport|pro|elite,7,18},
+    {"North Link Sprint","Sprint","North–South Expressway","Race north across Glassport along the closed expressway.",
+        {.36f,.81f,1.f,1},1,EventType::Sprint,sport|pro|elite,6,17},
+    {"Harbor Interchange Circuit","Circuit","Harbor streets and Beltway","Run the highway above the waterfront, then take the local streets back to the grid.",
+        {.41f,.84f,.87f,1},2,EventType::Circuit,street|sport|pro,4,13},
+    {"Orchard Exchange Sprint","Sprint","Orchard lanes and Beltway","Leave the orchard district, join the ring and race through to the next neighborhood.",
+        {.68f,.89f,.45f,1},1,EventType::Sprint,street|sport|pro,2,11}
 }};
 constexpr std::array<SurfaceSpec, 8> surfaces{{
     {1.14f,.013f,0,.108f,.115f,.79f,"Asphalt"}, {.84f,.016f,0,.127f,.136f,.63f,"Wet asphalt"},
@@ -78,7 +98,8 @@ constexpr std::array<SurfaceSpec, 8> surfaces{{
 const TrackInfo& trackInfo(Venue venue) { return names.at(unsigned(venue)); }
 const SurfaceSpec& surfaceSpec(Surface surface) { return surfaces.at(unsigned(surface)); }
 
-Track::Track(Venue venue) : venue_(venue) {
+void Track::buildStreetCourse() {
+    const auto venue=venue_;
     const auto& city=cityLayout();
     const auto route=city.route(venue);
     const std::size_t n=route.size();
@@ -183,6 +204,15 @@ Track::Track(Venue venue) : venue_(venue) {
         leg(first,route[0],corners.front().trim,start,false);
         length_+=rf::flatDistance(points_.front().position,points_.back().position);
     }
+}
+
+Track::Track(Venue venue) : venue_(venue) {
+    if (mixedCourse()) buildMixedCourse();
+    else if (venue==Venue::BeltwayCircuit || venue==Venue::InnerBeltwayCircuit || venue==Venue::BeltwayStaging)
+        buildMotorwayCourse(0u);
+    else if (venue==Venue::CrossCitySprint) buildMotorwayCourse(2u);
+    else if (venue==Venue::NorthSouthStaging || venue==Venue::NorthLinkSprint) buildMotorwayCourse(1u);
+    else buildStreetCourse();
     const std::size_t count = points_.size();
     bounds_.lo = bounds_.hi = points_[0].position;
     for (std::size_t i = 0; i < count; ++i) {
@@ -283,7 +313,10 @@ float Track::gateHalfWidth(int sequence) const {
 V3 Track::lane(float s,float offset,float raise) const {
     const auto point=at(s);
     V3 position=point.position+point.side*offset;
-    position.y=elevation(position.x,position.z)+raise;
+    if (motorway_) {
+        const auto deck=cityLayout().highway().contact(position+V3{0,.23f,0},.20f);
+        position.y=(deck && (mixedCourse() || deck->section==*motorway_)?deck->height:point.position.y)+raise;
+    } else position.y=elevation(position.x,position.z)+raise;
     return position;
 }
 Projection Track::project(V3 position) const {
@@ -340,6 +373,7 @@ std::optional<TurnAhead> Track::nextTurn(float s,float range,bool reverse) const
 SurfaceContact Track::surfaceAt(float s,float offset) const {
     const auto point=at(s);
     const V3 p=point.position+point.side*offset;
+    if (motorway_) return cityLayout().tirePatch(p+V3{0,.23f,0},point.tangent,.32f,.22f).material;
     return ground(p.x,p.z).material;
 }
 float Track::elevation(float x,float z) const { return cityLayout().elevation(x,z); }

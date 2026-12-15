@@ -16,7 +16,7 @@ void highwayNetwork(Art& art,const CityLayout& city) {
         concrete{.61f,.65f,.67f,1}, white{.91f,.93f,.90f,1},
         amber{.94f,.66f,.30f,1};
     const float concreteUnit=1.f/art.finish[BoardConcrete].textureScale;
-    constexpr float edgeInset=.096f,edgeHalfWidth=.085f;
+    constexpr float edgeInset=.096f,edgeHalfWidth=.085f,highwayPaintLift=.030f;
     const auto terminalBlend=[](const HighwaySection& section,const HighwayStation& station) {
         if (!section.mainline() || section.ring()) return 1.f;
         const float distance=std::min(station.distance,section.length()-station.distance);
@@ -31,9 +31,9 @@ void highwayNetwork(Art& art,const CityLayout& city) {
         return side*(laneEdge(section,at)+(width+Highway::auxiliaryBuffer(width))*terminalBlend(section,at));
     };
     using PaintFootprint=std::array<V3,4>;
-    const auto lanes=[&](const HighwaySection& section,const HighwayStation& a,const HighwayStation& b) {
+    const auto lanes=[&](const HighwaySection& section,const HighwayStation& a,const HighwayStation& b,float inset) {
         const auto edge=[&](const HighwayStation& at,float side) {
-            return at.at(outsideLane(section,at,side)-side*edgeInset);
+            return at.at(outsideLane(section,at,side)-side*inset);
         };
         return PaintFootprint{edge(a,-1.f),edge(b,-1.f),edge(b,1.f),edge(a,1.f)};
     };
@@ -53,15 +53,18 @@ void highwayNetwork(Art& art,const CityLayout& city) {
         const auto& host=sections[trunk];
         const float first=std::min(start,0.f)-40.f,last=std::max(end,0.f)+40.f;
         auto& hostJoin=paintJoins[trunk].emplace_back(PaintJoin{anchor,first,last,{}});
+        // Keep the host stripe through the join and trim the ramp to its outer edge.
+        // These complementary cuts let both ribbons meet without a coplanar overlap.
         for (unsigned span=firstSpan;span<endSpan;++span)
-            hostJoin.crossing.push_back(lanes(branch,branch.stations[span],branch.stations[span+1u]));
+            hostJoin.crossing.push_back(lanes(branch,branch.stations[span],branch.stations[span+1u],edgeInset+edgeHalfWidth));
         auto& branchJoin=paintJoins[link].emplace_back(PaintJoin{0.f,branch.stations[firstSpan].distance,
             branch.stations[endSpan].distance,{}});
         for (std::size_t n=1;n<host.stations.size();++n) {
             const auto& a=host.stations[n-1u];
             const auto& b=host.stations[n];
             const float distance=relative(host,anchor,(a.distance+b.distance)*.5f);
-            if (distance>=first-8.f && distance<=last+8.f) branchJoin.crossing.push_back(lanes(host,a,b));
+            if (distance>=first-8.f && distance<=last+8.f)
+                branchJoin.crossing.push_back(lanes(host,a,b,edgeInset-edgeHalfWidth));
         }
     };
     for (unsigned index=0;index<sections.size();++index) {
@@ -73,10 +76,10 @@ void highwayNetwork(Art& art,const CityLayout& city) {
             collectJoin(index,section.sourceHighway,0u,section.sourceLevelEnd,
                 section.sourceMergeDistance,section.sourceGapStart,section.sourceGapEnd);
     }
-    const auto paintOnDeck=[](const HighwayStation& station,V3 p) {
+    const auto paintOnDeck=[=](const HighwayStation& station,V3 p) {
         const auto delta=p-station.center;
         p.y=station.center.y-(delta.x*station.normal.x+delta.z*station.normal.z)/
-            std::max(.75f,station.normal.y)+.034f;
+            std::max(.75f,station.normal.y)+highwayPaintLift;
         return p;
     };
     highwayGuideSigns(art,road);
@@ -88,26 +91,28 @@ void highwayNetwork(Art& art,const CityLayout& city) {
         };
         const float laneWidth=section.mainline()?Highway::laneWidth:Highway::rampLaneWidth;
         const float crown=section.laneHalfWidth();
-        const auto top=[&](V3 p,float distance) {
-            if (!section.mainline() && !section.connector() && distance<Highway::rampGroundBlendLength) {
-                const float ground=art.pavingGrid.elevation(city,p)+.011f;
-                p.y=rf::mix(ground,p.y,smooth(distance/Highway::rampGroundBlendLength));
-            }
-            return p;
-        };
         const auto span=[&](Finish finish,const HighwayStation& a,const HighwayStation& b,
                             std::array<float,2> from,std::array<float,2> to,float raise,Color color,
-                            bool underside=false,bool clip=true) {
+                            bool underside=false,bool clip=true,bool cutOutline=false) {
             std::ranges::sort(from);
             std::ranges::sort(to);
-            const auto faces=clip?road.surface(index,a,b,from,to):std::vector<jsd::SurfacePolygon>{{
-                {a.at(from[0]),a.distance,from[0]},{b.at(to[0]),b.distance,to[0]},
-                {b.at(to[1]),b.distance,to[1]},{a.at(from[1]),a.distance,from[1]}}};
+            const std::array corners{a.at(from[0]),b.at(to[0]),b.at(to[1]),a.at(from[1])};
+            auto faces=clip?road.surface(index,a,b,from,to):std::vector<jsd::SurfacePolygon>{{
+                {corners[0],a.distance,from[0]},{corners[1],b.distance,to[0]},
+                {corners[2],b.distance,to[1]},{corners[3],a.distance,from[1]}}};
+            if (cutOutline) for (const auto& join:paintJoins[index]) {
+                const float along=relative(section,join.anchor,(a.distance+b.distance)*.5f);
+                if (along<join.first || along>join.last) continue;
+                for (const auto& pavement:join.crossing) {
+                    if (faces.empty()) break;
+                    if (jsd::footprintsOverlap(corners,pavement)) jsd::subtractFootprint(faces,pavement);
+                }
+            }
             auto& out=art.bucket[finish].vertices;
             const auto vertex=[&](const jsd::SurfacePoint& sample) {
                 const float along=(sample.u-a.distance)/(b.distance-a.distance);
                 const auto n=rf::normalized(rf::mix(a.normal,b.normal,along));
-                const auto p=top(sample.position,sample.u)+V3{0,raise,0};
+                const auto p=sample.position+V3{0,raise,0};
                 if (finish==CityAsphalt) {
                     const auto uv=asphaltUV(p);
                     const float side=sample.v<0.f?-1.f:1.f;
@@ -145,9 +150,20 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                 }
             }
         };
-        const auto strip=[&](Finish finish,const HighwayStation& a,const HighwayStation& b,
-                             float left,float right,float raise,Color color) {
-            span(finish,a,b,{left,right},{left,right},raise,color);
+        const auto ribbon=[&](float start,float end,float halfWidth,Color color,auto offset) {
+            auto a=section.at(start);
+            const auto next=std::upper_bound(section.stations.begin(),section.stations.end(),start,
+                [](float value,const HighwayStation& station){return value<station.distance;});
+            const auto emit=[&](const HighwayStation& b) {
+                const float left=offset(a),right=offset(b);
+                span(RoadPaint,a,b,{left-halfWidth,left+halfWidth},{right-halfWidth,right+halfWidth},highwayPaintLift,color);
+                a=b;
+            };
+            for (auto station=next;station!=section.stations.end() && station->distance<end;++station) emit(*station);
+            if (end-a.distance>.001f) emit(section.at(end));
+        };
+        const auto dashPitch=[&](float nominal) {
+            return section.ring()?section.length()/std::max(1.f,std::round(section.length()/nominal)):nominal;
         };
         const auto intersectJoin=[&](float distance,V3 from,V3 to,auto intersection) {
             for (const auto& join:paintJoins[index]) {
@@ -160,26 +176,8 @@ void highwayNetwork(Art& art,const CityLayout& city) {
         const auto outline=[&](const HighwayStation& a,const HighwayStation& b,float side) {
             const float start=outsideLane(section,a,side)-side*edgeInset;
             const float finish=outsideLane(section,b,side)-side*edgeInset;
-            std::vector<std::pair<float,float>> covered;
-            intersectJoin((a.distance+b.distance)*.5f,a.at(start),b.at(finish),[&](auto interval) {
-                covered.push_back(interval);
-            });
-            std::ranges::sort(covered);
-            const auto paint=[&](float first,float last) {
-                if ((b.distance-a.distance)*(last-first)<.006f) return;
-                const auto from=section.at(rf::mix(a.distance,b.distance,first));
-                const auto to=last==1.f?b:section.at(rf::mix(a.distance,b.distance,last));
-                const float x=rf::mix(start,finish,first);
-                const float y=rf::mix(start,finish,last);
-                span(RoadPaint,from,to,{x-edgeHalfWidth,x+edgeHalfWidth},{y-edgeHalfWidth,y+edgeHalfWidth},
-                    .028f,white,false,false);
-            };
-            float first=0.f;
-            for (const auto& [in,out]:covered) {
-                paint(first,in);
-                first=std::max(first,out);
-            }
-            paint(first,1.f);
+            span(RoadPaint,a,b,{start-edgeHalfWidth,start+edgeHalfWidth},{finish-edgeHalfWidth,finish+edgeHalfWidth},
+                highwayPaintLift,white,false,false,true);
         };
         for (std::size_t i=1;i<section.stations.size();++i) {
             const auto& a=section.stations[i-1];
@@ -196,20 +194,22 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                 for (const auto& [first,last]:road.exposedEdge(index,unsigned(i-1),from,to)) {
                     const float fromStation=rf::mix(a.distance,b.distance,first);
                     const float toStation=rf::mix(a.distance,b.distance,last);
-                    const auto start=top(rf::mix(from,to,first),fromStation);
-                    const auto end=top(rf::mix(from,to,last),toStation);
+                    const auto start=rf::mix(from,to,first);
+                    const auto end=rf::mix(from,to,last);
                     const V3 thickness{0,Highway::deckThickness,0};
                     const float u=concreteU(fromStation)+side*concreteUnit*.29f;
                     const float v=concreteU(toStation)+side*concreteUnit*.29f;
                     const float depth=Highway::deckThickness*(concreteUnit/1.7f);
+                    const auto fromNormal=rf::normalized(rf::mix(a.right,b.right,first))*side;
+                    const auto toNormal=rf::normalized(rf::mix(a.right,b.right,last))*side;
                     highwayConcreteQuad(art.bucket[BoardConcrete],{start,end,end-thickness,start-thickness},
                         rf::normalized(a.right+b.right)*side,concrete,{{{u,0},{v,0},{v,-depth},{u,-depth}}},
-                        {.11f,.11f,.56f,.56f});
+                        {.11f,.11f,.56f,.56f},{fromNormal,toNormal,toNormal,fromNormal});
                 }
                 outline(a,b,side);
                 if (section.mainline()) {
                     const float median=side*Highway::innerLaneEdge;
-                    strip(RoadPaint,a,b,median-.087f,median+.087f,.020f,amber);
+                    span(RoadPaint,a,b,{median-.087f,median+.087f},{median-.087f,median+.087f},highwayPaintLift,amber);
                 }
             }
             if (i%16==0) art.flush();
@@ -234,13 +234,15 @@ void highwayNetwork(Art& art,const CityLayout& city) {
         }
         art.flush();
         if (section.mainline()) {
-            for (float s=3.f;s<section.length()-4.8f;s+=13.f) {
+            const float lanePitch=dashPitch(13.f);
+            for (unsigned dash=0;3.f+float(dash)*lanePitch<section.length()-4.8f;++dash) {
+                const float s=3.f+float(dash)*lanePitch;
                 const auto a=section.at(s),b=section.at(s+4.8f);
                 for (float side:{-1.f,1.f}) {
                     for (unsigned lane=1;lane<Highway::lanesPerDirection;++lane) {
                         const float mark=Highway::innerLaneEdge+float(lane)*Highway::laneWidth;
                         if (std::min(laneEdge(section,a),laneEdge(section,b))>mark+.66f)
-                            strip(RoadPaint,a,b,side*mark-.078f,side*mark+.078f,.025f,white);
+                            ribbon(s,s+4.8f,.078f,white,[=](const HighwayStation&) { return side*mark; });
                     }
                     if (std::min(a.auxiliary(side)*terminalBlend(section,a),b.auxiliary(side)*terminalBlend(section,b))>
                         Highway::auxiliaryLaneWidth*1.30f) {
@@ -249,14 +251,15 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                             return side*(laneEdge(section,at)+(Highway::auxiliaryBuffer(width)+width*.5f)*
                                 terminalBlend(section,at));
                         };
-                        const float from=divider(a),to=divider(b);
-                        span(RoadPaint,a,b,{from-.078f,from+.078f},{to-.078f,to+.078f},.025f,white);
+                        ribbon(s,s+4.8f,.078f,white,divider);
                     }
                 }
-                if (unsigned(s/13.f)%12==0) art.flush();
+                if (dash%12u==11u) art.flush();
             }
             // Short, wide dots mark the traversable boundary of the speed-change lane.
-            for (float s=1.f;s<section.length()-1.25f;s+=4.5f) {
+            const float mergePitch=dashPitch(4.5f);
+            for (unsigned dash=0;1.f+float(dash)*mergePitch<section.length()-1.25f;++dash) {
+                const float s=1.f+float(dash)*mergePitch;
                 const auto a=section.at(s),b=section.at(s+1.25f);
                 for (float side:{-1.f,1.f}) {
                     if (std::min(a.auxiliary(side)*terminalBlend(section,a),
@@ -266,10 +269,9 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                         return side*(laneEdge(section,at)+Highway::auxiliaryBuffer(width)*.5f*
                             terminalBlend(section,at));
                     };
-                    const float from=divider(a),to=divider(b);
-                    span(RoadPaint,a,b,{from-.120f,from+.120f},{to-.120f,to+.120f},.026f,white);
+                    ribbon(s,s+1.25f,.120f,white,divider);
                 }
-                if (unsigned(s/4.5f)%32u==0u) art.flush();
+                if (dash%32u==31u) art.flush();
             }
             // Hatch only a paved gore that has opened up between the two solid outlines.
             const auto gore=[&](const HighwayStation& at,float side) -> std::optional<std::pair<float,float>> {
@@ -294,7 +296,7 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                     const auto thick=section.at(b.distance+.19f);
                     const auto shortSide=section.at(a.distance+.19f);
                     const auto mark=[&](const HighwayStation& station,float offset) {
-                        return roadPaintVertex(station.at(offset)+V3{0,.027f,0},station.normal,white,.29f);
+                        return roadPaintVertex(station.at(offset)+V3{0,highwayPaintLift,0},station.normal,white,.29f);
                     };
                     art.bucket[RoadPaint].smoothQuad(mark(a,narrow->first),mark(b,wide->second),
                         mark(thick,wide->second),mark(shortSide,narrow->first));
@@ -303,10 +305,9 @@ void highwayNetwork(Art& art,const CityLayout& city) {
             }
         } else {
             for (float s=3.f;section.lanes()>1u && s<section.length()-4.8f;s+=13.f) {
-                const auto a=section.at(s),b=section.at(s+4.8f);
                 for (unsigned lane=1;lane<section.lanes();++lane) {
                     const float mark=float(lane)*laneWidth-crown;
-                    strip(RoadPaint,a,b,mark-.078f,mark+.078f,.025f,white);
+                    ribbon(s,s+4.8f,.078f,white,[=](const HighwayStation&) { return mark; });
                 }
                 if (unsigned(s/13.f)%12u==0u) art.flush();
             }
@@ -366,13 +367,15 @@ void highwayNetwork(Art& art,const CityLayout& city) {
         const auto vAt=[&](V3 p,V3 joint) { return (p.y-joint.y)*(concreteUnit/1.7f); };
         const auto drainage=[&](V3 p,V3 joint) { return 1.f-rf::clamp((p.y-joint.y)/.58f); };
         const auto draw=[&](const HighwayWallFace& face,float shade,const std::array<UV,4>& coordinates,
-                            const std::array<float,4>& runOff) {
+                            const std::array<float,4>& runOff,const std::array<V3,4>& normals) {
             highwayConcreteQuad(art.bucket[BoardConcrete],face.corners,face.normal,colored(concrete,shade),
-                coordinates,runOff);
+                coordinates,runOff,normals);
         };
         constexpr std::array shade{.72f,.91f,.99f,1.f,.72f,.91f,.99f,1.f,1.08f};
         for (std::size_t n=1;n<wall.joints.size();++n) {
             const auto faces=wall.span(n-1);
+            const auto prior=n>1u?wall.span(n-2u):wall.closed?wall.span(wall.joints.size()-2u):faces;
+            const auto next=n+1u<wall.joints.size()?wall.span(n):wall.closed?wall.span(0u):faces;
             for (unsigned face=0;face<faces.size();++face) {
                 const auto& panel=faces[face];
                 const auto& [a,b,c,d]=panel.corners;
@@ -383,9 +386,15 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                 const float u=uAt(stations[first],side),v=uAt(stations[last],side);
                 // Continue the grain over the cap without collapsing the top UVs.
                 const float crown=face==8u?wall.halfWidth*(concreteUnit*.6f):0.f;
+                const auto smoothNormal=[&](V3 adjacent) {
+                    return rf::dot(adjacent,panel.normal)>.75f?rf::normalized(adjacent+panel.normal):panel.normal;
+                };
+                const auto firstNormal=smoothNormal((reverse?next:prior)[face].normal);
+                const auto lastNormal=smoothNormal((reverse?prior:next)[face].normal);
                 draw(panel,shade[face],{{{u,vAt(a,aJoint)},{v,vAt(b,bJoint)},
                     {v,vAt(c,bJoint)+crown},{u,vAt(d,aJoint)+crown}}},
-                    {drainage(a,aJoint),drainage(b,bJoint),drainage(c,bJoint),drainage(d,aJoint)});
+                    {drainage(a,aJoint),drainage(b,bJoint),drainage(c,bJoint),drainage(d,aJoint)},
+                    {firstNormal,lastNormal,lastNormal,firstNormal});
             }
             if (n%16u==0u) art.flush();
         }
@@ -403,7 +412,7 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                         uv[i]={u+rf::dot(p-joint,across)*concreteUnit,vAt(p,joint)};
                         runOff[i]=drainage(p,joint);
                     }
-                    draw(face,.88f,uv,runOff);
+                    draw(face,.88f,uv,runOff,{});
                 }
             }
         art.flush();
@@ -504,6 +513,12 @@ void highwayNetwork(Art& art,const CityLayout& city) {
             const Color galvanized{.64f,.69f,.73f,1};
             const auto appearance=art.roadsideProp(station.center+up*4.235f,{.22f,6.83f,.22f},yaw,
                 RoadsideKind::StreetLight);
+            const auto opticalId=motorwayLampBase+std::uint64_t(appearance)*5u;
+            auto distant=gfx::spotLightLumens(mast,{0.f,-1.f,0.f},3400.f,51.f,.88f,1.42f,lampTint);
+            distant.shadowId=opticalId;
+            distant.contactShadowReach=distant.fogScattering=0.f;
+            MotorwayLamp motorway{distant,{},appearance};
+            unsigned opticalIndex=0;
             art.beam(Galvanized,station.center+up*.82f,mast,.155f,.175f,galvanized);
             for (const float side:{-1.f,1.f}) {
                 const auto head=mast+station.right*(side*3.1f)+up*.37f;
@@ -513,10 +528,24 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                 art.rounded(Charcoal,head,{.56f,.151f,1.22f},{.71f,.76f,.81f,1},yaw);
                 art.cube(WarmDiffuser,head-up*.088f,{.42f,.032f,1.03f},{.98f,.95f,.84f,1},yaw);
                 auto lamp=stripLight(head-up*.14f,station.right*(side*.63f)-up,forward*.43f,.16f,
-                    2920.f,49.f,.43f,1.14f,lampTint);
+                    3250.f,55.f,.53f,1.24f,lampTint);
                 lamp.castShadow=false;
                 art.roadsideLight(lamp,appearance,true);
+                // Longitudinal optics light the carriageway ahead and behind the mast.
+                // A separate downlight retains the shorter, wide pool around the median.
+                for (const float direction:{-1.f,1.f}) {
+                    const auto aim=section.at(section.station(s+direction*80.f)).at(side*Highway::laneCenter(1u));
+                    const auto along=rf::normalized(aim-lamp.position);
+                    // Opposing beams overlap between masts. Budget each optic for that shared area.
+                    auto beam=stripLight(lamp.position,along,forward*.35f,.13f,
+                        1560.f,lamp.radius*2.f,.092f,.207f,lampTint);
+                    beam.castShadow=false;
+                    beam.contactShadowReach=beam.fogScattering=0.f;
+                    beam.shadowId=opticalId+1u+opticalIndex;
+                    motorway.beams[opticalIndex++]=beam;
+                }
             }
+            art.art.motorwayLamps.push_back(motorway);
             art.flushRoadside(appearance);
         }
     }

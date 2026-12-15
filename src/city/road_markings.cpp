@@ -22,6 +22,32 @@ bool incoming(const CityStreet& road,bool first) {
     return !road.rampDirection || (first?road.rampDirection<0:road.rampDirection>0);
 }
 
+bool paintContinues(const CityLayout& city,const CityJunction& node,unsigned junction) {
+    const auto& a=city.streets()[node.streets[0]];
+    const auto& b=city.streets()[node.streets[1]];
+    const auto broad=[](const CityStreet& road) { return road.kind==StreetKind::Avenue || road.kind==StreetKind::Bridge; };
+    if (a.rampDirection || b.rampDirection || a.kind==StreetKind::Drag || b.kind==StreetKind::Drag ||
+        broad(a)!=broad(b) || (a.kind==StreetKind::Orchard)!=(b.kind==StreetKind::Orchard) ||
+        a.lanesPerDirection()!=b.lanesPerDirection()) return false;
+    const float mouth=node.radius+.68f;
+    const auto heading=[&](const CityStreet& road) {
+        const bool first=road.junctions[0]==junction;
+        const float station=first?mouth:road.length-mouth;
+        return road.heading(station,first);
+    };
+    const auto fits=[&](const CityStreet& road) {
+        const bool first=road.junctions[0]==junction;
+        const auto& end=city.junctions()[road.junctions[first?1u:0u]];
+        if (road.length<mouth+end.radius+2.f) return false;
+        const float start=first?mouth:road.length-mouth;
+        const float edge=broad(road) || road.kind==StreetKind::Orchard?
+            float(road.lanesPerDirection())*road.laneWidth()+.18f:.065f;
+        return road.circuitWeight(start)<.68f &&
+            markingAreaFits(city,unsigned(&road-city.streets().data()),start,start,-edge,edge);
+    };
+    return rf::dot(heading(a),heading(b))<-.55f && fits(a) && fits(b);
+}
+
 ApproachMarkings buildApproach(const CityLayout& city,unsigned street,bool first,V3 arterial) {
     const auto& road=city.streets()[street];
     const auto& node=city.junctions()[road.junctions[first?0:1]];
@@ -108,9 +134,12 @@ std::vector<std::array<ApproachMarkings,2>> buildApproachMarkings(const CityLayo
     std::vector<std::array<ApproachMarkings,2>> markings(city.streets().size());
     for (unsigned index=0;index<city.junctions().size();++index) {
         const auto& node=city.junctions()[index];
+        const bool continues=node.streets.size()==2u && paintContinues(city,node,index);
         for (const auto street:node.streets) {
             const bool first=city.streets()[street].junctions[0]==index;
-            markings[street][first?0:1].start=node.radius+.68f;
+            auto& mark=markings[street][first?0:1];
+            mark.start=node.radius+.68f;
+            mark.continues=continues;
         }
         if (node.streets.size()<3) continue;
         const auto arterial=std::max_element(node.streets.begin(),node.streets.end(),[&](unsigned a,unsigned b) {
@@ -121,10 +150,18 @@ std::vector<std::array<ApproachMarkings,2>> buildApproachMarkings(const CityLayo
         const bool ramp=std::any_of(node.streets.begin(),node.streets.end(),[&](unsigned street) {
             return city.streets()[street].rampDirection!=0;
         });
+        const auto arterialArms=std::count_if(node.streets.begin(),node.streets.end(),[&](unsigned street) {
+            return city.streets()[street].lanesPerDirection()>1u;
+        });
         const bool busyCrossroad=node.streets.size()>=4 && (main.halfWidth>=8.25f || density>=.48f);
         const bool urbanJunction=main.halfWidth>=6.9f && density>=.47f;
         const bool rampJunction=ramp && (main.halfWidth>=7.1f || node.streets.size()>=4);
-        if (!busyCrossroad && !urbanJunction && !rampJunction) continue;
+        const bool neighborhoodCrossing=density>0.f && node.streets.size()>=4 && main.halfWidth>=7.25f;
+        const bool collectorJunction=density>=.37f && arterialArms>=2;
+        if (!busyCrossroad && !urbanJunction && !rampJunction && !neighborhoodCrossing && !collectorJunction) continue;
+        // Arterial crossings, ramp access and the busiest pedestrian areas retain all phases overnight.
+        const bool overnightFlash=!ramp && density<.50f && node.streets.size()<=4 &&
+            arterialArms<=2 && main.halfWidth<13.35f;
 
         // Install both phases as a unit. A stop line without a signal or a
         // green approach facing an uncontrolled entry is unsafe.
@@ -134,12 +171,15 @@ std::vector<std::array<ApproachMarkings,2>> buildApproachMarkings(const CityLayo
         for (const auto street:node.streets) {
             const auto& road=city.streets()[street];
             const bool first=road.junctions[0]==index;
-            const auto mark=buildApproach(city,street,first,main.direction);
+            auto mark=buildApproach(city,street,first,main.direction);
             if (incoming(road,first) && !mark.signalled) {
                 complete=false;
                 break;
             }
-            if (mark.signalled) phases[mark.alternate]=true;
+            if (mark.signalled) {
+                phases[mark.alternate]=true;
+                mark.overnightFlash=overnightFlash;
+            }
             arms.push_back(mark);
         }
         if (!complete || !phases[0] || !phases[1]) continue;

@@ -202,13 +202,35 @@ void Highway::gradeSections(const CityLayout& city,const std::vector<Joins>& joi
         auto& road=sections_[section];
         auto& stations=road.stations;
         const auto origin=first[section];
-        for (std::size_t i=0;i<stations.size();++i)
-            stations[i].center.y=levels[origin+i].height;
+        const bool atGrade=!road.mainline() && !road.connector();
+        float approachOffset=0.f,crossfall=0.f,transition=1.f;
+        if (atGrade) {
+            const auto& mouth=stations.front();
+            const auto left=mouth.at(-road.halfWidth),right=mouth.at(road.halfWidth);
+            const float leftGround=city.elevation(left.x,left.z),rightGround=city.elevation(right.x,right.z);
+            const float centerGround=city.elevation(mouth.center.x,mouth.center.z);
+            const float throat=std::max(centerGround,(leftGround+rightGround)*.5f)+.012f;
+            approachOffset=throat-levels[origin].height;
+            crossfall=rf::clamp((rightGround-leftGround)/(2.f*road.halfWidth),-.035f,.035f);
+            transition=std::min(68.f,stations[road.levelStart].distance);
+        }
+        for (std::size_t i=0;i<stations.size();++i) {
+            auto& at=stations[i];
+            at.center.y=levels[origin+i].height;
+            if (!atGrade || at.distance>=transition) continue;
+            // Fade only the join offset. Re-sampling the terrain along the ramp
+            // would introduce its dips into the surveyed motorway profile.
+            const float t=at.distance/transition;
+            const float fade=1.f-t*t*t*(t*(6.f*t-15.f)+10.f);
+            at.center.y+=approachOffset*fade;
+            at.crossfall=crossfall*(1.f-smoothUnit(at.distance/rampGroundBlendLength));
+        }
         for (std::size_t i=0;i<stations.size();++i) {
             const auto before=i?i-1:road.ring()?stations.size()-2u:0u;
             const auto after=i+1<stations.size()?i+1:road.ring()?1u:i;
             const auto tangent=stations[after].center-stations[before].center;
-            stations[i].normal=rf::normalized(rf::cross(tangent,stations[i].right));
+            const auto side=stations[i].right+V3{0.f,stations[i].crossfall,0.f};
+            stations[i].normal=rf::normalized(rf::cross(tangent,side));
         }
         if (road.ring()) stations.back().normal=stations.front().normal;
     }

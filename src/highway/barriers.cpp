@@ -20,13 +20,13 @@ using namespace highway_detail;
 
 namespace {
 constexpr float roadWallHalfWidth=.14f;
-constexpr float roadWallInset=.075f;
+constexpr float roadWallInset=Highway::barrierCenterOffset;
 static_assert(Highway::rampHalfWidth-Highway::rampLaneWidth*.5f-roadWallInset-roadWallHalfWidth>=Highway::rampClearance);
 constexpr std::array barrierHeights{-.034f,.071f,.344f,.805f,.83f};
 constexpr std::array barrierWidths{1.f,1.f,.63f,.36f,.30f};
 
 V3 wallPoint(const HighwayWall::Joint& joint,float offset,unsigned stepIndex) {
-    const float height=barrierHeights[stepIndex]-(stepIndex==0u?joint.footingDrop:0.f);
+    const float height=stepIndex==0u?barrierHeights[0]-joint.footingDrop:barrierHeights[stepIndex]*joint.heightScale;
     return joint.center+joint.across*(offset*barrierWidths[stepIndex])+V3{0,height,0};
 }
 
@@ -68,7 +68,7 @@ void Highway::buildWalls() {
     // meet at shared joints, even when they cross inside a road segment.
     constexpr float joinTolerance=.006f;
     constexpr auto missing=std::numeric_limits<std::size_t>::max();
-    struct Node { V3 point; std::size_t before, after; bool placed; float footingDrop{}; };
+    struct Node { V3 point; std::size_t before, after; bool placed; float footingDrop{},heightScale=1.f; };
     std::vector<Node> nodes;
     std::map<std::pair<int,int>,std::vector<std::size_t>> buckets;
     const auto joint=[&](V3 p) {
@@ -84,7 +84,8 @@ void Highway::buildWalls() {
         return nodes.size()-1;
     };
     wallRanges_.resize(sections_.size());
-    const auto connect=[&](V3 from,V3 to,float fromFooting=0.f,float toFooting=0.f) {
+    struct End { float footing{},height=1.f; };
+    const auto connect=[&](V3 from,V3 to,End first=End{},End last=End{}) {
         if (rf::distance(from,to)<joinTolerance) return false;
         const auto left=joint(from),right=joint(to);
         if (left==right) return false;
@@ -92,16 +93,20 @@ void Highway::buildWalls() {
             throw std::logic_error("Beltway wall perimeter branches at a road join");
         nodes[left].after=right;
         nodes[right].before=left;
-        nodes[left].footingDrop=std::max(nodes[left].footingDrop,fromFooting);
-        nodes[right].footingDrop=std::max(nodes[right].footingDrop,toFooting);
+        nodes[left].footingDrop=std::max(nodes[left].footingDrop,first.footing);
+        nodes[right].footingDrop=std::max(nodes[right].footingDrop,last.footing);
+        nodes[left].heightScale=std::min(nodes[left].heightScale,first.height);
+        nodes[right].heightScale=std::min(nodes[right].heightScale,last.height);
         return true;
     };
     for (unsigned index=0;index<sections_.size();++index) {
         const auto& road=sections_[index];
         const bool atGradeStart=!road.mainline() && !road.connector();
-        const auto footing=[&](float station) {
+        const auto transition=[&](float station) {
             // The pavement blends into surveyed city terrain at the ramp foot.
-            return atGradeStart?.18f*(1.f-smoothUnit(station/Highway::rampGroundBlendLength)):0.f;
+            if (!atGradeStart) return End{};
+            const float progress=smoothUnit(station/Highway::rampGroundBlendLength);
+            return End{.18f*(1.f-progress),rf::mix(.22f,1.f,progress)};
         };
         for (std::size_t i=1;i<road.stations.size();++i) {
             const auto& a=road.stations[i-1];
@@ -112,8 +117,8 @@ void Highway::buildWalls() {
                 for (const auto& [lo,hi]:exposedEdge(index,unsigned(i-1),start,end)) {
                     const auto from=rf::mix(start,end,lo),to=rf::mix(start,end,hi);
                     const float first=rf::mix(a.distance,b.distance,lo),last=rf::mix(a.distance,b.distance,hi);
-                    const auto fromFoot=footing(first),toFoot=footing(last);
-                    if (!(side<0.f?connect(from,to,fromFoot,toFoot):connect(to,from,toFoot,fromFoot))) continue;
+                    const auto startEnd=transition(first),finishEnd=transition(last);
+                    if (!(side<0.f?connect(from,to,startEnd,finishEnd):connect(to,from,finishEnd,startEnd))) continue;
                     wallRanges_[index][side>0.f].emplace_back(first,last);
                 }
             }
@@ -143,7 +148,7 @@ void Highway::buildWalls() {
             const auto bisector=rf::normalized(incoming+outgoing);
             const auto across=bisector/std::max(.36f,rf::dot(bisector,outgoing));
             // The broad concrete foot leaves the full paved safety clearance inside the wall.
-            path.joints.push_back({at.point+across*roadWallInset,across,at.footingDrop});
+            path.joints.push_back({at.point+across*roadWallInset,across,at.footingDrop,at.heightScale});
             at.placed=true;
             here=at.after;
         }

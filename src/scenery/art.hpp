@@ -59,7 +59,7 @@ public:
         }
     }
     void repeatedBevel(Finish s,V3 position,V3 size,Color tint,float yaw);
-    unsigned roadsideProp(V3 position,V3 size,float yaw,RoadsideKind kind);
+    unsigned roadsideProp(V3 position,V3 size,float yaw,RoadsideKind kind,bool barrierMounted=false);
     void registerRoadsideSign();
     void flushRoadside(unsigned appearance,SceneryLayer layer=SceneryLayer::Main);
     void roadsideLight(gfx::Light light,unsigned appearance,bool streetLamp=false);
@@ -79,6 +79,7 @@ public:
         m.roughness=roughness;
         m.castShadow=casts;
     }
+    gfx::Material buildingMaterial(unsigned finish) const;
     void cube(Finish s,V3 position,V3 size,Color color={},float yaw=0) { bucket[s].box(box,position,size,color,yaw); }
     void rounded(Finish s,V3 position,V3 size,Color color={},float yaw=0) { bucket[s].box(bevel,position,size,color,yaw); }
     void cyl(Finish s,V3 position,V3 size,Color color={}) {
@@ -88,7 +89,9 @@ public:
     void pipe(Finish s,std::span<const V3> path,float radius,Color color={}) {
         bucket[s].add(gfx::makeTube(path,radius,10),Mat4::identity(),color);
     }
-    void obstacle(V3 position,V3 size,float yaw=0.f) { art.obstacles.push_back({position,size*.5f,yaw}); }
+    void obstacle(V3 position,V3 size,float yaw=0.f,float pitch=0.f) {
+        art.obstacles.push_back({.position=position,.halfExtent=size*.5f,.yaw=yaw,.pitch=pitch});
+    }
     // Called with only this sign's meshes in the material buckets.
     static int walkCell(float coordinate) { return int(std::floor(coordinate/walkCellSize)); }
 };

@@ -97,6 +97,65 @@ void wasteBin(Art& a,V3 base,float yaw,unsigned design) {
 
 namespace {
 
+void pedestrianWayfinding(Art& a,const CityLayout& city) {
+    constexpr std::array<std::string_view,5> labels{"WESTBANK", "FOUNDRY", "CIVIC CENTRE", "EASTBANK", "ORCHARD"};
+    constexpr std::array<Color,5> finishes{{{.43f,.74f,.64f,1}, {.90f,.65f,.43f,1},
+        {.66f,.84f,.83f,1}, {.51f,.72f,.92f,1}, {.73f,.83f,.49f,1}}};
+    constexpr V3 up{0,1,0};
+    std::array<unsigned,labels.size()> perDistrict{};
+    std::vector<V3> boards;
+    const auto& roads=city.streets();
+    for (unsigned id=0;id<roads.size();++id) {
+        const auto& road=roads[id];
+        if (road.kind!=StreetKind::Avenue || road.rampDirection || road.sidewalk<3.12f || road.name.empty()) continue;
+        const auto begin=city.junctions()[road.junctions[0]].radius+14.f;
+        const auto end=road.length-city.junctions()[road.junctions[1]].radius-14.f;
+        if (end-begin<22.f) continue;
+        const float station=rf::mix(begin,end,.31f+.38f*random01(id*3593u+4523u));
+        const auto middle=road.at(station);
+        if (city.urbanDensity(middle)<.38f) continue;
+        const auto district=unsigned(districtAt(city,middle));
+        if (perDistrict[district]>=7u) continue;
+        const float side=id%2u?1.f:-1.f;
+        auto base=road.at(station,side*(road.halfWidth+road.sidewalk-.48f));
+        if (city.nearestRoad(base).street!=id || city.sidewalkClearance(base)>-.32f ||
+            !streetFixtureFits(a,city,base,.63f) || !clearAboveRoad(city.highway(),base,2.1f,~0u) ||
+            std::ranges::any_of(boards,[&](V3 p){return rf::flatDistance(p,base)<112.f;})) continue;
+        base.y=a.pavingGrid.elevation(city,base)+.014f;
+        const auto front=road.lateral(station)*(-side);
+        const auto right=rf::cross(up,front);
+        const float yaw=std::atan2(front.x,front.z);
+        const auto trim=finishes[district];
+        a.rounded(PressedSteel,base+up*.876f,{.88f,1.752f,.207f},{.48f,.54f,.56f,1},yaw);
+        a.rounded(Galvanized,base+up*.066f,{.976f,.132f,.298f},{.57f,.60f,.59f,1},yaw);
+        a.rounded(SignHousing,base+up*1.174f+front*.106f,{.826f,1.008f,.025f},{.40f,.51f,.54f,1},yaw);
+        a.rounded(White,base+up*1.546f+front*.121f,{.785f,.180f,.008f},trim,yaw);
+        a.cube(AnodizedTrim,base+up*.722f+front*.120f,{.724f,.021f,.005f},trim,yaw);
+        a.flush(SceneryLayer::ArchitectureDetail);
+        a.obstacle(base+up*.876f,{.976f,1.752f,.298f},yaw);
+        const auto text=[&a,base,front,right,up,street=road.name,ward=labels[district]] {
+            const auto ink=base+front*.131f;
+            lettering(a,SignBlack,ward,ink+up*1.546f,right,up,.0095f,{.94f,.99f,.98f,1});
+            const auto write=[&](std::string_view word,float height) {
+                const float size=std::min(.018f,.725f/(6.f*float(word.size())));
+                lettering(a,SignWhite,word,ink+up*height,right,up,size,{.97f,.99f,.98f,1});
+            };
+            const auto split=street.size()>15?street.find(' ',street.size()/2):std::string_view::npos;
+            if (split==std::string_view::npos) write(street,1.217f);
+            else {
+                write(street.substr(0,split),1.275f);
+                write(street.substr(split+1u),1.101f);
+            }
+            a.flush(SceneryLayer::CloseDetail);
+        };
+        if (a.deferred) a.deferred->add(base,text);
+        else text();
+        boards.push_back(base);
+        ++perDistrict[district];
+        ++a.art.streetFixtures;
+    }
+}
+
 void lightSidewalks(Art& a,const CityLayout& city) {
     constexpr float height=3.12f;
     constexpr V3 lens{0,height,.31f};
@@ -345,6 +404,7 @@ void sidewalkFurniture(Art& a,const CityLayout& city) {
         ++a.art.streetFixtures;
     }
     lightSidewalks(a,city);
+    pedestrianWayfinding(a,city);
 }
 
 void sidewalkWalks(Art& a,const CityLayout& city) {

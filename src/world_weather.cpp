@@ -185,6 +185,16 @@ SignalAspect signalAspect(double seconds,unsigned junction,bool alternate) {
     return phase<19.5?SignalAspect::Green:phase<22.5?SignalAspect::Amber:SignalAspect::Red;
 }
 
+bool signalFlashes(const WeatherFrame& weather,bool overnightFlash) {
+    return overnightFlash && (weather.hours>=22.f || weather.hours<6.f);
+}
+
+SignalAspect signalAspect(const WeatherFrame& weather,unsigned junction,bool alternate,bool overnightFlash) {
+    if (signalFlashes(weather,overnightFlash))
+        return std::fmod(weather.seconds,1.)<.5?SignalAspect::Amber:SignalAspect::Dark;
+    return signalAspect(weather.seconds,junction,alternate);
+}
+
 WeatherSurface::WeatherSurface(const Track& track,const OpenWorld* openWorld)
     : base_(openWorld?static_cast<const TerrainSurface*>(openWorld):&track),highway_(&cityLayout().highway()) {}
 float WeatherSurface::elevation(float x,float z) const {

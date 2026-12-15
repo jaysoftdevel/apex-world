@@ -85,6 +85,7 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
     const auto lots=cityBlocks(a,city);
     buildCityDestinations(a,city);
     a.indexStreetWalks();
+    junctionStreetLights(a,city,lamps);
     neighborhoodStorefronts(a,city);
     a.finishClusters();
     a.finishBuildingLods();

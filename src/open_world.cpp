@@ -1,5 +1,8 @@
 #include "open_world.hpp"
 
+#include <algorithm>
+#include <limits>
+
 namespace relay {
 namespace {
 int promenadeCell(float coordinate) { return int(std::floor(coordinate/16.f)); }
@@ -81,6 +84,36 @@ OpenWorld::OpenWorld() {
     for (std::size_t i=0;i<tracks_.size();++i) {
         const auto& course=tracks_[i];
         const auto approach=course.at(-10.f);
+        if (const auto motorway=course.motorway();motorway && !course.mixedCourse()) {
+            std::optional<WorldEvent> access;
+            float nearest=std::numeric_limits<float>::max();
+            const auto& highways=city.highway().sections();
+            const auto start=city.highway().contact(approach.position+V3{0,.23f,0},.20f);
+            const float side=start?std::copysign(1.f,start->offset):-1.f;
+            for (const auto& entrance:highways) {
+                if (entrance.mainline() || !entrance.entrance || entrance.connector() ||
+                    entrance.mergeHighway!=*motorway || side*entrance.mergeSide<=0.f) continue;
+                const auto& feeder=city.streets()[entrance.street];
+                const auto merge=highways[*motorway].at(entrance.mergeDistance).center;
+                for (const float fraction:{.61f,.80f,.42f}) {
+                    const float station=feeder.length*fraction;
+                    auto position=feeder.at(station);
+                    position.y=city.elevation(position.x,position.z);
+                    if (std::ranges::any_of(std::span(events_).first(i),[&](const auto& event) {
+                            return rf::flatDistance(event.position,position)<eventRadius;
+                        })) continue;
+                    const float distance=rf::flatDistance(approach.position,merge)+std::abs(.61f-fraction)*12.f;
+                    if (distance>=nearest) continue;
+                    nearest=distance;
+                    access=WorldEvent{course.venue(),position,feeder.heading(station,true)};
+                }
+            }
+            if (access) {
+                // Meet on the feeder road. The racing grid itself is on the closed motorway.
+                events_[i]=*access;
+                continue;
+            }
+        }
         const auto [position,heading]=city.recoveryPoint(approach.position,approach.tangent);
         events_[i]={course.venue(),position,heading};
     }
