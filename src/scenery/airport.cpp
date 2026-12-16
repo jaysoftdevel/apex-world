@@ -1,6 +1,6 @@
 #include "airport_art.hpp"
 #include "airport/air_traffic.hpp"
-#include "highway_panel.hpp"
+#include "mesh_lettering.hpp"
 #include "roads.hpp"
 
 namespace relay::scenery {
@@ -26,7 +26,11 @@ void sign(Art& a,std::string_view text,V3 center,float width,float height,float 
     const float side=facingSouth?-1.f:1.f;
     a.rounded(AnodizedTrim,center,{width,height,.16f},blue);
     a.cube(RouteBlue,center+north*(side*.081f),{width-.16f,height-.16f,.028f});
-    lettering(a,NeutralDiffuser,text,center+north*(side*.103f),east*side,up,textSize,white);
+    const float labelWidth=relay::art::signWidth(text);
+    if (labelWidth>0.f) {
+        const float size=std::min({textSize,(width-.20f)/labelWidth,(height-.18f)/8.6f});
+        if (size>0.f) lettering(a,NeutralDiffuser,text,center+north*(side*.103f),east*side,up,size,white);
+    }
 }
 
 void downlight(Art& a,V3 position,float span,float lumens,float reach,float kelvin) {
@@ -37,6 +41,20 @@ void downlight(Art& a,V3 position,float span,float lumens,float reach,float kelv
     light.stableDirectLighting=true;
     a.art.lights.push_back(light);
     a.art.airportFixtureLights.push_back(static_cast<unsigned>(a.art.lights.size()-1));
+}
+
+void scenicSpot(Art& a,V3 position,V3 target,float lumens,float reach,float kelvin) {
+    const auto direction=rf::normalized(target-position);
+    const auto lens=position+direction*.24f;
+    a.beam(AnodizedTrim,position,lens,.36f,.25f,dark);
+    a.beam(NeutralDiffuser,lens,lens+direction*.022f,.26f,.17f,white);
+    auto light=gfx::spotLightLumens(lens+direction*.038f,direction,lumens,reach,.28f,.61f,
+        gfx::lightColorTemperature(kelvin));
+    light.sourceRadiusMetres=.14f;
+    light.contactShadowReach=0.f;
+    light.fogScattering=0.f;
+    light.stableDirectLighting=true;
+    a.art.airportSpots.push_back(light);
 }
 
 } // namespace airfield
@@ -73,17 +91,19 @@ void perimeter(Art& a,V3 start,V3 end,bool interior=false) {
         if (i%12u==5u) {
             const auto signCenter=p+up*1.93f+along*.48f-across*.045f;
             a.cube(SignYellow,signCenter,{.08f,.48f,.82f},yellow,yaw);
-            lettering(a,SignBlack,interior?"RESTRICTED":"AIRFIELD",signCenter-across*.049f,along,up,.035f);
+            const std::string_view label=interior?"RESTRICTED":"AIRFIELD";
+            lettering(a,SignBlack,label,signCenter-across*.049f,along,up,.70f/relay::art::signWidth(label));
         }
         if ((i+1u)%7u==0u || i+1u==panels) {
             const unsigned last=i-(i%7u);
             const auto from=start+along*(float(last)*span);
             a.obstacle((from+q)*.5f+up*1.55f,{.38f,3.10f,rf::flatDistance(from,q)},yaw);
-            a.flush();
+            a.flush(SceneryLayer::Infrastructure);
         }
     }
     a.beam(Galvanized,end,end+up*height,.11f,.11f,steel);
-    a.flush();
+    boxWithCollision(a,BoardConcrete,end+up*.175f,{.48f,.35f,.48f},concrete);
+    a.flush(SceneryLayer::Infrastructure);
 }
 
 void checkpointBooth(Art& a,float x,float z,bool reception) {
@@ -100,26 +120,29 @@ void checkpointBooth(Art& a,float x,float z,bool reception) {
 
 void checkpoint(Art& a) {
     const auto control=airport::controlRoadZ;
-    const float x=1170.5f;
+    const float x=airport::westGateX;
+    constexpr float clear=airport::checkpointClearance;
     checkpointBooth(a,x,control-10.4f,true);
     checkpointBooth(a,x,control+10.4f,false);
     boxWithCollision(a,BoardConcrete,point(x,control,.21f),{19.f,.42f,1.15f});
     for (const float side:{-1.f,1.f}) {
         const auto foot=point(x,control+12.3f*side);
         boxWithCollision(a,BoardConcrete,foot+up*.5f,{1.35f,1.0f,1.6f},concrete);
-        a.cube(BridgeSteel,foot+up*3.13f,{.59f,5.9f,.62f},steel);
-        a.beam(Galvanized,foot+V3{-2.8f,5.38f,0},foot+V3{2.8f,5.38f,0},.20f,.22f,steel);
+        boxWithCollision(a,BridgeSteel,foot+up*((clear+.5f)*.5f),{.59f,clear-.5f,.62f},steel);
+        a.beam(Galvanized,foot+V3{-2.8f,clear+.13f,0},foot+V3{2.8f,clear+.13f,0},.20f,.22f,steel);
     }
-    a.cube(StandingSeamRoof,point(x,control,5.82f),{8.8f,.42f,26.8f},steel);
-    a.cube(AnodizedTrim,point(x-4.48f,control,5.38f),{.21f,1.02f,26.8f},dark);
-    a.cube(InteriorCool,point(x-4.60f,control,5.38f),{.045f,.81f,26.45f},blue);
-    lettering(a,NeutralDiffuser,"GLASSPORT INTERNATIONAL",point(x-4.65f,control,5.36f),north,up,.103f,white);
+    a.cube(StandingSeamRoof,point(x,control,clear+.49f),{9.3f,.46f,26.8f},steel);
+    a.cube(AnodizedTrim,point(x-4.66f,control,clear+.53f),{.21f,1.04f,26.8f},dark);
+    a.cube(InteriorCool,point(x-4.78f,control,clear+.53f),{.045f,.84f,26.45f},blue);
+    lettering(a,NeutralDiffuser,"GLASSPORT INTERNATIONAL",point(x-4.82f,control,clear+.49f),north,up,.142f,white);
     for (float side:{-1.f,1.f}) {
-        a.cube(NeutralDiffuser,point(x-4.63f,control+12.96f*side,5.37f),{.052f,.68f,.13f},white);
-        downlight(a,point(x-3.85f,control+side*4.32f,5.45f),3.7f,1490.f,20.f,3890.f);
+        a.beam(BridgeSteel,point(x-4.42f,control+side*12.3f,clear+.07f),
+            point(x+4.42f,control+side*12.3f,clear+.07f),.34f,.27f,steel);
+        a.cube(NeutralDiffuser,point(x-4.82f,control+12.96f*side,clear+.53f),{.052f,.68f,.13f},white);
+        downlight(a,point(x-3.85f,control+side*4.32f,clear+.03f),3.7f,1700.f,23.f,3890.f);
     }
     for (const float side:{-1.f,1.f}) {
-        downlight(a,point(x,control+side*4.25f,5.53f),5.7f,1380.f,16.f,3950.f);
+        downlight(a,point(x,control+side*4.25f,clear+.05f),5.7f,1900.f,21.f,3950.f);
         lettering(a,SignWhite,"15",point(x-21.f*side,control+side*3.24f,.105f),
             north*side,east*side,.36f);
     }
@@ -141,19 +164,21 @@ void checkpoint(Art& a) {
 }
 
 void southCheckpoint(Art& a) {
-    constexpr float x=airport::southGateX,z=2283.5f;
+    constexpr float x=airport::southGateX,z=airport::southGateZ;
+    constexpr float clear=airport::checkpointClearance;
     checkpointBooth(a,x-10.7f,z,false);
     checkpointBooth(a,x+10.7f,z,true);
     boxWithCollision(a,BoardConcrete,point(x,z,.24f),{1.15f,.48f,20.2f},concrete);
     for (const float side:{-1.f,1.f}) {
         const auto foot=point(x+side*12.5f,z);
         boxWithCollision(a,BoardConcrete,foot+up*.5f,{1.50f,1.0f,1.60f},concrete);
-        a.cube(BridgeSteel,foot+up*2.9f,{.59f,5.75f,.63f},steel);
-        downlight(a,point(x+side*4.3f,z-2.0f,5.48f),3.7f,1490.f,20.f,3890.f);
+        boxWithCollision(a,BridgeSteel,foot+up*((clear+.5f)*.5f),{.59f,clear-.5f,.63f},steel);
+        a.beam(BridgeSteel,foot+V3{0,clear+.13f,-4.45f},foot+V3{0,clear+.13f,4.45f},.33f,.27f,steel);
+        downlight(a,point(x+side*4.3f,z-2.0f,clear+.04f),3.7f,1900.f,22.f,3890.f);
     }
-    a.cube(StandingSeamRoof,point(x,z,5.81f),{27.3f,.42f,8.75f},steel);
-    sign(a,"AIRPORT  /  FREIGHT CLEARANCE ONLY",point(x,z-4.45f,5.32f),26.4f,1.01f,.103f);
-    sign(a,"M40 RING ROAD  /  M3 PARKWAY",point(x,z+4.45f,5.32f),25.1f,1.01f,.111f,false);
+    a.cube(StandingSeamRoof,point(x,z,clear+.46f),{27.3f,.44f,9.3f},steel);
+    sign(a,"SERVICE ACCESS  /  TERMINAL WALK",point(x,z-4.70f,clear+.56f),26.4f,1.01f,.121f);
+    sign(a,"M40 RING ROAD  /  M3 PARKWAY",point(x,z+4.70f,clear+.56f),25.1f,1.01f,.121f,false);
     const auto barriers=airport::localEntryBarriers();
     for (const auto& gate:std::span(barriers).last(2)) {
         a.rounded(Vermilion,gate.hinge-up*.41f,{.53f,1.31f,.59f},yellow);
@@ -164,11 +189,13 @@ void southCheckpoint(Art& a) {
 }
 
 void parkwayFurniture(Art& a,const CityLayout& city) {
-    for (const auto& road:city.streets()) {
+    const auto& gap=city.airportMedianOpening();
+    for (unsigned index=0;index<city.streets().size();++index) {
+        const auto& road=city.streets()[index];
         if (!road.airportExpress) continue;
         const auto at=[&](float station,float offset,float lift) {
             auto p=road.at(station,offset);
-            p.y=city.streetElevation(road,station,offset)+lift;
+            p.y=a.pavingGrid.elevation(city,p)+lift;
             return p;
         };
         const auto merges=[&](unsigned end) {
@@ -177,123 +204,158 @@ void parkwayFurniture(Art& a,const CityLayout& city) {
                 return city.streets()[street].airportExpress;
             });
         };
-        const float start=merges(0u)?0.f:25.f,finish=road.length-(merges(1u)?0.f:25.f);
-        for (float station=start;station<finish;station+=12.f) {
-            const float last=std::min(station+12.f,finish);
-            const auto p=at(station,0,.40f),q=at(last,0,.40f);
-            const auto delta=q-p;
-            const float yaw=std::atan2(delta.x,delta.z),length=rf::length(delta);
-            a.beam(BoardConcrete,p,q,.33f,.80f,concrete);
-            a.obstacle((p+q)*.5f,{.33f,.80f,length},yaw,-std::asin(delta.y/length));
-            if (static_cast<unsigned>((station-start)/12.f)%7u==0u) a.flush();
-        }
-        if (road.start.x<1400.f) {
-            const float station=road.length*.45f;
-            const auto left=at(station,-road.halfWidth-1.6f,0),right=at(station,road.halfWidth+1.6f,0);
-            for (const auto p:{left,right}) {
-                boxWithCollision(a,BoardConcrete,p+up*.38f,{.78f,.76f,.85f},concrete);
-                a.cube(BridgeSteel,p+up*3.15f,{.41f,6.3f,.48f},steel);
+        const bool fork=city.junctions()[road.junctions[0]].motorwayFork;
+        const float start=fork?4.8f:merges(0u)?0.f:25.f,finish=road.length-(merges(1u)?0.f:25.f);
+        const auto section=[&](float station) {
+            const float width=fork?rf::mix(.07f,.165f,smooth((station-start)/7.5f)):.165f;
+            const float height=fork?rf::mix(.12f,.80f,smooth((station-start)/9.f)):.80f;
+            return std::array{at(station,-width,-.04f),at(station,-width,height),
+                at(station,width,height),at(station,width,-.04f)};
+        };
+        const auto wall=[&](float begin,float end,bool firstCap,bool lastCap) {
+            auto previous=section(begin);
+            unsigned span=0;
+            for (float station=begin;station<end;) {
+                const float last=std::min(station+(road.curved()?2.45f:6.f),end);
+                const auto next=section(last);
+                const auto across=road.lateral((station+last)*.5f);
+                const std::array normals{across*-1.f,up,across};
+                for (unsigned side=0;side<3u;++side)
+                    a.bucket[BoardConcrete].quad(previous[side],next[side],next[side+1u],previous[side+1u],
+                        concrete,normals[side],(last-station)*.44f);
+                if (station==begin && firstCap)
+                    a.bucket[BoardConcrete].quad(previous[0],previous[1],previous[2],previous[3],
+                        concrete,road.heading(begin,false));
+                if (last==end && lastCap)
+                    a.bucket[BoardConcrete].quad(next[3],next[2],next[1],next[0],concrete,road.heading(end,true));
+                const float height=std::max(previous[1].y-previous[0].y,next[1].y-next[0].y);
+                const auto p=at(station,0,height*.50f),q=at(last,0,height*.50f);
+                const auto delta=q-p;
+                const float yaw=std::atan2(delta.x,delta.z),length=rf::length(delta);
+                a.obstacle((p+q)*.5f,{.33f,height,length+.041f},yaw,-std::asin(delta.y/length));
+                previous=next;
+                station=last;
+                if (++span%13u==0u) a.flush(SceneryLayer::Infrastructure);
             }
-            const auto p=left+up*6.28f,q=right+up*6.28f,middle=(p+q)*.5f;
-            a.beam(Galvanized,p,q,.37f,.55f,steel);
-            const auto lateral=road.lateral(station),normal=road.heading(station,true)*-1.f;
-            const auto display=middle+lateral*6.05f+up*.033f+normal*.42f;
-            HighwayPanel panel(a,display,normal,11.1f,1.25f);
-            panel.motorway(-4.52f,0.f,.67f);
-            panel.text("M3  AIRPORT PARKWAY",-.52f,.22f,.33f);
-            panel.text("PUBLIC PERIMETER ROAD",-.49f,-.27f,.26f);
-            panel.arrow(4.21f,-.02f,up,.79f);
-            panel.publish();
-            lightHighwaySign(a,panel.face(),true,~0u,.76f);
+        };
+        if (index==gap.section) {
+            wall(start,gap.start,!merges(0u),true);
+            wall(gap.end,finish,true,!merges(1u));
+            for (float station:{gap.start-.30f,gap.end+.30f}) {
+                const auto forward=road.heading(station,true);
+                const float yaw=std::atan2(forward.x,forward.z);
+                a.cube(SignYellow,at(station,0.f,.85f),{.27f,.10f,.45f},yellow,yaw);
+            }
+        } else {
+            wall(start,finish,!merges(0u),!merges(1u));
         }
-        a.flush();
+        a.flush(SceneryLayer::Infrastructure);
     }
 }
 
 void esplanade(Art& a) {
-    constexpr airport::Rectangle plaza{1880,2575,2108,2641};
-    surface(a,CityWalk,plaza,airport::grade+.103f,concrete);
-    for (float z:{2580.f,2637.f})
-        surface(a,PromenadeSetts,{1881,z-1.35f,2107,z+1.35f},airport::grade+.111f,steel);
-    for (float x=1894.f;x<2107.f;x+=28.f) {
-        for (float z:{2587.f,2629.f}) {
-            a.rounded(BoardConcrete,point(x,z,.46f),{7.3f,.81f,2.4f},concrete);
-            a.cube(MeadowGrass,point(x,z,.876f),{7.06f,.08f,2.21f});
-            a.rounded(HedgeLeaves,point(x,z,1.05f),{6.55f,.52f,1.81f});
-            a.rounded(Timber,point(x,z+3.1f,.53f),{4.6f,.13f,.61f},steel);
-            a.beam(AnodizedTrim,point(x-1.89f,z+3.1f),point(x-1.89f,z+3.1f,.54f),.14f,.15f);
-            a.beam(AnodizedTrim,point(x+1.89f,z+3.1f),point(x+1.89f,z+3.1f,.54f),.14f,.15f);
-        }
-        a.cube(BridgeSteel,point(x,2609.f,2.6f),{.13f,5.2f,.19f},steel);
-        downlight(a,point(x,2609.f,5.2f),2.65f,1050.f,14.f,3730.f);
+    constexpr float z=2634.f;
+    constexpr float from=airport::terminalA.east-5.f,to=airport::terminalB.west+6.f;
+    const auto support=[&](float x,float offset) {
+        const auto foot=point(x,z+offset,.12f);
+        boxWithCollision(a,BoardConcrete,foot+up*.20f,{.68f,.40f,.68f},concrete);
+        a.beam(BridgeSteel,foot+up*.27f,foot+up*5.10f,.22f,.26f,steel);
+        a.obstacle(foot+up*2.6f,{.27f,5.20f,.30f});
+    };
+    for (float x=from;x<to;x+=22.f) {
+        const float end=std::min(to,x+22.f);
+        const float center=(x+end)*.5f;
+        a.cube(StandingSeamRoof,point(center,z,5.42f),{end-x,.32f,7.44f},steel);
+        a.beam(Galvanized,point(x,z-3.57f,5.21f),point(end,z-3.57f,5.21f),.19f,.29f,steel);
+        a.beam(Galvanized,point(x,z+3.57f,5.21f),point(end,z+3.57f,5.21f),.19f,.29f,steel);
+        support(x+1.2f,-2.62f);
+        support(x+1.2f,2.62f);
+        a.beam(BridgeSteel,point(x+1.2f,z-3.57f,5.13f),point(x+1.2f,z+3.57f,5.13f),.46f,.23f,steel);
+        downlight(a,point(center,z,5.16f),3.12f,1170.f,15.f,3720.f);
+        scenicSpot(a,point(x+1.1f,z-3.6f,5.12f),point(center,z-8.6f),1060.f,17.f,3450.f);
+        a.flush(SceneryLayer::Buildings);
     }
-    a.cube(StandingSeamRoof,point(1994.f,2609.f,5.62f),{224.f,.26f,6.7f},steel);
-    sign(a,"GLASSPORT  /  CENTRAL WALK",point(1994.f,2605.51f,5.44f),18.6f,.69f,.124f);
+    support(to-1.2f,-2.62f);
+    support(to-1.2f,2.62f);
+    sign(a,"ARRIVALS   /   TERMINAL WALK   /   DEPARTURES",point((from+to)*.5f,z-3.81f,5.32f),
+        32.f,1.10f,.109f);
     a.flush(SceneryLayer::Buildings);
 }
 
 void forecourt(Art& a) {
-    for (const auto& hall:{airport::terminalA,airport::terminalB}) {
-        const float z0=airport::arrival.z+8.9f;
-        surface(a,CityWalk,{hall.west,z0,hall.east,hall.south},airport::grade+.122f,concrete);
-        const float center=hall.center().x;
-        for (int i=-4;i<=4;++i) {
-            const float x=center+float(i)*hall.width()/10.f;
-            const auto p=point(x,z0+4.f,.13f);
-            a.cube(GuideBoard,p+up*.45f,{1.32f,.9f,.85f},steel);
-            a.cube(MeadowGrass,p+up*.92f,{1.23f,.13f,.80f});
-            a.rounded(AnodizedTrim,p+up*.46f-north*1.7f,{.40f,.92f,.40f},dark);
-            a.obstacle(p+up*.46f,{.40f,.92f,.40f});
+    constexpr auto plaza=airport::passengerPrecinct;
+    constexpr float paving=.112f;
+    constexpr float back=airport::terminalA.south;
+    const auto bollard=[&](V3 p) {
+        a.cyl(BoardConcrete,p+up*.082f,{.43f,.16f,.43f},concrete);
+        a.cyl(AnodizedTrim,p+up*.51f,{.25f,1.02f,.25f},dark);
+        a.cyl(Galvanized,p+up*.84f,{.259f,.09f,.259f},steel);
+        a.obstacle(p+up*.52f,{.28f,1.04f,.28f});
+    };
+    const auto planter=[&](V3 p,float yaw) {
+        a.rounded(BoardConcrete,p+up*.44f,{8.54f,.80f,2.35f},concrete,yaw);
+        a.rounded(HedgeLeaves,p+up*.94f,{8.21f,.54f,2.02f},{.79f,.84f,.67f,1},yaw);
+        a.obstacle(p+up*.51f,{8.50f,.99f,2.28f},yaw);
+    };
+    constexpr unsigned bays=68u;
+    const float bayWidth=plaza.width()/float(bays);
+    for (unsigned index=0;index<bays;++index) {
+        const float west=plaza.west+float(index)*bayWidth,eastEdge=west+bayWidth;
+        const float x=(west+eastEdge)*.5f;
+        surface(a,CityWalk,{west,plaza.south,eastEdge,back},airport::grade+paving,concrete);
+        const float bWest=std::max(west,airport::terminalB.west),bEast=std::min(eastEdge,airport::terminalB.east);
+        if (bWest<bEast) surface(a,CityWalk,{bWest,back,bEast,airport::terminalB.south},
+            airport::grade+paving,concrete);
+        const float dropWest=std::max(west,1552.f),dropEast=std::min(eastEdge,2190.f);
+        if (dropWest<dropEast)
+            surface(a,PromenadeSetts,{dropWest,airport::terminalDropoffZ+8.1f,dropEast,plaza.south},
+                airport::grade+paving-.025f,concrete);
+        surface(a,PromenadeSetts,{west,plaza.south+.85f,eastEdge,plaza.south+2.55f},
+            airport::grade+paving+.004f,steel);
+        surface(a,CastIron,{west,plaza.south+.32f,eastEdge,plaza.south+.45f},
+            airport::grade+paving+.008f,dark);
+        const bool footAccess=index%5u==2u;
+        if (footAccess) {
+            for (float dx:{-2.36f,-1.18f,0.f,1.18f,2.36f}) bollard(point(x+dx,plaza.south+.55f,paving));
+            for (float side:{-1.f,1.f})
+                boxWithCollision(a,BoardConcrete,point(x+side*4.68f,plaza.south+.55f,.32f),
+                    {3.94f,.44f,.56f},concrete);
+            surface(a,TactilePaving,{x-2.8f,plaza.south+.46f,x+2.8f,plaza.south+3.25f},
+                airport::grade+paving+.009f,yellow);
+        } else {
+            boxWithCollision(a,BoardConcrete,point(x,plaza.south+.55f,.32f),{bayWidth,.44f,.56f},concrete);
+            if (index%2u==0u) planter(point(x,plaza.south+3.7f,paving),0.f);
+        }
+        if (index%4u==1u) {
+            const auto seat=point(x,plaza.south+10.42f,paving);
+            a.cube(AnodizedTrim,seat+up*.24f,{3.25f,.48f,.44f},dark);
+            a.rounded(Timber,seat+up*.51f,{3.65f,.14f,.63f},steel);
+            a.rounded(AnodizedTrim,seat+V3{2.72f,.52f,0},{.53f,1.04f,.52f},dark);
+            const auto mast=point(x,plaza.south+7.82f,paving);
+            boxWithCollision(a,BoardConcrete,mast+up*.24f,{.70f,.48f,.78f},concrete);
+            a.beam(Galvanized,mast+up*.31f,mast+up*7.54f,.29f,.30f,steel);
+            a.beam(BridgeSteel,mast+up*7.44f-east*.55f,mast+up*7.44f+east*.55f,.19f,.24f,steel);
+            scenicSpot(a,mast+up*7.37f-east*.51f,mast+V3{-7.f,0,9.f},1910.f,26.f,3660.f);
+            scenicSpot(a,mast+up*7.37f+east*.51f,mast+V3{8.f,0,10.f},1910.f,26.f,3660.f);
+        }
+        if (index%4u==3u || index+1u==bays) a.flush(SceneryLayer::Infrastructure);
+    }
+    for (const float x:{plaza.west+.25f,plaza.east-.25f}) {
+        const float length=plaza.depth();
+        const unsigned segments=unsigned(std::ceil(length/23.f));
+        for (unsigned i=0;i<segments;++i) {
+            const float z=plaza.south+(float(i)+.5f)*length/float(segments);
+            boxWithCollision(a,BoardConcrete,point(x,z,.37f),{.49f,.65f,length/float(segments)},concrete);
+            a.beam(Galvanized,point(x,z-length/(2.f*float(segments)),.98f),
+                point(x,z+length/(2.f*float(segments)),.98f),.10f,.08f,steel);
         }
         a.flush(SceneryLayer::Buildings);
     }
 }
 
-void airportWayfinding(Art& a,const CityLayout& city) {
-    using Access=CityStreet::AirportAccess;
-    for (const auto& road:city.streets()) {
-        if (!road.airportAccess || road.rampDirection || road.length<90.f) continue;
-        const bool restricted=road.access==Access::Freight &&
-            airport::contains(road.at(road.length),-2.f) && !airport::contains(road.start);
-        const bool around=road.access==Access::Public && !road.airportExpress;
-        if (!restricted && !around) continue;
-        for (const bool forward:{true,false}) {
-            if (restricted && !forward) continue;
-            const float distance=std::min(restricted?17.f:44.f,road.length*.24f);
-            const float station=forward?distance:road.length-distance;
-            const auto travel=road.heading(station,forward);
-            auto foot=road.at(station,(forward?1.f:-1.f)*(road.halfWidth+2.25f));
-            foot.y=city.elevation(foot.x,foot.z);
-            if (city.roadClearance(foot)<1.1f || !clearAboveRoad(city.highway(),foot,3.8f)) continue;
-            const auto normal=travel*-1.f;
-            const auto owner=a.roadsideProp(foot+up*1.52f,{.23f,3.04f,.23f},
-                std::atan2(normal.x,normal.z),RoadsideKind::Sign);
-            signPost(a,foot,2.77f,false);
-            HighwayPanel panel(a,foot+up*2.83f,normal,restricted?2.45f:2.86f,.91f,
-                restricted?SignWhite:RouteBlue,restricted?Vermilion:SignWhite);
-            if (restricted) {
-                panel.text("DELIVERIES ONLY",0.f,.19f,.17f,SignBlack);
-                panel.text("NO PUBLIC VEHICLE ACCESS",0.f,-.164f,.115f,SignBlack);
-            } else {
-                panel.text("AIRPORT PERIMETER",-.07f,.17f,.19f);
-                panel.text("M3   /   CITY",-.27f,-.18f,.15f);
-                panel.arrow(.94f,-.14f,up,.32f);
-            }
-            panel.publish(owner);
-            lightHighwaySign(a,panel.face(),false,owner,.78f);
-        }
-    }
-}
-
 void landscapeAirportVerge(Art& a,const CityLayout& city) {
-    const auto local=airport::boundary;
-    const std::array edges{
-        std::pair{V3{local.west,0,local.south},V3{local.east,0,local.south}},
-        std::pair{V3{local.east,0,local.south},V3{local.east,0,local.north}},
-        std::pair{V3{local.east,0,local.north},V3{local.west,0,local.north}},
-        std::pair{V3{local.west,0,local.north},V3{local.west,0,local.south}}
-    };
-    for (const auto& [start,end]:edges) {
+    for (std::size_t i=0,j=airport::outline.size()-1u;i<airport::outline.size();j=i++) {
+        const auto start=airport::outline[j],end=airport::outline[i];
         const auto axis=rf::normalized(end-start);
         const auto outward=rf::cross(up,axis);
         for (float distance=25.f;distance<rf::flatDistance(start,end)-22.f;distance+=24.f) {
@@ -324,27 +386,32 @@ void buildAirport(Art& a,const CityLayout& city) {
     interior(AirportCeiling,InteriorAcoustic,{.084f,.064f,.045f,1});
     a.flush();
     a.finishClusters();
+    a.finishRoadMeshes();
     const auto firstBatch=a.art.batches.size(),firstObstacle=a.art.obstacles.size();
     const auto firstLight=a.art.lights.size(),firstBay=a.art.parkingBays.size();
-    const auto firstRunwayLight=a.art.airportLamps.size();
+    const auto firstRunwayLight=a.art.airportLamps.size(),firstSpot=a.art.airportSpots.size();
     const auto firstBuilding=a.art.mapBuildings.size();
-    constexpr auto site=airport::boundary;
     constexpr float entry=airport::controlRoadZ;
     constexpr float airside=airport::airsideFenceZ;
-    perimeter(a,point(site.west,site.south),point(airport::southGateX-9.2f,site.south));
-    perimeter(a,point(airport::southGateX+9.2f,site.south),point(site.east,site.south));
-    perimeter(a,point(site.east,site.south),point(site.east,site.north));
-    perimeter(a,point(site.east,site.north),point(site.west,site.north));
-    perimeter(a,point(site.west,site.north),point(site.west,entry+9.2f));
-    perimeter(a,point(site.west,entry-9.2f),point(site.west,site.south));
-    float previous=site.west;
+    constexpr auto secure=airport::accessZone;
+    constexpr float gate=airport::southGateX;
+    for (std::size_t i=1;i<airport::outline.size();++i) {
+        const auto from=airport::outline[i-1u],to=airport::outline[i];
+        if (from.z>=airside && to.z>=airside) perimeter(a,point(from.x,from.z),point(to.x,to.z));
+    }
+    perimeter(a,point(secure.west,secure.south),point(gate-9.2f,secure.south),true);
+    perimeter(a,point(gate+9.2f,secure.south),point(secure.east,secure.south),true);
+    perimeter(a,point(secure.east,secure.south),point(secure.east,airside),true);
+    perimeter(a,point(secure.west,airside),point(secure.west,entry+9.2f),true);
+    perimeter(a,point(secure.west,entry-9.2f),point(secure.west,secure.south),true);
+    float previous=airport::airsideWest;
     for (const auto& stand:airport::stands) {
         const auto& pier=stand.pier;
         perimeter(a,point(previous,airside),point(pier.west,airside),true);
         previous=pier.east;
     }
     perimeter(a,point(previous,airside),point(airport::cargoHall.west,airside),true);
-    perimeter(a,point(airport::cargoHall.east,airside),point(site.east,airside),true);
+    perimeter(a,point(airport::cargoHall.east,airside),point(airport::airsideEast,airside),true);
     checkpoint(a);
     southCheckpoint(a);
     forecourt(a);
@@ -353,8 +420,11 @@ void buildAirport(Art& a,const CityLayout& city) {
     airportTerminals(a);
     airportAircraft(a);
     airportParking(a);
+    airportBusinesses(a);
+    airportLandmarks(a);
     a.flush();
     a.finishClusters();
+    a.finishRoadMeshes();
     const auto frame=airport::worldFrame();
     for (auto& batch:std::span(a.art.batches).subspan(firstBatch)) {
         batch.model=frame*batch.model.value_or(Mat4::identity());
@@ -371,6 +441,10 @@ void buildAirport(Art& a,const CityLayout& city) {
         lamp.direction=airport::worldDirection(lamp.direction);
         lamp.sourceSpan=airport::worldDirection(lamp.sourceSpan);
         lamp.sourceCrossSpan=airport::worldDirection(lamp.sourceCrossSpan);
+    }
+    for (auto& spot:std::span(a.art.airportSpots).subspan(firstSpot)) {
+        spot.position=airport::toWorld(spot.position);
+        spot.direction=airport::worldDirection(spot.direction);
     }
     for (auto& lamp:std::span(a.art.airportLamps).subspan(firstRunwayLight))
         lamp.position=airport::toWorld(lamp.position);

@@ -1,4 +1,5 @@
 #include "airport_art.hpp"
+#include "entries.hpp"
 
 namespace relay::scenery {
 namespace {
@@ -142,15 +143,14 @@ class GarageArt {
             for (float x=-rampEdge+8.0f;x<rampEdge-5.f;x+=16.8f) {
                 for (float z:{-rampEnd+.3f,0.f,rampEnd-.3f}) {
                     const auto base=place(x,y,z);
-                    boxWithCollision(a,BoardConcrete,base+up*1.77f,{.60f,3.54f,.64f},concrete);
+                    boxWithCollision(a,BoardConcrete,base+up*1.78f,{.60f,3.56f,.64f},concrete);
                     a.cube(AnodizedTrim,base+up*.48f,{.621f,.94f,.66f},level%2u?accent:yellow);
                 }
                 for (float z:{-(rampEnd*.5f-.8f),rampEnd*.5f-.8f})
                     downlight(a,place(x,y+3.46f,z),5.6f,950.f,10.f,4200.f+float(level)*150.f);
             }
         }
-        constexpr std::array names{"P1  /  ARRIVALS","P2  /  TERMINALS","P3  /  TERMINALS",
-            "P4  /  LONG STAY","P5  /  LONG STAY","P6  /  ROOF"};
+        constexpr std::array names{"LEVEL 1  /  STREET","LEVEL 2","LEVEL 3","LEVEL 4","LEVEL 5","LEVEL 6  /  ROOF"};
         sign(a,names[level],place(-18.5f,y+1.52f,halfDepth+.145f),13.3f,.93f,.139f,false);
         a.flush(SceneryLayer::Buildings);
     }
@@ -179,6 +179,15 @@ class GarageArt {
                 a.cube(InteriorCool,place(x,1.84f+float(i)*deckSpacing,z+side*2.93f),{2.1f,1.7f,.092f},blue);
         }
         a.cube(StandingSeamRoof,place(0,4.14f,halfDepth+3.6f),{21.f,.43f,9.3f},steel);
+        a.beam(BridgeSteel,place(-10.31f,4.07f,halfDepth-.90f),place(10.31f,4.07f,halfDepth-.90f),
+            .43f,.58f,steel);
+        for (const float side:{-1.f,1.f}) {
+            const auto foot=place(side*9.57f,.048f,halfDepth+6.78f);
+            boxWithCollision(a,BoardConcrete,foot+up*.27f,{.87f,.54f,.91f},concrete);
+            a.beam(BridgeSteel,foot+up*.43f,foot+up*4.09f,.31f,.42f,steel);
+            a.obstacle(foot+up*1.89f,{.34f,3.86f,.45f});
+            scenicSpot(a,foot+up*3.86f,place(side*4.9f,.082f,halfDepth+13.8f),1080.f,18.f,4000.f);
+        }
         sign(a,site.name,place(0,4.11f,halfDepth+8.28f),21.1f,1.03f,.172f,false);
         sign(a,"P  /  LEVELS 1-6",place(3.55f,3.24f,halfDepth+6.06f),5.9f,.62f,.089f,false);
         sign(a,"EXIT",place(-3.55f,3.24f,halfDepth+6.06f),4.4f,.62f,.114f,false);
@@ -195,6 +204,7 @@ public:
             if (level+1u<decks) ramp(level);
         }
         facade();
+        parkingEntry(a,place(10.85f,.06f,halfDepth+10.5f),north,"GARAGE");
         a.art.mapBuildings.push_back({.center=place(0,0,0),.front=north,.right=east,
             .halfWidth=halfWidth,.halfDepth=halfDepth,.landmark=true,.rearWing={},
             .streetAccess=MapStreetAccess{place(0,foot,halfDepth+.07f),{}}});

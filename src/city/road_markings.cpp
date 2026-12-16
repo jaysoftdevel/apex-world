@@ -142,7 +142,7 @@ std::vector<std::array<ApproachMarkings,2>> buildApproachMarkings(const CityLayo
             mark.start=node.radius+.68f;
             mark.continues=continues;
         }
-        if (node.streets.size()<3) continue;
+        if (node.streets.size()<3 || node.motorwayFork) continue;
         const auto arterial=std::max_element(node.streets.begin(),node.streets.end(),[&](unsigned a,unsigned b) {
             return city.streets()[a].halfWidth<city.streets()[b].halfWidth;
         });

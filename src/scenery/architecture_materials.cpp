@@ -123,6 +123,9 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
         Variant{RetailPrint,InteriorPlaster,"retail-packaging",9.1f}, Variant{OfficeFiles,InteriorPlaster,"filing-board",6.2f},
         Variant{MeadowGrass,Foliage,"grass-blades",1.71f}, Variant{Stone,FoundryStone,"quay-stone",.37f},
         Variant{Cliff,FoundryStone,"stratified-rock",.25f}, Variant{Rubber,Rubber,"weathered-rubber",1.3f},
+        Variant{YardPavers,CityWalk,"yard-clay-pavers",.64f}, Variant{YardCedar,Timber,"yard-weathered-cedar",.63f},
+        Variant{YardMulch,Ground,"yard-mulch",1.08f}, Variant{BuildingPlinth,FoundryStone,"city-granite-plinth",.46f},
+        Variant{SuburbanShingles,RoofTile,"asphalt-shingle-laps",.49f},
     };
     std::array<FinishTexture,variants.size()+1u> surfaceTextures{};
     for (std::size_t i=0;i<variants.size();++i) {
@@ -213,6 +216,17 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
     a.finish[TerracottaRoof].metallic=0.f;
     a.finish[StandingSeamRoof].metallic=.72f;
     a.finish[StandingSeamRoof].roughness=.76f;
+    a.finish[YardPavers].projection=gfx::TextureProjection::Triplanar;
+    a.finish[YardPavers].albedo={.94f,.94f,.92f,1.f};
+    a.finish[YardCedar].projection=gfx::TextureProjection::Triplanar;
+    a.finish[YardCedar].doubleSided=true;
+    a.finish[YardCedar].albedo={.90f,.87f,.82f,1.f};
+    a.finish[YardMulch].projection=gfx::TextureProjection::Triplanar;
+    a.finish[YardMulch].albedo={.78f,.72f,.66f,1.f};
+    a.finish[BuildingPlinth].albedo={.85f,.86f,.86f,1.f};
+    a.finish[BuildingPlinth].projection=gfx::TextureProjection::Triplanar;
+    a.finish[SuburbanShingles].albedo={.83f,.84f,.86f,1.f};
+    a.finish[SuburbanShingles].projection=gfx::TextureProjection::Triplanar;
     a.finish[Boardwalk].castShadow=false;
     a.finish[Boardwalk].wetness=.33f;
     a.finish[SatinGlass].roughness=.27f;
@@ -257,6 +271,9 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
         FinishResponse{CopperPanel,.55f,.50f}, FinishResponse{TerracottaRoof,.52f,.68f},
         FinishResponse{StandingSeamRoof,.35f,.56f}, FinishResponse{GravelRoof,.58f,.59f},
         FinishResponse{MarineSteel,.43f,.26f}, FinishResponse{Galvanized,.31f,.41f},
+        FinishResponse{YardPavers,.35f,.48f}, FinishResponse{YardCedar,.29f,.42f},
+        FinishResponse{YardMulch,.33f,.54f}, FinishResponse{BuildingPlinth,.40f,.60f},
+        FinishResponse{SuburbanShingles,.36f,.51f},
         FinishResponse{InteriorPlaster,0.f,.31f}, FinishResponse{InteriorTile,0.f,.52f},
         FinishResponse{InteriorLinen,0.f,.44f}, FinishResponse{InteriorBlind,0.f,.42f},
     };
@@ -278,12 +295,13 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
     struct FacadeResponse {
         Color tint;
         float normal,environmentSpecular,occlusion,occupied,floorVariation,nightRadiance;
+        gfx::MaterialDetail detail;
     };
     constexpr std::array facadeResponses{
-        FacadeResponse{{.95f,.97f,.99f,1},.23f,1.f,.61f,.39f,.32f,2.1f},
-        FacadeResponse{{.97f,.96f,.94f,1},.57f,.86f,.78f,.53f,.19f,1.66f},
-        FacadeResponse{{.98f,.97f,.94f,1},.50f,.82f,.74f,.60f,.10f,1.4f},
-        FacadeResponse{{.95f,.96f,.96f,1},.37f,.94f,.67f,.26f,.24f,1.82f},
+        FacadeResponse{{.95f,.97f,.99f,1},.29f,1.f,.61f,.39f,.32f,2.1f,{49.f,.018f,.012f,.026f}},
+        FacadeResponse{{.97f,.96f,.94f,1},.69f,.86f,.78f,.53f,.19f,1.66f,{37.f,.073f,.048f,.105f}},
+        FacadeResponse{{.98f,.97f,.94f,1},.70f,.82f,.74f,.60f,.10f,1.4f,{43.f,.054f,.034f,.084f}},
+        FacadeResponse{{.95f,.96f,.96f,1},.48f,.94f,.67f,.26f,.24f,1.82f,{52.f,.037f,.021f,.064f}},
     };
     struct Atlas { Finish finish; const char* name; };
     constexpr std::array rooms{
@@ -317,6 +335,7 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
             maps.surface.bind(m);
             m.emissiveTexture=maps.emission;
             m.normalScale=response.normal;
+            m.detail=response.detail;
             m.indirectSpecular=response.environmentSpecular;
             m.occlusionStrength=response.occlusion;
             m.emissive={response.nightRadiance,response.nightRadiance,response.nightRadiance,1};

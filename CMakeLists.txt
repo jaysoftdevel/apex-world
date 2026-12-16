@@ -1,5 +1,6 @@
 add_library(relay-world STATIC
     src/airport/air_traffic.cpp
+    src/airport/races.cpp
     src/city/airport.cpp
     src/city/beltway_access.cpp
     src/city/destination_sites.cpp
@@ -21,14 +22,18 @@ add_library(relay-world STATIC
     src/navigation.cpp
     src/navigation/road_routes.cpp
     src/open_world.cpp
+    src/railway.cpp
     src/roadside_audio.cpp
     src/scenery.cpp
     src/scenery/advertising.cpp
     src/scenery/airport.cpp
     src/scenery/airport_aircraft.cpp
+    src/scenery/airport_businesses.cpp
+    src/scenery/airport_landmarks.cpp
     src/scenery/airport_parking.cpp
     src/scenery/airport_runways.cpp
     src/scenery/airport_terminals.cpp
+    src/scenery/airport_wayfinding.cpp
     src/scenery/architecture_materials.cpp
     src/scenery/art.cpp
     src/scenery/bridge_structure.cpp
@@ -43,6 +48,7 @@ add_library(relay-world STATIC
     src/scenery/country_vegetation.cpp
     src/scenery/dealerships.cpp
     src/scenery/direction_signs.cpp
+    src/scenery/entries.cpp
     src/scenery/fuel_station.cpp
     src/scenery/garage_workshop.cpp
     src/scenery/highway.cpp
@@ -53,6 +59,10 @@ add_library(relay-world STATIC
     src/scenery/junctions.cpp
     src/scenery/landmarks.cpp
     src/scenery/material_upload.cpp
+    src/scenery/metro.cpp
+    src/scenery/metro_materials.cpp
+    src/scenery/metro_stations.cpp
+    src/scenery/metro_vehicles.cpp
     src/scenery/monument_lights.cpp
     src/scenery/neighborhood_models.cpp
     src/scenery/outer_landmarks.cpp
@@ -60,6 +70,7 @@ add_library(relay-world STATIC
     src/scenery/parcel_access.cpp
     src/scenery/props.cpp
     src/scenery/recreation_parks.cpp
+    src/scenery/residential_yards.cpp
     src/scenery/road_signs.cpp
     src/scenery/road_surface.cpp
     src/scenery/safehouse.cpp
@@ -83,6 +94,7 @@ add_library(relay-world STATIC
     src/scenery/workshop_interior_equipment.cpp
     src/scenery/workshop_interiors.cpp
     src/scenery/workshop_rooms.cpp
+    src/scenery/world_lettering.cpp
     src/surface_maps.cpp
     src/track.cpp
     src/world_weather.cpp)

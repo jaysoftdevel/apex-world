@@ -17,7 +17,7 @@ void buildSlopedRoof(Art& a,float w,float d,float h,Finish wall,Color coat,unsig
     const V3 across=plan.across?V3{0,0,-1}:V3{1,0,0};
     const bool seams=plan.form==RoofForm::Sawtooth || plan.form==RoofForm::Shed || plan.form==RoofForm::Butterfly;
     const auto tile=seams?StandingSeamRoof:plan.form==RoofForm::Gambrel?TerracottaRoof:
-        trim?std::array{RoofTile,TerracottaRoof,RoofTile,StandingSeamRoof}[seed%4u]:RoofTile;
+        trim?std::array{SuburbanShingles,TerracottaRoof,RoofTile,StandingSeamRoof}[seed%4u]:SuburbanShingles;
     const Color slate=tile==TerracottaRoof?Color{.94f,.81f,.72f,1}:Color{.70f,.75f,.79f,1};
     const auto mesh=[&](Finish slot)->MeshBuilder& { return silhouette?*silhouette:a.bucket[slot]; };
     const auto plane=[&](V3 p,V3 q,V3 r,V3 s) {

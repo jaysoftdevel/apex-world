@@ -9,7 +9,10 @@ void buildAirport(Art&,const CityLayout&);
 void airportTerminals(Art&);
 void airportAircraft(Art&);
 void airportParking(Art&);
+void airportBusinesses(Art&);
+void airportLandmarks(Art&);
 void airportRunways(Art&);
+void airportWayfinding(Art&,const CityLayout&);
 
 namespace airfield {
 
@@ -26,6 +29,7 @@ void stripe(Art&,float x,float z,float w,float d,Color,float y=airport::grade+pa
 void boxWithCollision(Art&,Finish,V3 center,V3 size,Color color={});
 void sign(Art&,std::string_view,V3 center,float width,float height,float textSize,bool facingSouth=true);
 void downlight(Art&,V3 position,float span,float lumens,float reach,float kelvin);
+void scenicSpot(Art&,V3 position,V3 target,float lumens,float reach,float kelvin);
 
 } // namespace airfield
 } // namespace relay::scenery

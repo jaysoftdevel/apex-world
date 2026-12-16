@@ -11,11 +11,9 @@
 namespace relay::city_detail {
 
 float terrainProfile(float x,float z) {
-    const auto& site=airport::boundary;
     const auto local=airport::toLocal({x,0.f,z});
-    const float dx=std::max({0.f,site.west-local.x,local.x-site.east});
-    const float dz=std::max({0.f,site.south-local.z,local.z-site.north});
-    if (dx==0.f && dz==0.f) return airport::grade;
+    const float distance=airport::siteGradeDistance(local);
+    if (distance==0.f) return airport::grade;
     const float hills=smooth((std::abs(x)-1020.f)/780.f);
     const float southernRise=smooth((-z-440.f)/870.f);
     const float radiusSquared=x*x+z*z;
@@ -34,8 +32,7 @@ float terrainProfile(float x,float z) {
         const float grading=(1.f-smooth((interchange-140.f)/220.f))*(1.f-smooth(distanceFromFormation/190.f));
         terrain=rf::mix(terrain,airport::grade,grading);
     }
-    if (dx>300.f || dz>300.f) return terrain;
-    const float distance=std::hypot(dx,dz);
+    if (distance>=300.f) return terrain;
     const float transition=232.f+38.f*std::sin(x*.0041f+z*.0033f);
     return rf::mix(airport::grade,terrain,smooth(distance/transition));
 }

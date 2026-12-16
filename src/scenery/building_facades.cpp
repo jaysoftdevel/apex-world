@@ -313,7 +313,7 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
     const float walls=base+floor*float(podium);
     const auto frontGrid=facadeGrid(w,kind,seed);
     if (!detail) {
-        a.cube(FoundryStone,{0,(base-design.foundation)*.5f,0},{w+.13f,base+design.foundation,d+.13f},
+        a.cube(BuildingPlinth,{0,(base-design.foundation)*.5f,0},{w+.13f,base+design.foundation,d+.13f},
             colored(c,.74f));
         a.obstacle({0,(walls-design.foundation)*.5f,0},{w,walls+design.foundation,d});
         if (w>=10.f && d>=9.f && walls>=6.f) {

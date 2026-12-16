@@ -98,7 +98,13 @@ constexpr std::array<TrackInfo,venueCount> names{{
     {"South Granary Sprint","Sprint","Granary Crossroad and Orchard Road","Start on the crossroad and finish on the approach to Orchard Road.",
         {.40f,.87f,.95f,1},1,EventType::Sprint,street|sport|pro,1,9},
     {"Moor Gate Sprint","Sprint","Moorland and the west marshes","Fast rural links give way to the tight turns of Moor Road.",
-        {.38f,.84f,.99f,1},1,EventType::Sprint,street|sport|pro,2,12}
+        {.38f,.84f,.99f,1},1,EventType::Sprint,street|sport|pro,2,12},
+    {"Runway 12R Sprint","Sprint","Closed airport runway","Race along the southern runway from a dedicated starting grid.",
+        {.38f,.86f,1.f,1},1,EventType::Sprint,street|sport|pro,1,10},
+    {"Runway 30R Half Mile","Drag","Closed airport runway","An eight-lane half mile with a long braking zone past the finish.",
+        {1.f,.65f,.34f,1},1,EventType::Drag,sport|pro|elite,6,20},
+    {"Control Tower Circuit","Circuit","Runways and taxiways","Link both runways with tight turns on the perimeter taxiways.",
+        {.67f,.94f,.49f,1},2,EventType::Circuit,sport|pro|elite,4,18}
 }};
 constexpr std::array<SurfaceSpec, 8> surfaces{{
     {1.14f,.013f,0,.108f,.115f,.79f,"Asphalt"}, {.84f,.016f,0,.127f,.136f,.63f,"Wet asphalt"},
@@ -219,7 +225,8 @@ void Track::buildStreetCourse() {
 }
 
 Track::Track(Venue venue) : venue_(venue) {
-    if (mixedCourse()) buildMixedCourse();
+    if (airportRace(venue)) buildAirportCourse();
+    else if (mixedCourse()) buildMixedCourse();
     else if (venue==Venue::BeltwayCircuit || venue==Venue::InnerBeltwayCircuit || venue==Venue::BeltwayStaging)
         buildMotorwayCourse(0u);
     else if (venue==Venue::CrossCitySprint) buildMotorwayCourse(2u);

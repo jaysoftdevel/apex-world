@@ -14,7 +14,7 @@ namespace relay {
 
 enum class SceneryLayer {
     Main, SurfaceDetail, Clutter, ArchitectureDetail, CloseDetail, Advertising, VegetationDetail, Billboard, PublicSpace,
-    Buildings, Skyline
+    Buildings, Skyline, Infrastructure
 };
 enum class ReflectiveSurface { None, StreetFilm, Asphalt, Pools, Waterway };
 enum class RoadsideLod { None, Mast, Bench, Bin, Count };
@@ -133,6 +133,11 @@ struct MonumentSpot {
     gfx::Light light;
     bool accent{};
 };
+struct MetroMeshPart {
+    gfx::MeshId mesh;
+    gfx::Material material;
+    bool marker{};
+};
 struct IndustrialChimney {
     V3 outlet;
     float radius,phase;
@@ -168,7 +173,7 @@ struct WorldArt {
     std::vector<unsigned> visibilityRoots;
     std::vector<unsigned> planarWaterBatches;
     SceneVisibility facadeVisibility,lampVisibility,walkwayLightVisibility,monumentLightVisibility,
-        signalVisibility,fixtureVisibility,airportLampVisibility;
+        signalVisibility,fixtureVisibility,airportLampVisibility,airportSpotVisibility,entryLightVisibility;
     std::vector<OpaqueFacade> opaqueFacades;
     std::vector<gfx::Light> lights;
     std::vector<ParkingBay> parkingBays;
@@ -176,12 +181,18 @@ struct WorldArt {
     std::vector<float> streetLightOverlapGain;
     std::vector<IntersectionLamp> intersectionLamps;
     std::vector<unsigned> walkwayLights;
+    std::vector<unsigned> entryLights;
     std::vector<unsigned> roadsideLightOwners;
     std::vector<unsigned> fuelLights;
     std::vector<unsigned> hotelEntranceLights;
     std::vector<unsigned> fixtureLights;
     std::vector<unsigned> airportFixtureLights;
     std::vector<airport::Lamp> airportLamps;
+    std::vector<gfx::Light> airportSpots;
+    unsigned airportGuideSigns{};
+    unsigned parkingEntrySigns{},buildingEntryLights{};
+    std::array<std::array<std::vector<MetroMeshPart>,2>,2> metroCars;
+    unsigned metroStations{},metroPiers{};
     gfx::MeshId airportBoom{},aircraftGear{},jetwaySleeve{};
     std::array<gfx::MeshId,2> aircraftModels{};
     std::vector<gfx::Light> highwaySignLights;
@@ -207,7 +218,7 @@ struct WorldArt {
     std::vector<SidewalkWalk> sidewalkWalks;
     gfx::Environment environment;
     gfx::EnvironmentId sunset;
-    unsigned buildings{}, outerBuildings{}, towers{}, highRises{}, refinedFronts{};
+    unsigned buildings{}, outerBuildings{}, towers{}, highRises{}, refinedFronts{}, residentialYards{};
     std::array<unsigned,10> buildingRoofForms{};
     unsigned steppedTowers{};
     uint16_t roomBackdropStyles{};
@@ -243,7 +254,8 @@ public:
     ~CityBuild();
     WorldArt& world();
     std::size_t pendingClusters() const;
-    bool advance(V3 eye,std::span<const V3> ahead,const rf::CullingFrustum* textureGuard=nullptr);
+    bool advance(V3 eye,std::span<const V3> ahead,const rf::CullingFrustum* textureGuard=nullptr,
+                 float frameSeconds=1.f/60.f);
     void warm(V3 center,float radius,const LoadingProgress& loading={});
 
 private:

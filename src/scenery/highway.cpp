@@ -213,7 +213,7 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                     span(MotorwayPaint,a,b,{median-.087f,median+.087f},{median-.087f,median+.087f},highwayPaintLift,amber);
                 }
             }
-            if (i%16==0) art.flush();
+            if (i%16==0) art.flush(SceneryLayer::Infrastructure);
         }
         if (section.mainline() && !section.ring()) {
             for (const bool start:{true,false}) {
@@ -233,7 +233,7 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                 }
             }
         }
-        art.flush();
+        art.flush(SceneryLayer::Infrastructure);
         if (section.mainline()) {
             const float lanePitch=dashPitch(13.f);
             for (unsigned dash=0;3.f+float(dash)*lanePitch<section.length()-4.8f;++dash) {
@@ -397,7 +397,7 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                     {drainage(a,aJoint),drainage(b,bJoint),drainage(c,bJoint),drainage(d,aJoint)},
                     {firstNormal,lastNormal,lastNormal,firstNormal});
             }
-            if (n%16u==0u) art.flush();
+            if (n%16u==0u) art.flush(SceneryLayer::Infrastructure);
         }
         if (!wall.closed)
             for (const bool start:{true,false}) {
@@ -416,7 +416,7 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                     draw(face,.88f,uv,runOff,{});
                 }
             }
-        art.flush();
+        art.flush(SceneryLayer::Infrastructure);
     }
 
     // Repeat arrows over the full approach lane, aligned to the travel direction.

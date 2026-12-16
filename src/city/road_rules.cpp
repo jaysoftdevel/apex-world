@@ -4,11 +4,17 @@
 namespace relay {
 unsigned streetSpeedLimitKph(const CityLayout& city,V3 position) {
     constexpr airport::Rectangle checkpoint{1065,airport::controlRoadZ-12.f,1220,airport::controlRoadZ+12.f};
-    constexpr airport::Rectangle southCheckpoint{airport::southGateX-12.f,2228.f,airport::southGateX+12.f,2326.f};
+    constexpr airport::Rectangle southCheckpoint{airport::southGateX-7.5f,airport::southGateZ-16.f,
+        airport::southGateX+7.5f,airport::southGateZ+15.f};
     const auto local=airport::toLocal(position);
     if (checkpoint.contains(local) || southCheckpoint.contains(local)) return 15u;
-    if (airport::reservesParkway(position,-5.f) && rf::flatDistance(position,airport::parkwayStart)>85.f)
-        return 90u;
+    if (airport::reservesParkway(position,-5.f)) {
+        const auto nearest=city.nearestRoad(position);
+        if (const auto& road=city.streets()[nearest.street]; road.airportExpress &&
+            std::abs(road.project(position).offset)<road.halfWidth+.80f) {
+            return city.junctions()[road.junctions[0]].motorwayFork && nearest.along<130.f?55u:90u;
+        }
+    }
     if (airport::contains(position)) return 30u;
     return city.insideBeltway(position)?50u:80u;
 }

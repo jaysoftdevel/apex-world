@@ -22,8 +22,7 @@ struct Rectangle {
 };
 
 inline constexpr std::string_view name="Glassport International Airport";
-inline constexpr Rectangle boundary{1120,2250,3660,3650};
-inline constexpr V3 layoutOrigin=boundary.center(), worldOrigin{3010.f,0.f,3210.f};
+inline constexpr V3 layoutOrigin{2390.f,0.f,2950.f}, worldOrigin{3010.f,0.f,3210.f};
 inline constexpr float orientation=rf::pi/6.f;
 constexpr V3 worldDirection(V3 v) { return {.8660254038f*v.x+.5f*v.z,v.y,-.5f*v.x+.8660254038f*v.z}; }
 constexpr V3 toWorld(V3 v) {
@@ -34,7 +33,6 @@ constexpr V3 toLocal(V3 v) {
     const float x=v.x-worldOrigin.x,z=v.z-worldOrigin.z;
     return {layoutOrigin.x+.8660254038f*x-.5f*z,v.y,layoutOrigin.z+.5f*x+.8660254038f*z};
 }
-constexpr bool contains(V3 position,float margin=0.f) { return boundary.contains(toLocal(position),margin); }
 constexpr std::array<V3,4> worldCorners(Rectangle area) {
     auto corners=area.corners();
     for (auto& vertex:corners) vertex=toWorld(vertex);
@@ -48,6 +46,42 @@ inline constexpr float grade=24.f;
 inline constexpr float pavementLift=.080f;
 inline constexpr float controlRoadZ=2440.f;
 inline constexpr float airsideFenceZ=2748.f;
+inline constexpr float airsideWest=1136.f,airsideEast=3604.f;
+inline constexpr float westGateX=1170.5f,southGateZ=2421.5f;
+inline constexpr float checkpointClearance=7.15f;
+inline constexpr float terminalDropoffZ=2593.f;
+inline constexpr Rectangle passengerPrecinct{1480,2612,2408,airsideFenceZ};
+inline constexpr float publicParkingZ=2394.f,residentialSetback=200.f;
+inline constexpr float hotelDriveZ=2380.6f,hotelDriveHalfWidth=3.45f;
+inline constexpr float eventDriveZ=2370.5f,eventDriveEast=3176.f,eventDriveWest=3031.f;
+inline constexpr Rectangle aviationGallery{3052.f,2292.f,3159.f,2343.f};
+inline constexpr V3 compassPlaza{1946.f,0.f,2351.f};
+inline constexpr Rectangle galleryForecourt{
+    aviationGallery.west-11.f,aviationGallery.south-3.f,aviationGallery.east+11.f,eventDriveZ-5.50f};
+inline constexpr std::string_view galleryName="Glassport Aviation Gallery",plazaName="Compass Plaza";
+inline constexpr std::string_view raceCheckInRoad="Aviation Gallery Race Check-in";
+// All positions are in the airport's local coordinate frame.
+inline constexpr std::array outline{
+    V3{1270,0,2250},V3{1580,0,2260},V3{1810,0,2265},V3{2035,0,2282},V3{2235,0,2260},
+    V3{2470,0,2257},V3{2840,0,2250},V3{3110,0,2275},V3{3370,0,2294},V3{3515,0,2365},
+    V3{3600,0,2520},V3{airsideEast,0,airsideFenceZ},V3{3618,0,2990},V3{3635,0,3200},V3{3598,0,3486},
+    V3{3517,0,3600},V3{3200,0,3624},V3{2770,0,3596},V3{2480,0,3630},V3{2135,0,3618},
+    V3{1760,0,3605},V3{1478,0,3645},V3{1250,0,3625},V3{1150,0,3525},V3{1127,0,3200},
+    V3{1138,0,2990},V3{airsideWest,0,airsideFenceZ},V3{1124,0,2440},V3{1174,0,2318}
+};
+inline constexpr Rectangle siteBounds{1124,2250,3635,3645};
+inline constexpr Rectangle accessZone{westGateX,southGateZ,3348.f,airsideFenceZ};
+inline constexpr auto worldOutline=[] {
+    auto points=outline;
+    for (auto& vertex:points) vertex=toWorld(vertex);
+    return points;
+}();
+
+bool contains(V3 position,float margin=0.f);
+bool siteIntersects(V3 from,V3 to,float margin);
+float siteGradeDistance(V3 local);
+bool vehicleAccess(V3 position,bool authorized);
+float parkingDriveWeight(V3 position);
 inline constexpr std::array approachAlignment{
     V3{458,0,3102}, V3{774,0,3190}, V3{1120,0,3325}, V3{1403,0,3519}, toWorld({1090,0,controlRoadZ})
 };
@@ -62,6 +96,7 @@ inline constexpr std::array perimeterAlignment{
 };
 inline constexpr float southGateX=2340.f;
 inline constexpr V3 parkwayStart{1260.f,0.f,2188.f};
+inline constexpr V3 parkwayCurveEnd{1455.f,0.f,2422.f};
 inline constexpr V3 parkwayEnd=toWorld(visitorApproach);
 bool reservesParkway(V3 point,float margin);
 inline constexpr unsigned interchange=35u;
@@ -77,6 +112,21 @@ inline constexpr std::array garages{
     ParkingGarage{{2700,2285,2876,2377},{2779,2377,2797,2388},"P3 LONG STAY"}
 };
 inline constexpr auto parking=garages.front().building;
+enum class Business { Hotel, Motel, Rental, Shops };
+struct BusinessSite {
+    Rectangle building;
+    std::string_view name;
+    Business use;
+    unsigned floors;
+    constexpr bool hasDriveThrough() const { return use==Business::Hotel || use==Business::Motel; }
+};
+inline constexpr std::array businesses{
+    BusinessSite{{1454,2314,1558,2363},"GLASSPORT TERMINAL HOTEL",Business::Hotel,8},
+    BusinessSite{{1615,2335,1700,2367},"RUNWAY MOTOR LODGE",Business::Motel,2},
+    BusinessSite{{1971,2326,2081,2358},"HARBOR CAR RENTAL",Business::Rental,1},
+    BusinessSite{{2110,2331,2263,2363},"TERMINAL MARKET WALK",Business::Shops,2},
+    BusinessSite{{2900,2329,2992,2364},"THE AIRPORT TERRACE",Business::Hotel,6}
+};
 inline constexpr Rectangle terminalA{1588,2653,1812,2718};
 inline constexpr Rectangle terminalB{2120,2656,2300,2718};
 inline constexpr float taxiSpine=2945.f,apronSpine=2884.f;

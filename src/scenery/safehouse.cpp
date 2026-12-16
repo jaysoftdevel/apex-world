@@ -173,6 +173,26 @@ void safehouseExterior(Art& art,const CityLayout& city,const GarageSite& site,bo
     art.art.lights.push_back(stripLight({cottageX+.74f,sill+2.05f,front+.18f},{0,-1,.37f},{.07f,0,0},.05f,
         185.f,5.8f,.39f,.99f,gfx::lightColorTemperature(3000.f)));
     surface(FoundryPaving,cottageX-.65f,cottageX+.65f,site.apron-.30f,front+1.56f,.035f,stone);
+    const float backBoundary=-GarageSite::homeLotDepth+.06f;
+    const auto lawnTint=Color{.86f,.91f,.80f,1.f};
+    for (const float side:{-1.f,1.f}) {
+        const float left=cottageX+std::min(.96f*side,3.8f*side),right=cottageX+std::max(.96f*side,3.8f*side);
+        const float frontBoundary=std::min(front+4.0f,site.apron-.50f);
+        if (frontBoundary>front+.27f)
+            surface(Lawn,left,right,frontBoundary,front+.18f,.029f,lawnTint);
+        surface(Lawn,left,right,rear-.07f,backBoundary,.029f,lawnTint);
+    }
+    surface(YardPavers,cottageX-1.08f,cottageX+1.08f,rear-.06f,backBoundary,.041f,stone);
+    for (const float x:{cottageX-2.52f,cottageX+2.52f}) {
+        const float z=(rear+backBoundary)*.5f;
+        const auto at=site.at(x,z);
+        const float floor=city.elevation(at.x,at.z)-site.door.y;
+        art.cube(YardCedar,{x,floor+.22f,z},{1.78f,.40f,.60f},cedar);
+        art.cube(YardMulch,{x,floor+.43f,z},{1.63f,.016f,.48f});
+        for (const float offset:{-.47f,.03f,.50f})
+            art.bucket[HedgeLeaves].add(art.crown,rf::compose({x+offset,floor+.57f,z},{},{.41f,.34f,.39f}),
+                {.62f,.72f,.48f,1.f});
+    }
 }
 
 WorldArt buildSafehouseShowroom(gfx::Renderer& renderer) {

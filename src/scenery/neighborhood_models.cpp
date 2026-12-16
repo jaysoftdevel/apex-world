@@ -39,7 +39,7 @@ void neighborhoodBuilding(Art& a,float width,float depth,const BuildingDesign& d
     constexpr float base=BuildingDesign::base;
     const float height=design.height();
     const auto coat=design.color;
-    a.cube(compact?Roof:FoundryStone,{0,(base-design.foundation)*.5f,0},
+    a.cube(BuildingPlinth,{0,(base-design.foundation)*.5f,0},
         {width+.08f,base+design.foundation,depth+.08f},colored(coat,.75f));
     a.obstacle({0,(height-design.foundation)*.5f,0},{width,height+design.foundation,depth});
     for (unsigned side=0;side<4u;++side) {

@@ -123,8 +123,8 @@ PreparedFinish registerFinish(Art& art,FinishTexture request,FinishMipmaps sourc
         if (format==gfx::TextureBlocks::None) blocks.clear();
         // Share a readable window layout across the city before driving starts. The renderer
         // still caps the base mip to the selected quality and streams finer material detail.
-        const int baseEdge=request.occupancy.columns && (channel==0 || channel==3)?
-            std::max(request.coarseEdge,128):request.coarseEdge;
+        const int baseEdge=request.occupancy.columns && channel==0?std::max(request.coarseEdge,512):
+            request.occupancy.columns && channel==3?std::max(request.coarseEdge,128):request.coarseEdge;
         const auto texture=art.uploadToRenderer([&](auto& renderer) {
             return renderer.stageTextureMips(edge,edge,std::move(levels),channel==0,format,
                 baseEdge,std::move(blocks));

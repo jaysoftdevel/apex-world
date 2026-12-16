@@ -298,6 +298,7 @@ CityLayout::CityLayout() : cells_(columns*rows) {
             streetBounds_.hi.z=std::max(streetBounds_.hi.z,station.center.z+edge);
         }
     }
+    railway_.build(*this);
 }
 
 const CityLayout& cityLayout() {
@@ -345,7 +346,8 @@ std::span<const unsigned> CityLayout::route(Venue venue) const {
     case Venue::BeltwayCircuit: case Venue::CrossCitySprint: case Venue::NorthSouthStaging:
     case Venue::NorthfieldsInterchangeCircuit: case Venue::MarketToMeadowSprint: case Venue::BeltwayStaging:
     case Venue::InnerBeltwayCircuit: case Venue::NorthLinkSprint: case Venue::HarborInterchangeCircuit:
-    case Venue::OrchardExchangeSprint: return {};
+    case Venue::OrchardExchangeSprint: case Venue::RunwayTwelveSprint: case Venue::RunwayThirtyDrag:
+    case Venue::TowerCircuit: return {};
     case Venue::Count: break;
     }
     throw std::invalid_argument("Unknown Glassport route");

@@ -32,6 +32,7 @@ void sidewalkFixture(Art& art,const CityLayout& city,const CityStreet& street,fl
 StreetLampMeshes streetLampMeshes(Art& art);
 void streetLaneMarkings(Art&,const CityLayout&,const CityStreet&,unsigned id);
 void throughJunctionMarkings(Art&,const CityLayout&,unsigned junction);
+void airportForkMarkings(Art&,const CityLayout&,unsigned junction);
 void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigned id,const StreetLampMeshes& lamps);
 void junctionMesh(Art& art,const CityLayout& city,unsigned index);
 void junctionStreetLights(Art& art,const CityLayout& city,const StreetLampMeshes& lamps);

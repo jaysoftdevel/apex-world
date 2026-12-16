@@ -1,5 +1,4 @@
 #include "art.hpp"
-#include "mesh_lettering.hpp"
 #include "skyline_windows.hpp"
 
 #include <algorithm>
@@ -229,7 +228,7 @@ void Art::roadsideLight(gfx::Light light,unsigned appearance,bool streetLamp) {
 }
 
 unsigned Art::buildingTile(V3 position) {
-    constexpr float tileSize=128.f;
+    constexpr float tileSize=96.f;
     const auto key=std::pair{int(std::floor(position.x/tileSize)),int(std::floor(position.z/tileSize))};
     const auto [it,inserted]=buildingTiles_.try_emplace(key,unsigned(art.buildingLods.size()));
     if (inserted) {
@@ -252,7 +251,6 @@ void Art::finishBuildingLods() {
     material.roughness=.91f;
     // The resident shell also blocks sunlight while the full building meshes stream in.
     material.castLocalShadow=false;
-    material.receiveShadow=false;
     if (!buildingSilhouettes_.empty()) {
         const auto mask=makeSkylineWindowMask();
         material.emissiveTexture=uploadToRenderer([&](auto& renderer) {
@@ -292,10 +290,12 @@ gfx::Material Art::buildingMaterial(unsigned slot) const {
     const auto& finishMaps=finish[material.metallic>.30f?PressedSteel:LimeRender];
     material.albedoTexture=finishMaps.albedoTexture;
     material.normalTexture=finishMaps.normalTexture;
+    material.ormTexture=finishMaps.ormTexture;
     material.normalScale=material.metallic>.30f?.19f:.40f;
     material.projection=finishMaps.projection;
     material.textureScale=finishMaps.textureScale;
     material.detail=finishMaps.detail;
+    material.macroVariation=finishMaps.macroVariation;
     return material;
 }
 
@@ -313,23 +313,24 @@ void Art::upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool i
     const unsigned materialFinish=i==MotorwayPaint?unsigned(RoadPaint):i;
     auto m=layer==SceneryLayer::Buildings || layer==SceneryLayer::ArchitectureDetail || buildingLod!=~0u?
         buildingMaterial(materialFinish):finish[materialFinish];
-    if (type==SceneryLayer::SurfaceDetail && (i==CastIron || i==Charcoal)) {
+    const auto ink=letterSource(i);
+    if (type==SceneryLayer::SurfaceDetail && (ink==CastIron || ink==Charcoal)) {
         m.castShadow=false;
-        m.depthBias=i==CastIron?2.f:3.f;
+        m.depthBias=ink==CastIron?2.f:3.f;
     }
     if (type==SceneryLayer::CloseDetail || type==SceneryLayer::PublicSpace) m.castShadow=false;
     const bool fixture=m.emissive.r>0.f || m.emissive.g>0.f || m.emissive.b>0.f;
     const float fromStart=std::hypot(std::max({lo.x-startingDistrict.x,0.f,startingDistrict.x-hi.x}),
         std::max({lo.z-startingDistrict.z,0.f,startingDistrict.z-hi.z}));
-    const bool structural=type==SceneryLayer::Main || type==SceneryLayer::Buildings;
+    const bool structural=type==SceneryLayer::Main || type==SceneryLayer::Buildings ||
+        type==SceneryLayer::Infrastructure;
     // Authored buildings have no interchangeable shell. Keep those structures resident.
-    const bool hasFallback=type!=SceneryLayer::Buildings || buildingLod!=~0u;
+    const bool hasFallback=type==SceneryLayer::Main || buildingLod!=~0u;
     const bool distantStructure=deferred && structural && hasFallback && !indexTerrain &&
         i!=CityAsphalt && fromStart>235.f;
-    // Near-camera pavement overlays start staged even in the directly generated terrain tiles.
-    // Keep motorway lane guidance resident with the deck, including during upload pressure.
+    // Keep navigation-critical pavement paint resident with the road surface.
     const bool stream=(clusterBatches || i==RoadRepair) && (distantStructure || !structural) &&
-        i!=MotorwayPaint && i!=StandingWater && i!=HarborWater;
+        materialFinish!=RoadPaint && i!=StandingWater && i!=HarborWater;
     if (stream && vertices.size()>stagedVertices) {
         for (std::size_t offset=0;offset<vertices.size();offset+=stagedVertices) {
             const auto first=vertices.begin()+offset;
@@ -363,7 +364,7 @@ void Art::upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool i
     }
     art.batches.push_back({handle,m,(lo+hi)*.5f,(hi-lo)*.5f,{},detailRange,type,reflection,0.f,fixture,stream});
     art.batches.back().buildingLod=buildingLod;
-    art.batches.back().lampDiffuser=i==WarmDiffuser || i==NeutralDiffuser || i==CoolDiffuser;
+    art.batches.back().lampDiffuser=ink==WarmDiffuser || ink==NeutralDiffuser || ink==CoolDiffuser;
     art.batches.back().ledDisplay=(i>=ShopLed && i<=AdLedQuay) ||
         (i>=BillboardLed && i<=BillboardLedQuay) || i==FuelDiffuser;
     art.batches.back().facadeAtlas=facadeAtlas(i);
@@ -393,15 +394,14 @@ void Art::flush(SceneryLayer layer,bool terrainTile,unsigned buildingLod) {
         auto& v=bucket[i].vertices;
         if (v.empty())
             continue;
-        if (i==MotorwayPaint && clusterBatches) {
-            // Solid lines, dashes and merge symbols are emitted in separate passes.
-            // Share their buffer within each cell while keeping bounds local to the road.
-            constexpr float paintCellSize=128.f;
+        const bool roadPaint=(i==MotorwayPaint || i==RoadPaint) && layer==SceneryLayer::Main;
+        if (clusterBatches && (roadPaint || layer==SceneryLayer::Infrastructure)) {
+            // Merge road chunks across the construction passes, including adjoining streets.
+            const float cell=i==MotorwayPaint?160.f:224.f;
             for (std::size_t n=0;n<v.size();n+=3u) {
                 const auto center=(v[n].p+v[n+1u].p+v[n+2u].p)/3.f;
-                auto& cell=clusters[{int(std::floor(center.x/paintCellSize)),int(std::floor(center.z/paintCellSize)),
-                    layer,i,buildingLod}];
-                cell.insert(cell.end(),v.begin()+n,v.begin()+n+3u);
+                auto& section=roadClusters_[{int(std::floor(center.x/cell)),int(std::floor(center.z/cell)),layer,i}];
+                section.insert(section.end(),v.begin()+n,v.begin()+n+3u);
             }
             v.clear();
             continue;
@@ -447,6 +447,15 @@ void Art::finishClusters() {
     while (!clusters.empty()) finishClusterBatch();
 }
 
+void Art::finishRoadMeshes() {
+    while (!roadClusters_.empty()) {
+        if (loadHeartbeat) loadHeartbeat();
+        auto entry=roadClusters_.extract(roadClusters_.begin());
+        const auto [low,high]=limits(entry.mapped());
+        upload(entry.mapped(),std::get<3>(entry.key()),std::get<2>(entry.key()),low,high);
+    }
+}
+
 void Art::indexStreetWalks() {
     const auto add=[&](const MapStreetAccess& walk) {
         for (int x=walkCell(std::min(walk.door.x,walk.sidewalk.x));x<=walkCell(std::max(walk.door.x,walk.sidewalk.x));++x) {
@@ -484,16 +493,6 @@ District districtAt(const CityLayout& city,V3 p) {
     if (p.x>-335.f) return District::Civic;
     if (p.z<7.f || city.waterDistance(p.x,p.z)<58.f) return District::Foundry;
     return District::Westbank;
-}
-
-void lettering(Art& a,Finish slot,std::string_view text,V3 center,V3 right,V3 up,float size,Color col) {
-    right=rf::normalized(right)*size;
-    up=rf::normalized(up)*size;
-    const V3 normal=rf::normalized(rf::cross(right,up));
-    const auto at=[&](float x,float y) { return center+right*x+up*y; };
-    art::stencilRuns(text,[&](float left,float right,float top,float bottom) {
-        a.bucket[slot].quad(at(left,top),at(right,top),at(right,bottom),at(left,bottom),col,normal);
-    });
 }
 
 float pattern(float x,float y,int frequency,uint32_t seed) {

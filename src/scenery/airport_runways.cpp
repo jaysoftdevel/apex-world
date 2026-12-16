@@ -60,6 +60,10 @@ void apron(Art& a,Rectangle area) {
         a.cube(AnodizedTrim,point(x+23.f,stand-30.f,5.25f),{.27f,10.5f,.27f},steel);
         boxWithCollision(a,BoardConcrete,point(x+23.f,stand-30.f,.40f),{.77f,.8f,.77f},concrete);
         downlight(a,point(x+23.f,stand-30.f,10.67f),2.6f,3500.f,31.f,4090.f);
+        a.beam(BridgeSteel,point(x+23.f,stand-30.f,10.33f),
+            point(x+23.f,stand-28.49f,10.33f),.17f,.20f,steel);
+        scenicSpot(a,point(x+23.f,stand-28.46f,10.31f),point(x+17.f,stand-5.f),
+            2480.f,40.f,4050.f);
     }
     a.flush();
 }

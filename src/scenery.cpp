@@ -3,10 +3,12 @@
 #include "scenery/airport_art.hpp"
 #include "scenery/city_queue.hpp"
 #include "scenery/city_destinations.hpp"
+#include "scenery/entries.hpp"
 #include "scenery/facilities.hpp"
 #include "scenery/furniture.hpp"
 #include "scenery/landmarks.hpp"
 #include "scenery/materials.hpp"
+#include "scenery/metro.hpp"
 #include "scenery/parcels.hpp"
 #include "scenery/roads.hpp"
 #include "scenery/sign_atlas.hpp"
@@ -103,6 +105,7 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
     waterways(a,city);
     // Release the expanded road batches before generating the building and vegetation geometry.
     a.finishClusters();
+    a.finishRoadMeshes();
     setStage("Building Glassport's neighbourhoods",.50f);
     const auto lots=cityBlocks(a,city);
     buildCityDestinations(a,city);
@@ -129,6 +132,9 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
     orchardCircuit(a,city,world.track(Venue::Orchard));
     setStage("Building Glassport International Airport",.78f);
     buildAirport(a,city);
+    setStage("Building the Glassport Metro",.81f);
+    buildMetro(a,city);
+    buildingEntries(a,city);
     setStage("Adding street fixtures and landscaping",.82f);
     orchardRows(a,city,lots);
     countryTreeBelts(a,city,lots);
@@ -159,6 +165,7 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
     a.streetWalks.clear();
     setStage("Preparing scenery for rendering",.92f);
     a.finishClusters();
+    a.finishRoadMeshes();
     for (unsigned i=0;i<city.junctions().size();++i) {
         const auto& node=city.junctions()[i];
         if (node.streets.size()<3 || i%2u!=0u) continue;
@@ -211,7 +218,7 @@ struct CityBuild::Impl {
     CityVisuals deferred;
     Art art;
     CityVisuals::Grid::iterator active=deferred.cells.end();
-    const bool parallelPreparation=rf::availableHardwareThreads()>=4u;
+    const unsigned preparationThreads=std::clamp((rf::availableHardwareThreads()+2u)/3u,1u,3u);
     std::deque<std::future<PreparedMesh>> prepared;
     std::deque<std::future<TerrainTile>> preparingTerrain;
     std::optional<TerrainUpload> readyTerrain;
@@ -239,20 +246,20 @@ struct CityBuild::Impl {
 
     rf::Jobs& workers() {
         if (!preparationWorkers)
-            preparationWorkers=std::make_unique<rf::Jobs>(parallelPreparation?2u:1u);
+            preparationWorkers=std::make_unique<rf::Jobs>(preparationThreads);
         return *preparationWorkers;
     }
 
-    void publishPrepared() {
-        auto mesh=prepared.front().get();
-        prepared.pop_front();
+    void publishPrepared(std::deque<std::future<PreparedMesh>>::iterator ready) {
+        auto mesh=ready->get();
+        prepared.erase(ready);
         auto& batch=mesh.batch;
         art.upload(batch.vertices,batch.finish,batch.layer,mesh.low,mesh.high,false,batch.buildingLod,&mesh.indexed);
     }
 
     void stageCluster() {
         const auto vertices=art.clusters.begin()->second.size();
-        if (vertices<96u || vertices>Art::stagedVertices || !parallelPreparation) {
+        if (vertices<96u || vertices>Art::stagedVertices || preparationThreads==1u) {
             art.finishClusterBatch();
             return;
         }
@@ -308,7 +315,7 @@ struct CityBuild::Impl {
     }
 
     void warm(V3 center,float radius,const LoadingProgress& loading) {
-        while (!prepared.empty()) publishPrepared();
+        while (!prepared.empty()) publishPrepared(prepared.begin());
         while (readyTerrain || !preparingTerrain.empty()) {
             if (!readyTerrain) {
                 readyTerrain.emplace(TerrainUpload{preparingTerrain.front().get(),0u,{}});
@@ -359,10 +366,13 @@ std::size_t CityBuild::pendingClusters() const {
         std::size_t(state.readyTerrain.has_value());
 }
 
-bool CityBuild::advance(V3 eye,std::span<const V3> ahead,const rf::CullingFrustum* textureGuard) {
+bool CityBuild::advance(V3 eye,std::span<const V3> ahead,const rf::CullingFrustum* textureGuard,float frameSeconds) {
     auto& state=*impl_;
     const auto end=state.deferred.cells.end();
-    const auto deadline=std::chrono::steady_clock::now()+std::chrono::microseconds(1250);
+    using Clock=std::chrono::steady_clock;
+    // Keep work per second steadier at driving frame rates and bound the scheduling window.
+    const auto slice=std::chrono::microseconds(static_cast<int>(std::clamp(frameSeconds,.012f,.043f)*60000.f));
+    const auto deadline=Clock::now()+slice;
     const auto first=world().batches.size();
     if (!state.readyTerrain) {
         const auto ready=std::ranges::find_if(state.preparingTerrain,[](const auto& task) {
@@ -373,12 +383,18 @@ bool CityBuild::advance(V3 eye,std::span<const V3> ahead,const rf::CullingFrustu
             state.preparingTerrain.erase(ready);
         }
     }
-    for (unsigned i=0;i<2u && state.readyTerrain && std::chrono::steady_clock::now()<deadline;++i)
+    for (unsigned i=0;i<3u && state.readyTerrain && Clock::now()<deadline;++i)
         state.uploadTerrainStep();
-    while (!state.prepared.empty() && std::chrono::steady_clock::now()<deadline &&
-           state.prepared.front().wait_for(std::chrono::seconds(0))==std::future_status::ready)
-        state.publishPrepared();
-    if (state.active==end) {
+    while (!state.prepared.empty() && Clock::now()<deadline) {
+        const auto ready=std::ranges::find_if(state.prepared,[](const auto& task) {
+            return task.wait_for(std::chrono::seconds(0))==std::future_status::ready;
+        });
+        if (ready==state.prepared.end()) break;
+        state.publishPrepared(ready);
+    }
+    const bool stageTerrain=state.preparingTerrain.size()+unsigned(state.readyTerrain.has_value())<
+                            state.preparationThreads+1u;
+    if (state.active==end || stageTerrain) {
         constexpr float viewReach=1500.f,forecastReach=1150.f,firstPenalty=33.f,stepPenalty=15.f;
         V3 low{eye.x-viewReach,0.f,eye.z-viewReach},high{eye.x+viewReach,0.f,eye.z+viewReach};
         float reach=forecastReach-firstPenalty;
@@ -393,11 +409,15 @@ bool CityBuild::advance(V3 eye,std::span<const V3> ahead,const rf::CullingFrustu
         const auto cell=[](float metres) { return int(std::floor(metres/CityVisuals::cellSize)); };
         const int firstX=cell(low.x)-1,lastX=cell(high.x);
         const int firstZ=cell(low.z)-1,lastZ=cell(high.z);
-        float distance=std::numeric_limits<float>::max();
+        float distance=std::numeric_limits<float>::max(),terrainDistance=distance;
+        auto nextTerrain=end,nextJobs=end;
         for (auto cluster=state.deferred.cells.lower_bound({firstX,firstZ});
              cluster!=end && cluster->first.first<=lastX;++cluster) {
             const auto z=cluster->first.second;
             if (z<firstZ || z>lastZ) continue;
+            const bool canRunJobs=state.active==end && !cluster->second.jobs.empty();
+            const bool canPrepareTerrain=stageTerrain && !cluster->second.terrain.empty();
+            if (!canRunJobs && !canPrepareTerrain) continue;
             const float near=CityVisuals::distance(cluster->first,eye);
             float approach=std::numeric_limits<float>::max(),leadPenalty=firstPenalty;
             for (const auto point:ahead) {
@@ -408,33 +428,42 @@ bool CityBuild::advance(V3 eye,std::span<const V3> ahead,const rf::CullingFrustu
             const float offAxis=textureGuard && near>140.f &&
                 !CityVisuals::intersects(cluster->first,eye.y,*textureGuard)?72.f:0.f;
             const float score=std::min(near+offAxis,approach)-(cluster->second.critical?24.f:0.f);
-            if (score<distance) {
-                state.active=cluster;
+            if (canRunJobs && score<distance) {
+                nextJobs=cluster;
                 distance=score;
             }
+            if (canPrepareTerrain && score<terrainDistance) {
+                nextTerrain=cluster;
+                terrainDistance=score;
+            }
         }
-        // Fill distant visible cells only after the nearer view and road work.
-        if (state.active==end && textureGuard) state.active=state.deferred.nextReadAheadCell(eye,*textureGuard);
+        if (state.active==end) state.active=nextJobs;
+        if (state.active==end && textureGuard)
+            state.active=state.deferred.nextReadAheadCell(eye,*textureGuard,false);
+        if (nextTerrain==end && stageTerrain && textureGuard)
+            nextTerrain=state.deferred.nextReadAheadCell(eye,*textureGuard,true);
+        if (nextTerrain!=end) {
+            auto& cell=nextTerrain->second;
+            state.preparingTerrain.push_back(state.workers().submit(std::move(cell.terrain.front())));
+            cell.terrain.pop_front();
+            if (cell.terrain.empty() && cell.jobs.empty() && nextTerrain!=state.active)
+                state.deferred.cells.erase(nextTerrain);
+        }
     }
     if (state.active!=end) {
-        auto& terrain=state.active->second.terrain;
         auto& jobs=state.active->second.jobs;
-        if (!terrain.empty() && state.preparingTerrain.size()+unsigned(state.readyTerrain.has_value())<2u) {
-            state.preparingTerrain.push_back(state.workers().submit(std::move(terrain.front())));
-            terrain.pop_front();
-        }
-        for (unsigned i=0;i<48u && !jobs.empty() && std::chrono::steady_clock::now()<deadline;++i) {
+        for (unsigned i=0;i<48u && !jobs.empty() && Clock::now()<deadline;++i) {
             jobs.front()();
             jobs.pop_front();
         }
         if (jobs.empty()) {
             constexpr std::size_t maxPrepared=6;
             for (unsigned i=0;i<24u && !state.art.clusters.empty() && state.prepared.size()<maxPrepared;++i) {
-                if (std::chrono::steady_clock::now()>=deadline) break;
+                if (Clock::now()>=deadline) break;
                 state.stageCluster();
             }
-            if (state.art.clusters.empty() && terrain.empty()) {
-                state.deferred.cells.erase(state.active);
+            if (state.art.clusters.empty()) {
+                if (state.active->second.terrain.empty()) state.deferred.cells.erase(state.active);
                 state.active=end;
             }
         }

@@ -9,6 +9,11 @@ void junctionMesh(Art& art,const CityLayout& city,unsigned index) {
     const auto& node=city.junctions()[index];
     const auto& streets=city.streets();
     const float r=node.radius;
+    if (node.motorwayFork) {
+        airportForkMarkings(art,city,index);
+        art.flush();
+        return;
+    }
     if (node.streets.size()<3) {
         if (node.streets.size()==2u) throughJunctionMarkings(art,city,index);
         art.flush();

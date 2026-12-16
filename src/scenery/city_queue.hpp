@@ -63,7 +63,7 @@ struct CityVisuals {
         return guard.clip(footprint,horizontalPlanes)!=rf::CullingFrustum::outside;
     }
 
-    Grid::iterator nextReadAheadCell(V3 eye,const rf::CullingFrustum& guard) {
+    Grid::iterator nextReadAheadCell(V3 eye,const rf::CullingFrustum& guard,bool terrain) {
         constexpr float reach=3000.f;
         const auto [lowX,lowZ]=cellAt(eye-V3{reach,0.f,reach});
         const auto [highX,highZ]=cellAt(eye+V3{reach,0.f,reach});
@@ -72,6 +72,7 @@ struct CityVisuals {
         for (auto it=cells.lower_bound({lowX-1,lowZ-1});it!=cells.end() && it->first.first<=highX;++it) {
             const auto z=it->first.second;
             if (z<lowZ-1 || z>highZ) continue;
+            if (terrain?it->second.terrain.empty():it->second.jobs.empty()) continue;
             const float squared=distanceSquared(it->first,eye);
             if (squared>nearest || !intersects(it->first,eye.y,guard)) continue;
             nearest=squared;

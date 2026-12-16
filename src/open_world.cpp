@@ -73,6 +73,7 @@ OpenWorld::OpenWorld() {
     constexpr unsigned originalEvents=unsigned(Venue::OrchardEndurance)+1u;
     constexpr unsigned previousRegionalEvents=unsigned(Venue::MoorlandEndurance)+1u;
     constexpr unsigned previousEvents=unsigned(Venue::OrchardExchangeSprint)+1u;
+    constexpr unsigned firstAirportEvent=unsigned(Venue::RunwayTwelveSprint);
     constexpr unsigned firstRegionalInterchange=18;
     waypoints_.resize(firstFuel+CityLayout::originalFuelCount);
     waypoints_[0]=facilityWaypoint(Facility::Tuning);
@@ -84,6 +85,12 @@ OpenWorld::OpenWorld() {
     for (unsigned i=0;i<CityLayout::originalFuelCount;++i) waypoints_[firstFuel+i]=fuelWaypoint(fuels[i]);
     for (std::size_t i=0;i<tracks_.size();++i) {
         const auto& course=tracks_[i];
+        if (airportRace(course.venue())) {
+            const auto lane=city.airportEventLane();
+            const float station=32.f+36.f*float(i-firstAirportEvent);
+            events_[i]={course.venue(),city.roadPosition({lane,station}),city.streets()[lane].heading(station,true)};
+            continue;
+        }
         const auto approach=course.at(-10.f);
         if (const auto motorway=course.motorway();motorway && !course.mixedCourse()) {
             std::optional<WorldEvent> access;
@@ -161,8 +168,23 @@ OpenWorld::OpenWorld() {
     // New entries are appended after all previously published waypoint IDs.
     ramps(true,true);
     for (const auto& site:city.destinationSites()) if (outerLandmark(site.kind)) landmark(site);
-    for (unsigned i=previousEvents;i<events_.size();++i) waypoints_.push_back(eventWaypoint(i));
+    for (unsigned i=previousEvents;i<firstAirportEvent;++i) waypoints_.push_back(eventWaypoint(i));
     for (const auto& site:std::span(fuels).subspan(CityLayout::publishedFuelCount)) waypoints_.push_back(fuelWaypoint(site));
+    for (unsigned i=firstAirportEvent;i<events_.size();++i) waypoints_.push_back(eventWaypoint(i));
+    for (const auto& [label,location]:std::array{
+        std::pair{airport::galleryName,V3{3101.f,0.f,airport::eventDriveZ}},
+        std::pair{airport::plazaName,V3{airport::compassPlaza.x,0.f,airport::publicParkingZ}}}) {
+        auto pin=roadWaypoint(airport::toWorld(location));
+        pin.name=label;
+        pin.destination=DestinationKind::Airport;
+        waypoints_.push_back(pin);
+    }
+    for (const auto& station:city.railway().stations()) {
+        auto pin=roadWaypoint(station.approach);
+        pin.name=station.name;
+        pin.destination=DestinationKind::RailStation;
+        waypoints_.push_back(pin);
+    }
 }
 Waypoint OpenWorld::facilityWaypoint(Facility kind) const {
     return facilityWaypoint(cityLayout().facility(kind));

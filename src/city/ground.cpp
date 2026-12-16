@@ -291,7 +291,7 @@ float CityLayout::sampleHeight(const GroundLocation& location,float x,float z) c
             height=rf::mix(height,site.front.y,site.gradingWeight(position));
         }
     }
-    return height;
+    return rf::mix(height,airport::grade,airport::parkingDriveWeight(position));
 }
 
 float CityLayout::elevation(float x,float z) const {

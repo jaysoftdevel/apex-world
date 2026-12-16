@@ -3,6 +3,7 @@
 #include "signs.hpp"
 #include "furniture.hpp"
 #include "bridge_structure.hpp"
+#include "entries.hpp"
 
 #include <cstdio>
 
@@ -57,6 +58,10 @@ void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigne
                 art.art.parkingBays.push_back({paved(along,across,0.f),forward,2.07f,spacing-.10f,
                     id*0x85ebca6bu+unsigned(slot)*0x9e3779b9u});
             }
+            const float entry=station-side*(halfParkingStrip+1.30f);
+            const auto foot=paved(entry,side*(width+.74f),CityStreet::curbRise);
+            if (city.roadClearance(foot)>.35f && clearAboveRoad(city.highway(),foot,2.75f))
+                parkingEntry(art,foot,street.heading(entry,side<0.f));
         }
         art.flush();
     }
@@ -291,7 +296,7 @@ void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigne
             art.beam(foundry?FoundryStone:Stone,plinth,support,3.22f,4.84f,{.79f,.77f,.70f,1});
             art.cube(Cement,support-V3{0,.51f,0},{width*1.81f,.59f,1.4f},{.74f,.77f,.76f,1},yaw);
         }
-        art.flush();
+        art.flush(SceneryLayer::Infrastructure);
         for (const auto& mount:std::span(mounts).first(mountCount))
             bridgeRailHardware(art,city,street,s,far,mount.offset,mount.first,mount.last);
         if (overWater) bridgeGirderHardware(art,city,street,midpoint);

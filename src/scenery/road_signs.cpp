@@ -70,7 +70,7 @@ void streetNameSigns(Art& a,const CityLayout& city) {
             a.rounded(Steel,blade.center+up*.091f,{blade.width-.037f,.020f,.047f},galvanised,yaw);
         }
         for (const auto& blade:blades) {
-            const float size=std::min(.0205f,(blade.width-.12f)/(6.f*float(blade.name.size())));
+            const float size=std::min(.0205f,(blade.width-.12f)/art::signWidth(blade.name));
             for (float side:{-1.f,1.f})
                 lettering(a,SignWhite,blade.name,blade.center+blade.normal*(side*.029f),blade.right*side,up,size,
                     {.92f,.99f,.93f,1});
@@ -99,14 +99,11 @@ RoadPanel roadPanel(Art& art,V3 center,V3 normal,float width,float height,Finish
 }
 
 void signText(Art& art,const RoadPanel& sign,std::string_view text,float x,float y,float height,Finish ink) {
-    const auto size=std::min(height/7.f,(sign.width-.22f)/(float(text.size())*6.f));
-    const auto at=[&](float horizontal,float vertical) {
-        return sign.at(x+horizontal*size,y+vertical*size)+sign.normal*.004f;
-    };
-    art::stencilRuns(text,[&](float left,float right,float top,float bottom) {
-        art.bucket[ink].quad(at(left-.16f,top+.036f),at(right+.22f,top+.036f),
-            at(right+.22f,bottom-.090f),at(left-.16f,bottom-.090f),{},sign.normal);
-    });
+    const float advance=relay::art::signWidth(text);
+    if (advance<=0.f) return;
+    const float size=std::min(height/7.f,(sign.width-.22f-2.f*std::abs(x))/advance);
+    if (size<=0.f) return;
+    lettering(art,ink,text,sign.at(x,y)+sign.normal*.004f,sign.right,{0,1,0},size);
 }
 
 void signArrow(Art& art,const RoadPanel& panel,float x,float y,V3 direction,float length,Finish ink) {

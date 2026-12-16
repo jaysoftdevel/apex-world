@@ -9,6 +9,7 @@
 #include "palisade_row.hpp"
 #include "props.hpp"
 #include "roads.hpp"
+#include "residential_yards.hpp"
 #include "sign_atlas.hpp"
 #include "storefronts.hpp"
 #include "vegetation.hpp"
@@ -29,15 +30,17 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         p.y=city.elevation(p.x,p.z)-.20f;
         return Parcel{p,front,rf::cross({0,1,0},front),width,depth};
     };
-    const auto fits=[&](const Parcel& parcel) {
-        if (lots.occupied(parcel) ||
-            city.highway().reserves(parcel.center,std::hypot(parcel.width,parcel.depth)*.5f+2.6f))
+    const auto fits=[&](const Parcel& parcel,float edgePad=.84f,float vergeGap=.61f) {
+        const float reach=std::hypot(parcel.width,parcel.depth)*.5f;
+        if (airport::contains(parcel.center,airport::residentialSetback+reach) || lots.occupied(parcel) ||
+            city.railway().reserves(parcel.center,reach+.6f) ||
+            city.highway().reserves(parcel.center,reach+2.6f))
             return false;
         for (auto x:{-1.f,0.f,1.f}) {
             for (auto z:{-1.f,0.f,1.f}) {
-                const V3 p=parcel.at(x*(parcel.width*.5f+.71f),z*(parcel.depth*.5f+.84f));
+                const V3 p=parcel.at(x*(parcel.width*.5f+edgePad*.845f),z*(parcel.depth*.5f+edgePad));
                 const auto use=city.landUse(p);
-                if (city.sidewalkClearance(p)<.61f || city.waterDistance(p.x,p.z)<9.f ||
+                if (city.sidewalkClearance(p)<vergeGap || city.waterDistance(p.x,p.z)<9.f ||
                     (use==LandUse::Civic || use==LandUse::Airport)) return false;
             }
         }
@@ -156,6 +159,26 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         a.art.towers+=unsigned(tower);
         a.art.highRises+=unsigned(design.height()>=120.f);
         a.art.tallestBuilding=std::max(a.art.tallestBuilding,design.height());
+    };
+    const auto fitYards=[&](const Parcel& house,float setback,unsigned seed) -> std::optional<ResidentialYards> {
+        const float front=std::max(1.02f,setback-.80f);
+        const float depth=rf::mix(4.0f,7.2f,random01(seed+3877u));
+        for (const float back:{depth,3.55f,2.65f}) {
+            const auto yards=reserveYards(house,front,back);
+            const float reach=std::hypot(yards.property.width,yards.property.depth)*.5f;
+            if (fits(yards.property,.09f,.29f) && !city.occupiesService(yards.property.center,reach+.50f))
+                return yards;
+        }
+        return {};
+    };
+    const auto landscapeYards=[&](const Parcel& plot,const ResidentialYards& yards,const Frontage& access,
+                                  const BuildingDesign& design,unsigned seed) {
+        const auto render=[&a,&city,plot,yards,access,design,seed] {
+            buildResidentialYards(a,city,plot,yards,access,design,seed);
+        };
+        if (a.deferred) a.deferred->add(yards.property.center,render);
+        else render();
+        ++a.art.residentialYards;
     };
     for (const auto& garage:city.garages()) {
         const float w=garage.buildingHalfWidth(),d=garage.buildingDepth(),plotDepth=d+garage.apron;
@@ -526,6 +549,11 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                         design.towerStyle=std::array{TowerStyle::Standard,TowerStyle::Finned,TowerStyle::Standard,
                             TowerStyle::OpenCrown,TowerStyle::Braced,TowerStyle::Standard}[seed/513u%6u];
                     const bool detail=!rural;
+                    std::optional<ResidentialYards> yards;
+                    if (suburban && kind==BuildingKind::House) {
+                        yards=fitYards(plot,setback,seed);
+                        if (!yards) continue;
+                    }
                     const auto buildingLod=a.buildingTile(body.center);
                     if (compact) neighborhoodModels.place(body,design,seed,buildingLod);
                     else place(body,SceneryLayer::Buildings,[&] { building(a,width,depth,design,seed,detail,false); },
@@ -538,7 +566,8 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                     }
                     if (compact) {
                         ++a.art.refinedFronts;
-                        recordBuilding(plot,footprint,design,*access,seed,i,buildingLod,true);
+                        recordBuilding(yards?yards->property:plot,footprint,design,*access,seed,i,buildingLod,true);
+                        if (yards) landscapeYards(plot,*yards,*access,design,seed);
                         if (!rural && width>=8.8f && design.height()<=22.f &&
                             (kind==BuildingKind::Shop || kind==BuildingKind::Workshop || kind==BuildingKind::Office))
                             advertisingRoofs.push_back({body,design.height(),seed});
@@ -559,10 +588,10 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                             storefront(a,width,depth,design.height(),seed,shopDistrict);
                         }
                     },buildingLod);
-                    const auto interiors=[&a,&city,body,width,depth,design,kind,seed,detail,setback,door,orchard,coat,buildingLod] {
+                    const auto interiors=[&a,&city,body,width,depth,design,kind,seed,detail,suburban,setback,door,orchard,coat,buildingLod] {
                         placeParcel(a,body,SceneryLayer::ArchitectureDetail,[&] {
                             building(a,width,depth,design,seed,detail,true,false);
-                            if (detail && (kind==BuildingKind::House || kind==BuildingKind::Rowhouse)) {
+                            if (detail && !suburban && (kind==BuildingKind::House || kind==BuildingKind::Rowhouse)) {
                                 const auto yard=[&](float x,float z) {
                                     const auto p=body.at(x,z);
                                     return V3{x,city.elevation(p.x,p.z)-body.center.y+.032f,z};
@@ -590,7 +619,8 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                     };
                     if (a.deferred) a.deferred->add(body.center,interiors);
                     else interiors();
-                    recordBuilding(plot,footprint,design,*access,seed,i,buildingLod);
+                    recordBuilding(yards?yards->property:plot,footprint,design,*access,seed,i,buildingLod);
+                    if (yards) landscapeYards(plot,*yards,*access,design,seed);
                     if (detail && width>=8.8f && design.height()<=22.f &&
                         (kind==BuildingKind::Shop || kind==BuildingKind::Workshop || kind==BuildingKind::Office))
                         advertisingRoofs.push_back({body,design.height(),seed});
@@ -727,6 +757,8 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         const bool depot=!pocket && district.character==BuildingCharacter::Foundry && seed%4u==0u;
         const bool market=!pocket && !depot && road.kind!=StreetKind::Orchard && seed%14u==0u;
         const auto kind=depot?BuildingKind::Workshop:market?BuildingKind::Shop:BuildingKind::House;
+        const auto yards=kind==BuildingKind::House?fitYards(plot,setback,seed):std::nullopt;
+        if (kind==BuildingKind::House && !yards) return false;
         const int levels=1+int(!depot && !pocket && random01(seed+8101u)<rf::mix(.66f,.11f,spread));
         const auto color=districtPaint(colored(homePaint[seed/17u%homePaint.size()],
             rf::mix(.88f,1.04f,random01(seed+5323u))),district.palette);
@@ -742,8 +774,11 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         const auto buildingLod=a.buildingTile(plot.center);
         neighborhoodModels.place(plot,design,seed,buildingLod,false,true);
         dressFrontage(plot,design,seed,buildingLod);
-        recordBuilding(lot,{plot,{}},design,*access,seed,street,buildingLod,true);
-        a.art.mapBuildings.back().suburbanHouse=kind==BuildingKind::House;
+        recordBuilding(yards?yards->property:lot,{plot,{}},design,*access,seed,street,buildingLod,true);
+        if (yards) {
+            landscapeYards(plot,*yards,*access,design,seed);
+            a.art.mapBuildings.back().suburbanHouse=true;
+        }
         ++a.art.refinedFronts;
         return true;
     };

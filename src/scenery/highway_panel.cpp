@@ -52,13 +52,33 @@ void HighwayPanel::rectangle(Finish ink,float x,float y,float width,float height
 }
 
 void HighwayPanel::text(std::string_view text,float x,float y,float height,Finish ink) {
-    if (text.empty()) return;
-    const float size=std::min(height/7.f,(face_.width-.18f-2.f*std::abs(x))/(float(text.size())*6.f));
+    const float advance=relay::art::signWidth(text);
+    if (advance<=0.f) return;
+    const float size=std::min(height/7.f,(face_.width-.18f-2.f*std::abs(x))/advance);
     if (size<=0.f) return;
-    relay::art::stencilRuns(text,[&](float left,float right,float top,float bottom) {
-        rectangle(ink,x+(left+right)*size*.5f,y+(top+bottom)*size*.5f,
-            (right-left+.29f)*size,(top-bottom+.13f)*size);
+    const float u=float(width_)/face_.width,v=float(height_)/face_.height;
+    const auto px=[&](float coordinate) { return (x+coordinate*size)*u+float(width_)*.5f; };
+    const auto py=[&](float coordinate) { return (-y-coordinate*size)*v+float(height_)*.5f; };
+    std::vector<float> coverage(std::size_t(width_)*std::size_t(height_));
+    relay::art::signSpans(text,[&](float leftBottom,float rightBottom,float leftTop,float rightTop,float bottom,float top) {
+        const float y0=py(top),y1=py(bottom);
+        for (int row=std::max(0,int(std::floor(y0)));row<std::min(height_,int(std::ceil(y1)));++row) {
+            const float low=std::max(float(row),y0),high=std::min(float(row+1),y1);
+            for (float sample:{.25f,.75f}) {
+                const float along=(rf::mix(low,high,sample)-y0)/(y1-y0);
+                const float l=px(rf::mix(leftTop,leftBottom,along)),r=px(rf::mix(rightTop,rightBottom,along));
+                for (int column=std::max(0,int(std::floor(l)));column<std::min(width_,int(std::ceil(r)));++column) {
+                    const float overlap=std::min(float(column+1),r)-std::max(float(column),l);
+                    coverage[std::size_t(row)*std::size_t(width_)+std::size_t(column)]+=(high-low)*overlap*.5f;
+                }
+            }
+        }
     });
+    for (int row=0;row<height_;++row)
+        for (int column=0;column<width_;++column) {
+            const float alpha=coverage[std::size_t(row)*std::size_t(width_)+std::size_t(column)];
+            if (alpha>0.f) pixel(column,row,ink,rf::clamp(alpha));
+        }
 }
 
 void HighwayPanel::arrow(float x,float y,V3 direction,float length,Finish ink) {

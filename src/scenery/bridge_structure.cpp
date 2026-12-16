@@ -185,7 +185,7 @@ void highwaySupports(Art& art,const Highway& highway,const HighwayBridgePlan& pl
                 art.cube(MarineSteel,position(foot.ground,CityLayout::waterLevel+.045f),
                     {support.columnWidth*1.03f,.32f,support.columnWidth*1.03f},colored(concrete,.74f),yaw);
         }
-        art.flush();
+        art.flush(SceneryLayer::Infrastructure);
         flushBolts(art,bolts);
     }
 }
@@ -279,7 +279,7 @@ void highwayBridgeGirders(Art& art,const Highway& highway,const HighwayBridgePla
                 }
             }
         }
-        art.flush();
+        art.flush(SceneryLayer::Infrastructure);
         flushBolts(art,bolts);
     }
 }

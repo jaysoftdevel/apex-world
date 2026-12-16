@@ -51,8 +51,10 @@ struct Network {
         const auto& roads=city.streets();
         const auto& sections=city.highway().sections();
         for (unsigned index=0;index<city.junctions().size();++index) {
-            const auto& ends=city.junctions()[index].streets;
-            if (ends.size()!=2u || !roads[ends[0]].airportExpress || !roads[ends[1]].airportExpress) continue;
+            const auto& junction=city.junctions()[index];
+            const auto& ends=junction.streets;
+            if (!junction.motorwayFork &&
+                (ends.size()!=2u || !roads[ends[0]].airportExpress || !roads[ends[1]].airportExpress)) continue;
             for (auto& node:parkwayNodes[index]) {
                 node=unsigned(links.size());
                 links.emplace_back();
@@ -120,6 +122,8 @@ struct Network {
 
     unsigned streetNode(const CityStreet& road,bool last,bool forward) const {
         const auto junction=road.junctions[last];
+        if (city.junctions()[junction].motorwayFork && road.rampDirection)
+            forward=road.rampDirection<0;
         const auto carriageway=parkwayNodes[junction][forward];
         return carriageway==noNode?junction:carriageway;
     }
@@ -136,7 +140,9 @@ struct Network {
         const bool forward=end>=start;
         const auto node=road.junctions[forward];
         const auto& marks=city.roadMarkings(index,!forward);
-        const float delay=crossing && city.junctions()[node].streets.size()>2u?(marks.signalled?6.5f:1.75f):0.f;
+        const auto& junction=city.junctions()[node];
+        const float delay=crossing && junction.streets.size()>2u && !junction.motorwayFork
+            ?(marks.signalled?6.5f:1.75f):0.f;
         const auto& time=streetTimes[index];
         const float metres=std::abs(end-start);
         return {streetNode(road,forward,forward),{index,start,end},metres,std::abs(time.at(end)-time.at(start))+delay};

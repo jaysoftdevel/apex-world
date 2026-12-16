@@ -4,6 +4,7 @@
 #include "airport.hpp"
 #include "highway.hpp"
 #include "road_markings.hpp"
+#include "railway.hpp"
 #include <span>
 #include <utility>
 
@@ -18,6 +19,7 @@ struct CityJunction {
     V3 position;
     float radius{}, sidewalk{};
     std::vector<unsigned> streets;
+    bool motorwayFork{};
 };
 
 struct StreetProjection { float along{}, offset{}; };
@@ -42,16 +44,19 @@ struct CityStreet {
     AirportAccess access=AirportAccess::Public;
     V3 circle{};
     float circleRadius{},circleBearing{};
+    float approachSlope{},departureSlope{};
+    int oneWay{};
 
     V3 at(float distance,float offset=0.f) const;
     V3 tangent(float distance) const;
     V3 lateral(float distance) const;
     StreetProjection project(V3 position) const;
     void bend(float startTrim,float endTrim,float sweep,float sBend);
+    void align(V3 from,V3 to);
     float circuitWeight(float along) const;
     float vergeWidth(float along,float offset) const;
     bool curved() const { return circleRadius>0.f || !curveStations.empty(); }
-    int travelDirection() const { return circleRadius>0.f?1:rampDirection; }
+    int travelDirection() const { return circleRadius>0.f?1:rampDirection?rampDirection:oneWay; }
 
     unsigned lanesPerDirection() const {
         if (kind==StreetKind::Avenue) return halfWidth>=13.35f?3u:2u;
@@ -72,6 +77,7 @@ struct CityStreet {
     }
 
 private:
+    void sampleCurve();
     float chordAt(float along) const;
     float alongAt(float chordPosition) const;
     std::array<float,3> curve(float chordPosition) const;
@@ -95,7 +101,7 @@ struct RoadPoint {
 
 enum class DestinationKind {
     MemorialArch, FoundersColumn, BeaconTower, TreatyPavilion, Hotel, Mall, Airport,
-    Observatory, Windmill, RailViaduct, WaterTower
+    Observatory, Windmill, RailViaduct, WaterTower, RailStation
 };
 constexpr bool outerLandmark(DestinationKind kind) {
     return kind>=DestinationKind::Observatory && kind<=DestinationKind::WaterTower;
@@ -230,6 +236,9 @@ public:
     const ApproachMarkings& roadMarkings(unsigned street,bool first) const { return roadMarkings_[street][first?0:1]; }
     const auto& river() const { return river_; }
     RoadPoint airportArrival() const { return airportArrival_; }
+    unsigned airportEventLane() const { return airportEventLane_; }
+    // This opening's section is an at-grade M3 street index.
+    const HighwayMedianOpening& airportMedianOpening() const { return airportMedianOpening_; }
     V3 riverBank(std::size_t station,float side) const {
         const auto& row=river_[station];
         return row.position+row.bankNormal*(side*row.halfWidth);
@@ -241,6 +250,7 @@ public:
     const auto& roundabouts() const { return roundabouts_; }
     const auto& streetBounds() const { return streetBounds_; }
     const Highway& highway() const { return highway_; }
+    const Railway& railway() const { return railway_; }
     const auto& garages() const { return garages_; }
     const GarageSite& facility(Facility kind) const { return garages_[unsigned(kind)]; }
     const GarageSite& garage() const { return facility(Facility::Tuning); }
@@ -334,8 +344,10 @@ private:
     std::vector<std::array<ApproachMarkings,2>> roadMarkings_;
     unsigned frontageStreetBegin_{},frontageStreetEnd_{};
     RoadPoint airportArrival_{};
+    unsigned airportEventLane_{};
     std::vector<std::pair<V3,float>> roundabouts_;
     unsigned airportParkwayEnd_{};
+    HighwayMedianOpening airportMedianOpening_{};
     struct RiverReach {
         std::vector<unsigned> spans;
         float west{},east{};
@@ -346,6 +358,7 @@ private:
     std::vector<CityPool> pools_;
     std::vector<MotorwayApproach> motorwayApproaches_;
     Highway highway_;
+    Railway railway_;
     std::vector<GarageSite> garages_;
     std::vector<FuelSite> fuelSites_=std::vector<FuelSite>(originalFuelCount);
     std::vector<CityDestination> destinations_;

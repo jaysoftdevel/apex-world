@@ -1,4 +1,5 @@
 #include "city_destinations.hpp"
+#include "entries.hpp"
 #include "parcels.hpp"
 
 namespace relay::scenery {
@@ -175,6 +176,7 @@ void buildDestinationParking(Art& a,const CityDestination& site) {
         for (unsigned lower=0;lower+1u<floorCount;++lower) parkingRamp(a,site,lower);
         garageEnvelope(a,site);
     });
+    parkingEntry(a,site.at(parkingX+8.8f,parkingZ+27.7f),site.outward);
 }
 
 } // namespace relay::scenery

@@ -39,7 +39,7 @@ StreetStripes stripesFor(const CityStreet& street) {
     for (const float side:{-1.f,1.f}) {
         for (unsigned lane=1;lane<lanes;++lane) add(side*float(lane)*laneWidth,.058f,whitePaint,true);
         if (broad || street.kind==StreetKind::Orchard || street.travelDirection()) {
-            const float edge=street.circleRadius>0.f?street.halfWidth-.32f:
+            const float edge=street.circleRadius>0.f || street.oneWay?street.halfWidth-.32f:
                 street.rampDirection?Highway::rampLaneWidth*.5f-.085f:float(lanes)*laneWidth+.10f;
             add(side*edge,.071f,whitePaint,false);
         }
@@ -128,6 +128,11 @@ void streetLaneMarkings(Art& art,const CityLayout& city,const CityStreet& street
     const float first=start.start,last=street.length-(street.rampDirection?0.f:end.start);
     if (last-first<.25f) return;
     const auto stripes=stripesFor(street);
+    const auto& median=city.airportMedianOpening();
+    const bool fork=city.junctions()[street.junctions[0]].motorwayFork && street.airportExpress;
+    const auto forkShoulder=[&](float station) {
+        return rf::mix(street.laneWidth()+.10f,3.f*street.laneWidth()+.10f,smooth((station-first)/140.f));
+    };
     const float halfDash=stripes.spacing*.125f;
     const float firstDash=start.continues?first:std::min(first+halfDash,(first+last)*.5f);
     const float lastDash=end.continues?last:std::max(last-halfDash,(first+last)*.5f);
@@ -138,30 +143,43 @@ void streetLaneMarkings(Art& art,const CityLayout& city,const CityStreet& street
     constexpr float clusterLength=42.f;
     for (float from=first;from<last;) {
         const float to=std::min(from+clusterLength,last);
-        const auto paint=[&art,&city,&street,id,stripes,from,to,firstDash,halfDash,pitch,dashCount] {
-            const int startDash=std::max(0,int(std::ceil((from-halfDash-firstDash)/pitch)));
-            for (const auto& line:std::span(stripes.lines).first(stripes.count)) {
-                const float left=line.center-line.halfWidth,right=line.center+line.halfWidth;
-                if (!line.dashed) {
-                    paintStreetStrip(art,city,street,id,from,to,left,right,line.color,.26f);
+        const int startDash=std::max(0,int(std::ceil((from-halfDash-firstDash)/pitch)));
+        for (const auto& line:std::span(stripes.lines).first(stripes.count)) {
+            const float left=line.center-line.halfWidth,right=line.center+line.halfWidth;
+            if (!line.dashed) {
+                if (fork && std::abs(line.center)>1.f) {
+                    const auto vertex=[&](float station,float side) {
+                        const float edge=std::copysign(forkShoulder(station),line.center);
+                        return roadPaintVertex(paintPoint(art,city,street,station,edge+side*line.halfWidth),
+                            up,line.color,.26f);
+                    };
+                    const unsigned segments=unsigned(std::ceil((to-from)/.94f));
+                    for (unsigned i=0;i<segments;++i) {
+                        const float a=rf::mix(from,to,float(i)/float(segments));
+                        const float b=rf::mix(from,to,float(i+1u)/float(segments));
+                        art.bucket[RoadPaint].smoothQuad(vertex(a,-1.f),vertex(b,-1.f),vertex(b,1.f),vertex(a,1.f));
+                    }
                     continue;
                 }
-                for (int i=startDash;i<dashCount;++i) {
-                    const float center=firstDash+float(i)*pitch;
-                    if (center-halfDash>=to) break;
-                    paintStreetStrip(art,city,street,id,std::max(from,center-halfDash),std::min(to,center+halfDash),
-                        left,right,line.color,.45f);
-                }
+                if (id==median.section && std::abs(line.center)<.5f) {
+                    strip(from,std::min(to,median.start),left,right,line.color);
+                    strip(std::max(from,median.end),to,left,right,line.color);
+                } else paintStreetStrip(art,city,street,id,from,to,left,right,line.color,.26f);
+                continue;
             }
-            art.flush();
-        };
-        if (art.deferred && !street.rampDirection && street.kind!=StreetKind::Bridge)
-            art.deferred->add(street.at((from+to)*.5f),paint,true);
-        else paint();
+            for (int i=startDash;i<dashCount;++i) {
+                const float center=firstDash+float(i)*pitch;
+                if (center-halfDash>=to) break;
+                if (fork && forkShoulder(std::max(from,center-halfDash))<std::abs(line.center)+.91f) continue;
+                paintStreetStrip(art,city,street,id,std::max(from,center-halfDash),std::min(to,center+halfDash),
+                    left,right,line.color,.45f);
+            }
+        }
+        art.flush();
         from=to;
     }
-    if (!street.rampDirection || last-first<=7.f) return;
-    const float heading=float(street.rampDirection),station=(first+last)*.5f;
+    if (!street.travelDirection() || street.circleRadius>0.f || last-first<=7.f) return;
+    const float heading=float(street.travelDirection()),station=(first+last)*.5f;
     const auto at=[&](float along,float across) {
         return roadPaintVertex(paintPoint(art,city,street,station+along*heading,across*heading),up,whitePaint,.42f);
     };
@@ -170,6 +188,42 @@ void streetLaneMarkings(Art& art,const CityLayout& city,const CityStreet& street
     mesh.smoothQuad(tip,at(-.17f,-.42f),at(-.17f,.42f),tip);
     mesh.smoothQuad(at(-.17f,-.14f),at(-.17f,.14f),at(-1.15f,.14f),at(-1.15f,-.14f));
     art.flush();
+}
+
+void airportForkMarkings(Art& art,const CityLayout& city,unsigned junction) {
+    const auto& roads=city.streets();
+    const auto& legs=city.junctions()[junction].streets;
+    const auto main=std::ranges::find_if(legs,[&](unsigned index) {return roads[index].airportExpress;});
+    if (main==legs.end()) return;
+    const auto& parkway=roads[*main];
+    const float s=approachMarkings(city,*main,true).start;
+    for (const unsigned index:legs) {
+        const auto& slip=roads[index];
+        if (!slip.rampDirection || slip.junctions[0]!=junction) continue;
+        const float side=slip.rampDirection>0?-1.f:1.f;
+        const float from=approachMarkings(city,index,true).start;
+        const auto arrival=slip.heading(from,false),departure=parkway.heading(s,true);
+        const float arm=rf::flatDistance(slip.at(from),parkway.at(s))*.41f;
+        for (const bool outer:{false,true}) {
+            const auto ink=outer?whitePaint:yellowPaint;
+            const float edge=Highway::rampLaneWidth*.5f-.085f;
+            const float begin=side*(outer?-edge:edge);
+            const float end=side*(outer?parkway.laneWidth()+.10f:.1375f);
+            const auto vertex=[&](float across,float t) {
+                const auto p=paintPoint(art,city,slip,from,begin-across*.068f);
+                const auto q=paintPoint(art,city,parkway,s,end+across*.068f);
+                const float v=1.f-t;
+                auto result=p*(v*v*v)+(p+arrival*arm)*(3.f*t*v*v)+
+                    (q-departure*arm)*(3.f*t*t*v)+q*(t*t*t);
+                result.y=art.pavingGrid.elevation(city,result)+paintLift;
+                return roadPaintVertex(result,up,ink,.26f);
+            };
+            for (unsigned i=0;i<36u;++i) {
+                const float u=float(i)/36.f,v=float(i+1u)/36.f;
+                art.bucket[RoadPaint].smoothQuad(vertex(-1.f,u),vertex(-1.f,v),vertex(1.f,v),vertex(1.f,u));
+            }
+        }
+    }
 }
 
 void throughJunctionMarkings(Art& art,const CityLayout& city,unsigned junction) {

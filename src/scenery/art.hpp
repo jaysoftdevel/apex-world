@@ -19,6 +19,7 @@ private:
     std::map<std::pair<int,int>,unsigned> buildingTiles_;
     std::vector<MeshBuilder> buildingSilhouettes_;
     std::map<std::tuple<int,int,unsigned,unsigned>,Mesh> facadeClusters_;
+    std::map<std::tuple<int,int,SceneryLayer,unsigned>,Mesh> roadClusters_;
 
 public:
     static constexpr float walkCellSize=24.f;
@@ -42,6 +43,7 @@ public:
     V3 startingDistrict{};
     gfx::MeshId treeBases{};
     gfx::MeshId repeatedBevels{};
+    gfx::TextureId worldLetterAtlas{};
     std::array<gfx::MeshId,unsigned(RoadsideLod::Count)> roadsideProxies{};
     std::array<StaticBatch,2> cycleStand{};
     const Highway* elevatedRoads{};
@@ -81,6 +83,7 @@ public:
     ClusterMesh takeClusterBatch();
     void finishClusterBatch();
     void finishClusters();
+    void finishRoadMeshes();
     void indexStreetWalks();
     bool clearOfStreetWalks(V3 point,float radius) const;
     void material(Finish slot,Color col,float roughness,bool casts=true) {

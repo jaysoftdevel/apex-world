@@ -21,8 +21,12 @@ enum class Venue { Westbank, River, Orchard, Lakeside, DocklandsSprint, CrownSpr
     BeltwayCircuit, CrossCitySprint, NorthSouthStaging,
     NorthfieldsInterchangeCircuit, MarketToMeadowSprint, BeltwayStaging,
     InnerBeltwayCircuit, NorthLinkSprint, HarborInterchangeCircuit, OrchardExchangeSprint,
-    NorthwoodCircuit, SlateFieldClassic, GranaryEnduranceTrail, MillBrookCircuit, SouthGranarySprint, MoorGateSprint, Count };
+    NorthwoodCircuit, SlateFieldClassic, GranaryEnduranceTrail, MillBrookCircuit, SouthGranarySprint, MoorGateSprint,
+    RunwayTwelveSprint, RunwayThirtyDrag, TowerCircuit, Count };
 inline constexpr unsigned venueCount=unsigned(Venue::Count);
+inline constexpr bool airportRace(Venue venue) {
+    return venue==Venue::RunwayTwelveSprint || venue==Venue::RunwayThirtyDrag || venue==Venue::TowerCircuit;
+}
 enum class EventType { Circuit, Sprint, Drag, Endurance, Staging };
 enum class Surface { Asphalt, Wet, Gravel, Earth, Concrete, Grass, Kerb, WetConcrete };
 struct SurfaceSpec {
@@ -109,6 +113,7 @@ private:
     void buildStreetCourse();
     void buildMotorwayCourse(unsigned);
     void buildMixedCourse();
+    void buildAirportCourse();
     struct Interval { const TrackPoint& from; const TrackPoint& to; float position, fraction; };
     Interval interval(float s) const;
     Venue venue_;

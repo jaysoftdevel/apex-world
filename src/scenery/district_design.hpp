@@ -17,7 +17,7 @@ inline DistrictDesign districtDesign(const CityLayout& city,V3 position,bool ave
         return {Character::Rural,{.85f,.74f,.60f,1},1.f,1.f,5.6f};
     case LandUse::Meadow: {
         const auto local=airport::toLocal(position);
-        if (local.z<airport::controlRoadZ && airport::boundary.contains(local,230.f))
+        if (local.z<airport::controlRoadZ && airport::contains(position,230.f))
             return {Character::Foundry,{.76f,.72f,.64f,1},1.06f,1.08f,4.6f};
         return {Character::Garden,{.80f,.85f,.75f,1},1.f,1.f,4.7f};
     }
