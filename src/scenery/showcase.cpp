@@ -38,9 +38,9 @@ WorldArt buildShowcase(gfx::Renderer& renderer) {
 
     const auto materials=rf::executableDirectory()/"assets"/"glassport"/"materials";
     bay.material(BoardConcrete,{.29f,.30f,.30f,1},.79f);
-    bindFinish(bay,BoardConcrete,preparedFinish(bay,materials,"board-concrete",false,false,512).surface,2.4f,.42f);
+    bindFinish(bay,BoardConcrete,preparedFinish(bay,materials,"board-concrete",false,512).surface,2.4f,.42f);
     bay.material(PressedSteel,{.23f,.27f,.32f,1},.43f);
-    bindFinish(bay,PressedSteel,preparedFinish(bay,materials,"pressed-steel",false,false,256).surface,1.75f,.36f);
+    bindFinish(bay,PressedSteel,preparedFinish(bay,materials,"pressed-steel",false,256).surface,1.75f,.36f);
     bay.finish[PressedSteel].metallic=.47f;
     bay.finish[PressedSteel].anisotropy=.28f;
     bay.material(Roof,{.052f,.066f,.078f,1},.82f);

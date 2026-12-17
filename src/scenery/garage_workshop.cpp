@@ -295,7 +295,7 @@ WorldArt buildShowroom(gfx::Renderer& renderer,Facility facility) {
     const auto finishRoot=rf::executableDirectory()/"assets"/"glassport"/"materials";
     const auto bind=[&](Finish slot,const char* name,Color color,float roughness,float span) {
         a.material(slot,color,roughness);
-        bindFinish(a,slot,preparedFinish(a,finishRoot,name,false,false,256).surface,span,.36f);
+        bindFinish(a,slot,preparedFinish(a,finishRoot,name,false,256).surface,span,.36f);
     };
     if (tier==0) {
         bind(BoardConcrete,"board-concrete",{.64f,.66f,.66f,1},.85f,1.83f);
@@ -364,7 +364,7 @@ WorldArt buildGarage(gfx::Renderer& renderer,WorkshopRoom room,const GarageSite*
     const auto finishes=assets/"materials";
     const auto bind=[&](Finish slot,const char* name,Color color,float roughness,float span,float normal) {
         a.material(slot,color,roughness);
-        bindFinish(a,slot,preparedFinish(a,finishes,name,false,false,256).surface,span,normal);
+        bindFinish(a,slot,preparedFinish(a,finishes,name,false,256).surface,span,normal);
     };
     bind(PressedSteel,"pressed-steel",{.63f,.67f,.69f,1},.49f,1.1f,.32f);
     bind(CastIron,"iron-tread",{.45f,.48f,.49f,1},.77f,.81f,.66f);

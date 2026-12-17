@@ -81,6 +81,44 @@ void bridgeRailHardware(Art& art,const CityLayout& city,const CityStreet& bridge
     }
 }
 
+void bridgeGirderSpan(Art& art,const CityLayout& city,const CityStreet& bridge,float from,float to,float offset,
+                      bool closeFrom,bool closeTo,Color tint) {
+    constexpr float flange=.185f,web=.0775f,bottom=-.984f,lower=-.885f,upper=-.519f,top=-.420f;
+    constexpr std::array profile{
+        UV{-flange,bottom}, UV{-flange,lower}, UV{-web,lower}, UV{-web,upper},
+        UV{-flange,upper}, UV{-flange,top}, UV{flange,top}, UV{flange,upper},
+        UV{web,upper}, UV{web,lower}, UV{flange,lower}, UV{flange,bottom}
+    };
+    auto& mesh=art.bucket[BridgeSteel];
+    const auto point=[&](float station,UV edge) {
+        return bridgeWalkwayPoint(art,city,bridge,station,offset+edge.u)+up*edge.v;
+    };
+    const auto cap=[&](float station,float sign) {
+        const auto face=bridge.heading(station,true)*sign;
+        const auto plate=[&](float half,float lo,float hi) {
+            mesh.quad(point(station,{-half,lo}),point(station,{-half,hi}),
+                point(station,{half,hi}),point(station,{half,lo}),tint,face);
+        };
+        plate(flange,bottom,lower);
+        plate(web,lower,upper);
+        plate(flange,upper,top);
+    };
+    if (closeFrom) cap(from,-1.f);
+    const unsigned steps=std::max(1u,unsigned(std::ceil((to-from)/1.4f)));
+    float a=from;
+    for (unsigned step=1;step<=steps;++step) {
+        const float b=step==steps?to:rf::mix(from,to,float(step)/float(steps));
+        const auto side=bridge.lateral((a+b)*.5f);
+        for (std::size_t edge=0;edge<profile.size();++edge) {
+            const auto p=profile[edge],q=profile[(edge+1u)%profile.size()];
+            const auto normal=up*(q.u-p.u)-side*(q.v-p.v);
+            mesh.quad(point(a,p),point(b,p),point(b,q),point(a,q),tint,normal);
+        }
+        a=b;
+    }
+    if (closeTo) cap(to,1.f);
+}
+
 void bridgeGirderHardware(Art& art,const CityLayout& city,const CityStreet& bridge,float station) {
     const auto right=bridge.lateral(station),forward=bridge.heading(station,true);
     const float yaw=std::atan2(forward.x,forward.z);

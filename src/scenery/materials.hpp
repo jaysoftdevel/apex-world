@@ -20,7 +20,6 @@ struct FacadeOccupancy {
 
 struct FinishTexture {
     std::string_view name;
-    bool virtualize=true;
     bool emissive=false;
     int coarseEdge=32;
     bool compressColor=true;
@@ -28,7 +27,7 @@ struct FinishTexture {
 };
 
 PreparedFinish preparedFinish(Art& art,const std::filesystem::path& materials,std::string_view name,
-                              bool virtualize=true,bool emissive=false,int coarseEdge=32,bool compressColor=true,
+                              bool emissive=false,int coarseEdge=32,bool compressColor=true,
                               FacadeOccupancy occupancy={});
 // Prepare a bounded window on worker threads and register the results in catalog order.
 std::vector<PreparedFinish> preparedFinishes(Art& art,const std::filesystem::path& materials,

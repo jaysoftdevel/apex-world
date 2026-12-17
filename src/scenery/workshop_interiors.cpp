@@ -228,7 +228,7 @@ WorldArt buildWorkshopInterior(gfx::Renderer& renderer,const GarageSite& site,Wo
     workshopMaterials(a,assets,true);
     const auto bind=[&](Finish slot,const char* name,Color color,float rough,float tile,float normal) {
         a.material(slot,color,rough);
-        bindFinish(a,slot,preparedFinish(a,assets/"materials",name,false,false,256).surface,tile,normal);
+        bindFinish(a,slot,preparedFinish(a,assets/"materials",name,false,256).surface,tile,normal);
     };
     bind(plan.wall,plan.wallTexture,warmWhite,.79f,1.72f,.42f);
     if (plan.wall!=PressedSteel) bind(PressedSteel,"pressed-steel",warmWhite,.57f,1.4f,.30f);

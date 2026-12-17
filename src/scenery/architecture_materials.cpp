@@ -27,7 +27,7 @@ void architectureFinishes(Art& a,const std::filesystem::path& assets) {
     constexpr std::array standard{
         FinishTexture{"roughcast"},FinishTexture{"timber-siding"},FinishTexture{"cut-lawn"},
         FinishTexture{"corrugated-zinc"},FinishTexture{"slate-roof"},FinishTexture{"felt-roof"},
-        FinishTexture{"clear-glass",false,false,32,false},FinishTexture{"weathered-timber"},
+        FinishTexture{"clear-glass",false,32,false},FinishTexture{"weathered-timber"},
         FinishTexture{"oak-bark"},FinishTexture{"broadleaf"}
     };
     const auto maps=preparedFinishes(a,assets/"materials",standard);
@@ -131,8 +131,7 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
     for (std::size_t i=0;i<variants.size();++i) {
         const auto& v=variants[i];
         const bool glass=v.finish==SatinGlass || v.finish==SpandrelGlass;
-        const bool virtualize=a.finish[v.base].alphaMode==gfx::AlphaMode::Opaque && v.finish!=BoardConcrete;
-        surfaceTextures[i]={v.name,virtualize,false,32,!glass};
+        surfaceTextures[i]={v.name,false,32,!glass};
     }
     surfaceTextures.back()={"curbside-pavers"};
     const auto surfaces=preparedFinishes(a,root,surfaceTextures);
@@ -319,10 +318,10 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
             const auto finish=facade.finish;
             const FacadeOccupancy occupancy{facadeColumns(finish),facadeRows(finish),response.occupied,
                 response.floorVariation,281u+unsigned(finish)*31469u};
-            atlasTextures[atlasIndex++]={facade.texture,false,true,64,true,occupancy};
+            atlasTextures[atlasIndex++]={facade.texture,true,64,true,occupancy};
         }
     }
-    for (const auto& room:rooms) atlasTextures[atlasIndex++]={room.name,false,true,64};
+    for (const auto& room:rooms) atlasTextures[atlasIndex++]={room.name,true,64};
     const auto atlases=preparedFinishes(a,root,atlasTextures);
     atlasIndex=0;
     for (unsigned group=0;group<facadeMaterials.size();++group) {

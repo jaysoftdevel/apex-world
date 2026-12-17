@@ -57,7 +57,7 @@ void roadTextures(Art& a,const std::filesystem::path& assets) {
     // Keep the shared road chain resident at the selected texture limit before the first drive.
     const auto materials=assets/"materials";
     const bool scanned=jsd::assetFileExists(materials/"photo-asphalt.mip");
-    const auto asphalt=preparedFinish(a,materials,scanned?"photo-asphalt":"rolled-asphalt",false,false,1024).surface;
+    const auto asphalt=preparedFinish(a,materials,scanned?"photo-asphalt":"rolled-asphalt",false,1024).surface;
     const Color tint=scanned?Color{.99f,.993f,1.f,1.f}:Color{.60f,.604f,.615f,1};
     a.material(CityAsphalt,tint,.99f,false);
     // The scan already resolves stone chips below the scale of the procedural grain.
@@ -87,11 +87,11 @@ void roadTextures(Art& a,const std::filesystem::path& assets) {
     repair.parallaxDepthMetres=0.f;
     repair.depthBias=.5f;
 
-    const auto wetFilm=preparedFinish(a,assets/"materials","puddle-ripples",false,false,256,false).surface;
+    const auto wetFilm=preparedFinish(a,assets/"materials","puddle-ripples",false,256,false).surface;
     wetFilm.bind(a.finish[StandingWater]);
     a.finish[StandingWater].normalScale=.11f;
     a.finish[StandingWater].occlusionStrength=.12f;
-    const auto river=preparedFinish(a,assets/"materials","harbor-ripples",true,false,32,false).surface;
+    const auto river=preparedFinish(a,assets/"materials","harbor-ripples",false,128,false).surface;
     bindFinish(a,HarborWater,river,5.75f,.36f);
     auto& water=a.finish[HarborWater];
     water.clearcoatRoughness=.152f;
@@ -101,7 +101,7 @@ void roadTextures(Art& a,const std::filesystem::path& assets) {
 }
 
 void streetFinishes(Art& a,const std::filesystem::path& assets) {
-    const auto stone=preparedFinish(a,assets/"materials","sidewalk-concrete",false,false,512).surface;
+    const auto stone=preparedFinish(a,assets/"materials","sidewalk-concrete",false,512).surface;
     a.material(Paving,{.61f,.596f,.571f,1},.98f,false);
     bindFinish(a,Paving,stone,2.4f,.55f,{49.f,.14f,.17f,.27f});
     auto& p=a.finish[Paving];
@@ -110,7 +110,7 @@ void streetFinishes(Art& a,const std::filesystem::path& assets) {
     p.clearcoatRoughness=.52f;
     p.macroVariation=.37f;
 
-    const auto roadPaint=preparedFinish(a,assets/"materials","road-paint",false,false,256).surface;
+    const auto roadPaint=preparedFinish(a,assets/"materials","road-paint",false,256).surface;
     auto& paint=a.finish[RoadPaint];
     roadPaint.bind(paint);
     paint.textureScale=1.66f;
@@ -121,7 +121,7 @@ void streetFinishes(Art& a,const std::filesystem::path& assets) {
     paint.wetnessVariation=.86f;
     paint.clearcoatRoughness=.49f;
 
-    const auto sheeting=preparedFinish(a,assets/"materials","sign-sheeting",false,false,128,false).surface;
+    const auto sheeting=preparedFinish(a,assets/"materials","sign-sheeting",false,128,false).surface;
     for (const auto slot:{GuideBoard,RouteBlue,SignWhite,SignYellow}) {
         bindFinish(a,slot,sheeting,.54f,.13f);
         auto& sign=a.finish[slot];
