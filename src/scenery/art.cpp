@@ -252,7 +252,8 @@ void Art::finishBuildingLods() {
         upload(entry.mapped(),std::get<2>(entry.key()),SceneryLayer::Buildings,low,high,false,std::get<3>(entry.key()));
     }
     gfx::Material material;
-    material.roughness=.91f;
+    material.roughness=.79f;
+    material.indirectSpecular=.16f;
     // The resident shell also blocks sunlight while the full building meshes stream in.
     material.castLocalShadow=false;
     if (!buildingSilhouettes_.empty()) {
@@ -267,21 +268,38 @@ void Art::finishBuildingLods() {
         material.emissive=skylineWindowRadiance;
     }
     for (unsigned tile=0;tile<buildingSilhouettes_.size();++tile) {
-        const auto& vertices=buildingSilhouettes_[tile].vertices;
-        if (vertices.empty()) throw std::logic_error("Missing city building silhouette");
-        const auto [lo,hi]=limits(vertices);
+        V3 lo{1.e9f,1.e9f,1.e9f},hi{-1.e9f,-1.e9f,-1.e9f};
+        const auto& finishes=buildingSilhouettes_[tile];
+        if (finishes.front().vertices.empty() && finishes.back().vertices.empty())
+            throw std::logic_error("Missing city building silhouette");
+        for (unsigned surface=0;surface<finishes.size();++surface) {
+            const auto& vertices=finishes[surface].vertices;
+            if (vertices.empty()) continue;
+            const auto [low,high]=limits(vertices);
+            lo={std::min(lo.x,low.x),std::min(lo.y,low.y),std::min(lo.z,low.z)};
+            hi={std::max(hi.x,high.x),std::max(hi.y,high.y),std::max(hi.z,high.z)};
+            auto finish=material;
+            if (surface==1u) {
+                finish.roughness=.39f;
+                finish.metallic=.038f;
+                finish.clearcoat=.32f;
+                finish.clearcoatRoughness=.36f;
+                finish.indirectSpecular=.43f;
+                finish.probeReflectionsOnly=true;
+            }
+            const auto indexed=gfx::indexTriangleSoup(vertices);
+            const auto mesh=uploadToRenderer([&](auto& renderer) {
+                return renderer.createIndexedMesh(indexed.vertices,indexed.indices);
+            });
+            art.batches.push_back({mesh,finish,(low+high)*.5f,(high-low)*.5f});
+            auto& batch=art.batches.back();
+            batch.layer=SceneryLayer::Skyline;
+            batch.buildingLod=tile;
+            batch.windowEmission=true;
+        }
         auto& lod=art.buildingLods[tile];
         lod.center=(lo+hi)*.5f;
         lod.halfExtent=(hi-lo)*.5f;
-        const auto indexed=gfx::indexTriangleSoup(vertices);
-        const auto mesh=uploadToRenderer([&](auto& renderer) {
-            return renderer.createIndexedMesh(indexed.vertices,indexed.indices);
-        });
-        art.batches.push_back({mesh,material,lod.center,lod.halfExtent});
-        auto& batch=art.batches.back();
-        batch.layer=SceneryLayer::Skyline;
-        batch.buildingLod=tile;
-        batch.windowEmission=true;
     }
     buildingTiles_.clear();
     buildingSilhouettes_.clear();

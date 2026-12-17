@@ -39,15 +39,23 @@ void waterways(Art& art,const CityLayout& city) {
 
     for (const auto& pool:city.pools()) {
         const auto at=[&](float arc,float radius) {
-            auto p=pool.position+pool.forward*(std::cos(arc)*radius*pool.length)+pool.side*(std::sin(arc)*radius*pool.width);
-            p.y=art.pavingGrid.elevation(city,p)+.032f+pool.depth*(1.f-radius)*.40f;
-            return surfaceVertex(p,{.68f+radius*.18f,.73f+radius*.13f,.77f+radius*.086f,1.f},.44f);
+            const float length=std::cos(arc),width=std::sin(arc);
+            const float rim=radius*pool.rim(length,width);
+            auto p=pool.position+pool.forward*(length*rim*pool.length)+pool.side*(width*rim*pool.width);
+            const float depth=pool.basin(radius);
+            p.y=art.pavingGrid.elevation(city,p)+.021f+pool.depth*depth*.46f;
+            return surfaceVertex(p,{rf::mix(.93f,.67f,depth),rf::mix(.947f,.72f,depth),
+                rf::mix(.965f,.772f,depth),1.f},.44f);
         };
-        for (int i=0;i<10;++i) {
-            const float a=float(i)*.2f*rf::pi,b=float(i+1)*.2f*rf::pi;
-            auto& m=art.bucket[StandingWater];
-            m.smoothQuad(at(a,0.f),at(a,.54f),at(b,.54f),at(b,0.f));
-            m.smoothQuad(at(a,.54f),at(a,1.f),at(b,1.f),at(b,.54f));
+        auto& water=art.bucket[StandingWater];
+        const auto centerVertex=at(0.f,0.f);
+        constexpr unsigned sides=16u;
+        for (unsigned i=0;i<sides;++i) {
+            const float a=float(i)*2.f*rf::pi/float(sides),b=float((i+1u)%sides)*2.f*rf::pi/float(sides);
+            const auto inner=at(a,.65f),next=at(b,.65f);
+            water.triangle(centerVertex.p,inner.p,next.p,inner.c,{0,1,0},
+                {centerVertex.u,centerVertex.v},{inner.u,inner.v},{next.u,next.v});
+            water.smoothQuad(inner,at(a,1.f),at(b,1.f),next);
         }
         art.flush();
     }

@@ -12,6 +12,7 @@
 #include "scenery/parcels.hpp"
 #include "scenery/roads.hpp"
 #include "scenery/sign_atlas.hpp"
+#include "scenery/night_irradiance.hpp"
 #include "scenery/workshop_advertising.hpp"
 #include "scenery/signs.hpp"
 #include "scenery/storefronts.hpp"
@@ -116,17 +117,6 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
     neighborhoodStorefronts(a,city);
     a.finishClusters();
     a.finishBuildingLods();
-    // The reflection acceleration structure has a fixed proxy budget. Prefer the larger
-    // skyline and neighborhood buildings that remain visible from beyond screen space.
-    constexpr std::size_t reflectionBudget=4096;
-    auto& proxies=a.art.reflectionBoxes;
-    if (proxies.size()>reflectionBudget) {
-        const auto importance=[&](const gfx::ReflectionBox& box) {
-            return std::min(40.f,box.halfExtent.y)*1.4f+city.urbanDensity(box.center)*20.f;
-        };
-        std::ranges::nth_element(proxies,proxies.begin()+reflectionBudget,std::greater<>{},importance);
-        proxies.resize(reflectionBudget);
-    }
     setStage("Adding street fixtures and landscaping",.77f);
     const auto releaseClusterSource=[&] {
         if (a.deferred) a.finishClusters();
@@ -159,6 +149,8 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
     roadGuideGantry(a,city,282,285,286);
     advanceDirectionSigns(a,city);
     cityAdvertising(a,city,lots);
+    prepareNightReflectionBoxes(a,city);
+    bakeNightIrradiance(a,city);
     utilityCovers(a,city);
     releaseClusterSource();
     landscapeDetails(a,city,assets);

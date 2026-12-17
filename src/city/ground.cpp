@@ -307,8 +307,11 @@ float CityLayout::poolDepth(const GroundLocation& g,float x,float z) const {
         const float along=rf::dot(d,pool.forward)/pool.length;
         if (std::abs(along)>=1.f) continue;
         const float across=rf::dot(d,pool.side)/pool.width;
-        const float filled=rf::clamp(1.f-along*along-across*across);
-        depth=std::max(depth,pool.depth*filled*filled);
+        const float radialSquare=along*along+across*across;
+        if (radialSquare>=1.f) continue;
+        const float radial=std::sqrt(radialSquare);
+        const float rim=radial<.001f?1.f:pool.rim(along/radial,across/radial);
+        depth=std::max(depth,pool.depth*pool.basin(radial/rim));
     }
     return depth;
 }

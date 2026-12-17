@@ -84,7 +84,21 @@ private:
 };
 
 struct RiverStation { V3 position; float halfWidth; V3 bankNormal{}; };
-struct CityPool { V3 position, forward, side; float length, width, depth; };
+struct CityPool {
+    V3 position, forward, side;
+    float length,width,depth,shoreSkew{};
+
+    float rim(float along,float across) const {
+        const float third=along*(along*along-3.f*across*across);
+        const float second=2.f*along*across;
+        return .88f+.067f*third*shoreSkew+.039f*(2.f*along*along-1.f)+.021f*second;
+    }
+
+    float basin(float radius) const {
+        const float filled=std::max(0.f,1.f-radius*radius);
+        return filled*filled;
+    }
+};
 
 struct MotorwayApproach {
     unsigned street, trunk;

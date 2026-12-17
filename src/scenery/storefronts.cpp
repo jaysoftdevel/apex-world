@@ -166,11 +166,12 @@ void storefront(Art& a,float width,float depth,float height,uint32_t seed,Distri
     const auto frame=district==District::Westbank || district==District::Orchard?Timber:WeatheredMetal;
     a.cube(Charcoal,{shopX,1.37f,front},{shopWidth,2.58f,.14f},{.70f,.61f,.58f,1});
     const float paneWidth=shopWidth/5.f;
+    const float entryRecess=type!=2u && paneWidth>1.16f?.108f:0.f;
     for (int i=-2;i<=2;++i) {
         const float x=shopX+paneWidth*float(i);
         const bool display=(i==1 || (i==-1 && type%2u==0u && displayType!=StoreDisplay::Cycles)) && paneWidth>.83f;
         if (display) shopDisplay(a,x,front,paneWidth,displayType,seed+unsigned(i+2)*911u);
-        else shopPane(a,x,front,paneWidth,i==0,district);
+        else shopPane(a,x,front-(i==0?entryRecess:0.f),paneWidth,i==0,district);
         a.cube(frame,{x+paneWidth*.46f,1.39f,front+.13f},{.074f,2.35f,.093f},shopColor);
         a.cube(frame,{x,2.12f,front+.141f},{paneWidth*.90f,.052f,.058f},shopColor);
         a.cube(frame,{x,.47f,front+.138f},{paneWidth*.90f,.23f,.092f},shopColor);
@@ -190,11 +191,19 @@ void storefront(Art& a,float width,float depth,float height,uint32_t seed,Distri
                     {paneWidth*.83f,.024f,.027f},colored(shopColor,.76f));
             a.cube(FoundryStone,{x,.55f,front+.177f},{paneWidth*.90f,.10f,.15f},{.81f,.77f,.70f,1});
         } else {
-            a.rounded(AnodizedTrim,{x+paneWidth*.27f,1.19f,front+.24f},{.057f,.28f,.067f},{.83f,.82f,.66f,1});
+            a.rounded(AnodizedTrim,{x+paneWidth*.27f,1.19f,front+.24f-entryRecess},
+                {.057f,.28f,.067f},{.83f,.82f,.66f,1});
             a.cube(FoundryStone,{x,.25f,front+.38f},{paneWidth*.84f,.17f,.59f},{.78f,.75f,.66f,1});
             a.cube(frame,{x,.444f,front+.179f},{paneWidth*.77f,.199f,.056f},shopColor);
             a.cube(Steel,{x,.378f,front+.248f},{paneWidth*.83f,.033f,.142f},{.82f,.79f,.71f,1});
             a.cube(Charcoal,{x,.344f,front+.398f},{paneWidth*.68f,.016f,.168f},{.64f,.63f,.57f,1});
+            if (entryRecess>0.f) {
+                for (float side:{-1.f,1.f})
+                    a.cube(frame,{x+side*paneWidth*.410f,1.404f,front+.201f-entryRecess*.5f},
+                        {.064f,1.87f,entryRecess},colored(shopColor,.79f));
+                a.cube(NeutralDiffuser,{x,2.375f,front+.231f},{paneWidth*.65f,.024f,.039f},
+                    {.88f,.95f,.97f,1});
+            }
         }
     }
     for (float side:{-1.f,1.f}) {

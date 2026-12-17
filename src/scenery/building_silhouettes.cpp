@@ -6,6 +6,15 @@
 namespace relay::scenery {
 namespace {
 
+float windowShape(float x,float y,unsigned room) {
+    const float width=rf::mix(.47f,.84f,random01(room+1273u));
+    const float height=rf::mix(.33f,.71f,random01(room+2777u));
+    const float center=rf::mix(.44f,.56f,random01(room+281u));
+    const float horizontal=width*.50f-std::abs(x-.50f);
+    const float vertical=height*.50f-std::abs(y-center);
+    return smooth(std::min(horizontal,vertical)*13.f+.5f);
+}
+
 void wallWindows(std::span<gfx::Vertex> vertices,V3 origin,V3 wall,float floorHeight,float spacing,unsigned seed) {
     const float span=rf::length(wall);
     const float bays=std::max(1.f,std::round(span/spacing));
@@ -36,7 +45,7 @@ void boxWindows(Mesh& vertices,const BuildingDesign& design,float width,float de
 }
 
 void towerSection(MeshBuilder& mesh,std::span<const TowerCorner> outline,V3 offset,float width,float depth,
-                  float bottom,float top,Color color,float floorHeight=0.f,unsigned seed=0u) {
+                  float bottom,float top,Color color,float floorHeight=0.f,unsigned seed=0u,bool curved=false) {
     const auto at=[&](std::size_t i,float y) {
         return offset+V3{outline[i].x*width,y,outline[i].z*depth};
     };
@@ -44,9 +53,16 @@ void towerSection(MeshBuilder& mesh,std::span<const TowerCorner> outline,V3 offs
     for (std::size_t side=0;side<outline.size();++side) {
         const auto next=(side+1u)%outline.size();
         const auto left=at(side,bottom),right=at(next,bottom);
-        const auto outward=rf::cross(right-left,V3{0,1,0});
+        const auto outward=rf::normalized(rf::cross(right-left,V3{0,1,0}));
+        const auto cornerNormal=[&](std::size_t index) {
+            if (!curved) return outward;
+            const auto t=towerCornerTangent(outline,index);
+            return rf::normalized(V3{-t.z*depth,0.f,t.x*width});
+        };
+        const auto nl=cornerNormal(side),nr=cornerNormal(next);
         const auto first=mesh.vertices.size();
-        mesh.quad(left,right,at(next,top),at(side,top),color,outward);
+        mesh.smoothQuad({left,nl,color,0,0},{right,nr,color,0,0},
+            {at(next,top),nr,color,0,0},{at(side,top),nl,color,0,0});
         const auto wall=std::span(mesh.vertices).subspan(first);
         if (floorHeight>0.f && !wall.empty())
             wallWindows(wall,left,right-left,floorHeight,3.0f,
@@ -60,6 +76,7 @@ void towerCrown(MeshBuilder& mesh,const Mesh& unit,const BuildingDesign& design,
     const auto summit=crown.offset+V3{0,design.height(),0};
     const float w=crown.width/.75f,d=crown.depth/.75f;
     mesh.box(unit,summit+V3{0,1.35f,0},{w*.37f,2.10f,d*.38f},color);
+    if (massing==TowerMassing::RoundedShoulder) return;
     if (massing==TowerMassing::SplitCrown) {
         for (const float side:{-1.f,1.f}) {
             const float rise=side<0.f?7.8f:10.1f;
@@ -122,10 +139,14 @@ std::vector<unsigned char> makeSkylineWindowMask() {
             if (random01(seed)>occupied) continue;
             const auto& color=colors[unsigned(random01(seed+43u)*float(colors.size()))];
             const float light=rf::mix(.52f,1.f,random01(seed+8011u));
-            for (int y=1;y<cell-1;++y) for (int x=1;x<cell-1;++x) {
+            for (int y=0;y<cell;++y) for (int x=0;x<cell;++x) {
                 const auto pixel=std::size_t((row*cell+y)*edge+column*cell+x)*4u;
+                const float u=(float(x)+.5f)/float(cell),v=(float(y)+.5f)/float(cell);
+                const float reveal=windowShape(u,v,unsigned(row*skylineWindowCells+column));
+                const bool curtain=(seed%5u==0u && u>.57f) || (seed%4u==1u && v>.52f);
+                const float shade=curtain?.42f:rf::mix(.74f,1.f,v);
                 for (std::size_t channel=0;channel<color.size();++channel)
-                    pixels[pixel+channel]=static_cast<unsigned char>(float(color[channel])*light);
+                pixels[pixel+channel]=static_cast<unsigned char>(float(color[channel])*light*reveal*shade);
             }
         }
     }
@@ -139,13 +160,13 @@ std::vector<unsigned char> makeSkylineColorMap() {
         const int u=x%cell,v=y%cell;
         const unsigned room=unsigned(y/cell*skylineWindowCells+x/cell);
         const float relief=random01(room+617u);
-        const bool glass=u>=4 && u<12 && v>=4 && v<11;
-        const bool frame=u>=3 && u<13 && v>=3 && v<12;
-        const float shade=glass?rf::mix(.59f,.78f,relief)*rf::mix(.94f,1.08f,float(v-4)/6.f):
-            frame?.85f:rf::mix(.92f,1.f,relief);
+        const float glass=windowShape((float(u)+.5f)/float(cell),(float(v)+.5f)/float(cell),room);
+        const float sill=v==2u || (v==13u && room%3u!=0u)?.86f:1.f;
+        const float shade=rf::mix(rf::mix(.92f,1.f,relief)*sill,rf::mix(.63f,.83f,relief)*
+            rf::mix(.90f,1.06f,float(v)/float(cell)),glass);
         const auto pixel=(std::size_t(y)*skylineColorEdge+x)*4u;
-        pixels[pixel]=static_cast<unsigned char>(255.f*shade*(glass?.92f:1.f));
-        pixels[pixel+1u]=static_cast<unsigned char>(255.f*shade*(glass?.97f:1.f));
+        pixels[pixel]=static_cast<unsigned char>(255.f*shade*(1.f-.08f*glass));
+        pixels[pixel+1u]=static_cast<unsigned char>(255.f*shade*(1.f-.03f*glass));
         pixels[pixel+2u]=static_cast<unsigned char>(255.f*shade);
     }
     return pixels;
@@ -159,7 +180,8 @@ void addBuildingSilhouette(Art& a,const Parcel& plot,const BuildingDesign& desig
     const bool tower=!wing && design.kind==BuildingKind::Tower;
     const float h=wing?BuildingDesign::base+design.floorHeight*rf::mix(.71f,.91f,random01(seed+4723u)):
         tower?BuildingDesign::base+design.floorHeight*float(towerPodium(design,seed)):design.height();
-    const Color coat=colored(appearance.color,design.kind==BuildingKind::House?.63f:.57f);
+    const bool glazed=!wing && (tower || design.kind==BuildingKind::Office);
+    const Color coat=colored(appearance.color,glazed?.74f:design.kind==BuildingKind::House?.81f:.72f);
     local.box(a.box,{0,(h-design.foundation)*.5f,0},{w,h+design.foundation,d},coat);
     boxWindows(local.vertices,design,w,d,facadeSeed);
 
@@ -167,17 +189,22 @@ void addBuildingSilhouette(Art& a,const Parcel& plot,const BuildingDesign& desig
         const auto massing=towerMassing(seed);
         const auto outline=towerOutline(massing);
         const auto sections=towerSections(w,d,design,towerPodium(design,seed),seed);
-        const Color glazed=tint(appearance.color,{.53f,.66f,.74f,1});
+        const Color glassTint=tint(appearance.color,{.69f,.78f,.87f,1});
         for (const auto& section:sections) {
             if (section.floors<=0) continue;
             const float bottom=BuildingDesign::base+float(section.start)*design.floorHeight;
             towerSection(local,outline,section.offset,section.width,section.depth,bottom,
-                bottom+float(section.floors)*design.floorHeight+.38f,glazed,design.floorHeight,
-                facadeSeed+unsigned(section.start)*2837u);
+                bottom+float(section.floors)*design.floorHeight+.38f,glassTint,design.floorHeight,
+                facadeSeed+unsigned(section.start)*2837u,curvedTower(massing));
         }
         const auto crown=local.vertices.size();
         towerCrown(local,a.box,design,sections.back(),massing,seed,colored(coat,.88f));
         clearSkylineWindowUvs(std::span(local.vertices).subspan(crown));
+        if (massing==TowerMassing::RoundedShoulder) {
+            const auto& section=sections.back();
+            towerSection(local,outline,section.offset,section.width*roundedCrownWidth,section.depth*roundedCrownDepth,
+                h+roundedCrownBottom,h+roundedCrownTop,glassTint,2.38f,facadeSeed+4193u,true);
+        }
     } else {
         const auto roofStart=local.vertices.size();
         const RoofPlan roof=wing?RoofPlan{design.kind==BuildingKind::Workshop?RoofForm::Gable:RoofForm::Shed,
@@ -196,7 +223,7 @@ void addBuildingSilhouette(Art& a,const Parcel& plot,const BuildingDesign& desig
         }
         clearSkylineWindowUvs(std::span(local.vertices).subspan(roofStart));
     }
-    auto& batch=a.buildingSilhouette(tile);
+    auto& batch=a.buildingSilhouette(tile,glazed);
     batch.add(local.vertices,objectBasis(plot.center,std::atan2(plot.front.x,plot.front.z)));
 }
 

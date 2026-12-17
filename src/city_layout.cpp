@@ -269,12 +269,16 @@ CityLayout::CityLayout() : cells_(columns*rows) {
                 const unsigned seed=i*19997u+j*39703u+71u;
                 if (random01(seed)<.36f) continue;
                 const float s=11.f+(street.length-22.f)*(float(j)+.27f+.46f*random01(seed+1u))/float(count);
+                const float surfaceGrade=std::abs(streetElevation(street,s+2.5f,0.f)-
+                    streetElevation(street,s-2.5f,0.f))/5.f;
+                if (surfaceGrade>.038f) continue;
                 const float side=random01(seed+2u)<.5f?-1.f:1.f;
                 const float offset=side*(street.halfWidth-rf::mix(1.15f,3.6f,random01(seed+3u)));
                 V3 p=street.at(s,offset);
                 p.y=streetElevation(street,s,offset)+.008f;
+                const float depth=rf::mix(.0028f,.0105f,random01(seed+6u))*(1.f-surfaceGrade*15.f);
                 pools_.push_back({p,rf::normalized(street.tangent(s)),street.lateral(s),rf::mix(1.2f,3.8f,random01(seed+4u)),
-                    rf::mix(.43f,1.08f,random01(seed+5u)),rf::mix(.0028f,.0105f,random01(seed+6u))});
+                    rf::mix(.43f,1.08f,random01(seed+5u)),depth,rf::mix(-1.f,1.f,random01(seed+7u))});
             }
         }
         street.poolEnd=unsigned(pools_.size());

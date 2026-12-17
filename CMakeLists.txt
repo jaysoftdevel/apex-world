@@ -64,6 +64,7 @@ add_library(relay-world STATIC
     src/scenery/metro_stations.cpp
     src/scenery/metro_vehicles.cpp
     src/scenery/monument_lights.cpp
+    src/scenery/night_irradiance.cpp
     src/scenery/neighborhood_models.cpp
     src/scenery/outer_landmarks.cpp
     src/scenery/palisade_row.cpp

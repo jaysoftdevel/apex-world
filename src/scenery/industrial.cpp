@@ -178,7 +178,7 @@ void addIndustrialSilhouette(Art& a,const Parcel& plot,const BuildingDesign& des
         taperedStack(local,stack.foot,stack.height,stack.radius,stack.radius*.81f,
             stack.masonry?Color{.23f,.16f,.12f,1}:Color{.24f,.27f,.26f,1});
     clearSkylineWindowUvs(local.vertices);
-    a.buildingSilhouette(tile).add(local.vertices,objectBasis(plot.center,std::atan2(plot.front.x,plot.front.z)));
+    a.buildingSilhouette(tile,false).add(local.vertices,objectBasis(plot.center,std::atan2(plot.front.x,plot.front.z)));
 }
 
 } // namespace relay::scenery

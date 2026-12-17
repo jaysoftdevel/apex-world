@@ -17,7 +17,7 @@ struct Art {
 private:
     gfx::Renderer& renderer_;
     std::map<std::pair<int,int>,unsigned> buildingTiles_;
-    std::vector<MeshBuilder> buildingSilhouettes_;
+    std::vector<std::array<MeshBuilder,2>> buildingSilhouettes_;
     std::map<std::tuple<int,int,unsigned,unsigned>,Mesh> facadeClusters_;
     std::map<std::tuple<int,int,SceneryLayer,unsigned>,Mesh> roadClusters_;
 
@@ -74,7 +74,7 @@ public:
     void flushRoadside(unsigned appearance,SceneryLayer layer=SceneryLayer::Main);
     void roadsideLight(gfx::Light light,unsigned appearance,bool streetLamp=false);
     unsigned buildingTile(V3 position);
-    MeshBuilder& buildingSilhouette(unsigned tile) { return buildingSilhouettes_[tile]; }
+    MeshBuilder& buildingSilhouette(unsigned tile,bool glazed) { return buildingSilhouettes_[tile][glazed?1u:0u]; }
     void finishBuildingLods();
     void upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool indexTerrain=false,
                 unsigned buildingLod=~0u,gfx::IndexedTriangles* indexedInAdvance=nullptr);

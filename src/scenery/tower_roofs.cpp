@@ -185,6 +185,11 @@ void towerShaft(Art& a,float w,float d,const BuildingDesign& design,int podium,u
             const V3 edge=rightEdge-left,up{0,height,0};
             const float span=rf::length(edge);
             const V3 right=edge*(1.f/span),normal=rf::cross(right,{0,1,0});
+            const auto cornerNormal=[&](std::size_t index) {
+                if (!curvedTower(massing)) return normal;
+                const auto t=towerCornerTangent(outline,index);
+                return rf::normalized(V3{-t.z*depth,0.f,t.x*width});
+            };
             const V3 face=left+edge*.5f-V3{0,bottom,0};
             const bool major=span>=std::min(width,depth)*.45f;
             const int bays=std::max(1,int(std::round(span/(stone?3.08f:2.91f))));
@@ -196,9 +201,11 @@ void towerShaft(Art& a,float w,float d,const BuildingDesign& design,int podium,u
                 return exposure(coat,x,(y-BuildingDesign::base)/(design.height()-BuildingDesign::base));
             };
             const float uEnd=uv.u(float(bays)),vEnd=uv.v(float(levels));
-            a.bucket[atlas].smoothQuad({left,normal,cornerColor(0.f,bottom),uv.u(),uv.v()},
-                {left+edge,normal,cornerColor(1.f,bottom),uEnd,uv.v()},
-                {left+edge+up,normal,cornerColor(1.f,top),uEnd,vEnd},{left+up,normal,cornerColor(0.f,top),uv.u(),vEnd});
+            const auto startNormal=cornerNormal(side),endNormal=cornerNormal(side+1u);
+            a.bucket[atlas].smoothQuad({left,startNormal,cornerColor(0.f,bottom),uv.u(),uv.v()},
+                {left+edge,endNormal,cornerColor(1.f,bottom),uEnd,uv.v()},
+                {left+edge+up,endNormal,cornerColor(1.f,top),uEnd,vEnd},
+                {left+up,startNormal,cornerColor(0.f,top),uv.u(),vEnd});
             if (a.finish[atlas].alphaMode==gfx::AlphaMode::Opaque)
                 a.art.opaqueFacades.push_back({left,edge,up,normal});
             const float yaw=std::atan2(normal.x,normal.z);
@@ -365,6 +372,21 @@ void towerShaft(Art& a,float w,float d,const BuildingDesign& design,int podium,u
             a.beam(AnodizedTrim,low,next,.39f,.39f,metal);
             const V3 inner=summit+V3{0,h+2.72f,0};
             a.beam(WarmWindow,rf::mix(low,inner,.15f),rf::mix(next,inner,.15f),.14f,.15f,{.88f,.72f,.42f,1});
+        }
+    } else if (massing==TowerMassing::RoundedShoulder) {
+        const auto corner=[&](std::size_t index,float y) {
+            const auto point=outline[index%outline.size()];
+            return summit+V3{point.x*crown.width*roundedCrownWidth,h+y,point.z*crown.depth*roundedCrownDepth};
+        };
+        for (std::size_t i=0;i<outline.size();++i) {
+            const auto left=corner(i,roundedCrownBottom),right=corner(i+1u,roundedCrownBottom);
+            const auto capLeft=corner(i,roundedCrownTop),capRight=corner(i+1u,roundedCrownTop);
+            const auto outward=rf::normalized(rf::cross(right-left,V3{0,1,0}));
+            a.bucket[CurtainGlass].quad(left,right,capRight,capLeft,glaze,outward);
+            a.bucket[Roof].triangle(summit+V3{0,h+roundedCrownTop,0},capLeft,capRight,metal,{0,1,0});
+            a.beam(AnodizedTrim,left,left+V3{0,roundedCrownTop-roundedCrownBottom,0},.081f,.093f,metal);
+            a.beam(CoolWindow,capLeft+outward*.026f-V3{0,.23f,0},capRight+outward*.026f-V3{0,.23f,0},
+                .080f,.105f,{.59f,.87f,.95f,1});
         }
     } else if (design.towerStyle==TowerStyle::OpenCrown) {
         const Color trim{.82f,.78f,.62f,1};

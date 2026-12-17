@@ -4,7 +4,7 @@
 #include <span>
 
 namespace relay {
-enum class TowerMassing { Terrace, CutCorners, Oval, Blade, SplitCrown, Wedge, Lantern, Count };
+enum class TowerMassing { Terrace, CutCorners, Oval, Blade, SplitCrown, Wedge, Lantern, RoundedShoulder, Count };
 
 struct TowerCorner { float x,z; };
 
@@ -23,6 +23,10 @@ inline constexpr std::array<TowerCorner,6> wedge{{{-.50f,.48f},{.16f,.50f},{.50f
     {.06f,-.50f},{-.50f,-.47f}}};
 inline constexpr std::array<TowerCorner,6> lantern{{{-.43f,.50f},{.31f,.50f},{.50f,.23f},
     {.37f,-.50f},{-.25f,-.50f},{-.50f,-.24f}}};
+inline constexpr std::array<TowerCorner,16> roundedShoulder{{{-.20f,.479f},{.05f,.50f},{.29f,.449f},
+    {.43f,.337f},{.49f,.174f},{.50f,-.019f},{.46f,-.231f},{.33f,-.394f},
+    {.129f,-.48f},{-.13f,-.496f},{-.331f,-.432f},{-.443f,-.302f},
+    {-.495f,-.103f},{-.479f,.116f},{-.429f,.301f},{-.328f,.418f}}};
 }
 
 constexpr std::span<const TowerCorner> towerOutline(TowerMassing massing) {
@@ -34,14 +38,29 @@ constexpr std::span<const TowerCorner> towerOutline(TowerMassing massing) {
     case TowerMassing::Blade: return blade;
     case TowerMassing::SplitCrown: return split;
     case TowerMassing::Wedge: return wedge;
-    case TowerMassing::Lantern:
-    case TowerMassing::Count: return lantern;
+    case TowerMassing::Lantern: return lantern;
+    case TowerMassing::RoundedShoulder: return roundedShoulder;
+    case TowerMassing::Count: break;
     }
     return terrace;
 }
 
 constexpr TowerMassing towerMassing(unsigned seed) {
-    return TowerMassing((seed/311u)%unsigned(TowerMassing::Count));
+    if (seed/593u%8u==3u) return TowerMassing::RoundedShoulder;
+    return TowerMassing((seed/311u)%unsigned(TowerMassing::RoundedShoulder));
+}
+
+constexpr bool curvedTower(TowerMassing massing) {
+    return massing==TowerMassing::Oval || massing==TowerMassing::RoundedShoulder;
+}
+
+inline constexpr float roundedCrownWidth=.57f,roundedCrownDepth=.65f;
+inline constexpr float roundedCrownBottom=2.40f,roundedCrownTop=6.35f;
+
+constexpr TowerCorner towerCornerTangent(std::span<const TowerCorner> corners,std::size_t edge) {
+    const auto previous=corners[(edge+corners.size()-1u)%corners.size()];
+    const auto next=corners[(edge+1u)%corners.size()];
+    return {next.x-previous.x,next.z-previous.z};
 }
 
 static_assert([] {
