@@ -98,7 +98,56 @@ void bridgeGirderHardware(Art& art,const CityLayout& city,const CityStreet& brid
     }
 }
 
-void highwaySupports(Art& art,const Highway& highway,const HighwayBridgePlan& plan,Color concrete) {
+void bridgeServiceSpan(Art& art,const CityLayout& city,const CityStreet& bridge,
+                       float from,float to,float halfDeck,std::size_t section) {
+    if (to-from<3.4f || city.urbanDensity(bridge.at((from+to)*.5f))<.32f) return;
+    const auto at=[&](float station,float across,float below) {
+        return bridgeWalkwayPoint(art,city,bridge,station,across)-up*below;
+    };
+    const float centre=(from+to)*.5f;
+    const auto direction=bridge.heading(centre,true);
+    const float yaw=std::atan2(direction.x,direction.z);
+    constexpr Color cable{.49f,.54f,.56f,1}, tray{.57f,.67f,.69f,1};
+    for (const float side:{-1.f,1.f}) {
+        const float across=side*halfDeck*.55f;
+        bool clear=true;
+        for (const float station:{from,centre,to}) {
+            const auto underside=at(station,across,.84f);
+            const float floor=city.landElevation(underside.x,underside.z);
+            const bool river=city.waterDistance(underside.x,underside.z)<0.f;
+            clear&=river?underside.y-CityLayout::waterLevel>1.3f:underside.y-floor>5.1f;
+        }
+        if (!clear) continue;
+        const auto start=at(from+.065f,across,.754f),end=at(to-.065f,across,.754f);
+        const auto mid=at(centre,across,.754f);
+        const auto span=std::array{start,mid,end};
+        art.pipe(MarineSteel,span,.043f,cable);
+        const auto inner=across-side*.162f;
+        const auto conduit=std::array{at(from+.065f,inner,.697f),at(centre,inner,.697f),at(to-.065f,inner,.697f)};
+        art.pipe(Galvanized,conduit,.027f,tray);
+        for (const float fraction:{.16f,.64f}) {
+            const float station=rf::mix(from,to,fraction);
+            art.cube(PressedSteel,at(station,across-side*.073f,.697f),{.28f,.14f,.092f},tray,yaw);
+            art.cube(WeatheredMetal,at(station,across,.772f),{.137f,.061f,.147f},zinc,yaw);
+        }
+        if ((section+unsigned(side>0.f))%3u!=0u) continue;
+        const auto enclosure=at(centre,across+side*.11f,.694f);
+        art.rounded(MarineSteel,enclosure,{.253f,.126f,2.52f},tray,yaw);
+        for (const float offset:{-.92f,.92f})
+            art.cube(PressedSteel,enclosure+direction*offset-up*.06f,{.261f,.044f,.19f},zinc,yaw);
+        const Color tint=side>0.f?Color{.34f,.78f,.98f,1}:gfx::lightColorTemperature(3930.f);
+        const auto panel=enclosure-up*.073f;
+        art.cube(Glow,panel,{.156f,.026f,2.14f},colored(tint,.81f),yaw);
+        auto lamp=stripLight(panel-up*.046f,{0,-1,0},direction*.99f,.087f,1635.f,15.1f,.45f,1.08f,tint);
+        lamp.contactShadowReach=0.f;
+        lamp.fogScattering=.62f;
+        lamp.stableDirectLighting=true;
+        art.art.entryLights.push_back(unsigned(art.art.lights.size()));
+        art.art.lights.push_back(lamp);
+    }
+}
+
+void highwaySupports(Art& art,const CityLayout& city,const Highway& highway,const HighwayBridgePlan& plan,Color concrete) {
     constexpr std::array corners{
         std::array{-1.f,-.78f},std::array{-.78f,-1.f},std::array{.78f,-1.f},std::array{1.f,-.78f},
         std::array{1.f,.78f},std::array{.78f,1.f},std::array{-.78f,1.f},std::array{-1.f,.78f}
@@ -110,6 +159,8 @@ void highwaySupports(Art& art,const Highway& highway,const HighwayBridgePlan& pl
         const auto& b=corners[(i+1u)%corners.size()];
         circumference[i+1u]=circumference[i]+std::hypot(b[0]-a[0],b[1]-a[1]);
     }
+    unsigned litSection=~0u;
+    float lastFixture=0.f;
     for (const auto& support:plan.supports) {
         const auto& road=highway.sections()[support.section];
         const auto station=road.at(support.distance);
@@ -143,6 +194,31 @@ void highwaySupports(Art& art,const Highway& highway,const HighwayBridgePlan& pl
             for (const float side:{-1.f,1.f}) {
                 bearing(station.at(side*(road.mainline()?.76f:.57f)*support.capHalfWidth),road.mainline()?.86f:.61f);
                 if (road.mainline()) bearing(station.at(side*.30f*support.capHalfWidth),.86f);
+            }
+            const float floor=city.elevation(station.center.x,station.center.z);
+            const bool clear=capBottom-floor>4.8f && capBottom-floor<18.f && support.capDepth>.58f;
+            if (road.mainline() && clear && city.urbanDensity(station.center)>.41f &&
+                (litSection!=support.section || support.distance-lastFixture>48.f)) {
+                litSection=support.section;
+                lastFixture=support.distance;
+                const bool river=city.waterDistance(station.center.x,station.center.z)<100.f;
+                const Color color=river?Color{.34f,.78f,.99f,1}:gfx::lightColorTemperature(3610.f);
+                const auto point=position(station.center,capBottom-.078f);
+                const float length=std::min(5.9f,support.capHalfWidth*1.04f);
+                art.rounded(Charcoal,point+up*.032f,{length+.16f,.115f,.245f},{.70f,.76f,.76f,1},yaw);
+                art.cube(Glow,point-up*.026f,{length,.036f,.137f},colored(color,.83f),yaw);
+                for (const float bracket:{-.39f,.0f,.39f})
+                    art.cube(MarineSteel,point+station.right*(length*bracket),{.097f,.089f,.258f},connectionSteel,yaw);
+                const auto cableEnd=point+station.right*(length*.53f);
+                art.pipe(Galvanized,std::array{cableEnd,cableEnd+station.right*.26f,
+                    cableEnd+station.right*.34f+up*.073f},.036f,zinc);
+                auto light=stripLight(point-up*.068f,{0,-1,0},station.right*(length*.47f),.14f,
+                    length*231.f,21.f,.43f,1.08f,color);
+                light.contactShadowReach=0.f;
+                light.fogScattering=.59f;
+                light.stableDirectLighting=true;
+                art.art.entryLights.push_back(unsigned(art.art.lights.size()));
+                art.art.lights.push_back(light);
             }
         }
         for (unsigned index=0;index<support.footCount;++index) {
@@ -310,6 +386,31 @@ void highwayBridgeGirders(Art& art,const Highway& highway,const HighwayBridgePla
                 const float alongB=panel==panels?span.end:rf::mix(span.start,span.end,float(panel)/float(panels));
                 const auto a=road.atRouteDistance(alongA);
                 const auto b=road.atRouteDistance(alongB);
+                // Fit diaphragms between the longitudinal webs. Stay inside
+                // the surveyed depth envelope, including tapered span ends.
+                if (panel<panels && (panel%3u==0u || panel==(panels+1u)/2u)) {
+                    const float depth=std::min({depthAt(alongB-.23f),depthAt(alongB),depthAt(alongB+.23f)});
+                    if (depth>.56f) {
+                        const float outer=road.halfWidth*(road.mainline()?.62f:.44f);
+                        const float inner=road.halfWidth*.245f;
+                        const auto diaphragm=[&](float start,float end) {
+                            if (end-start<beamWidth*1.14f) return;
+                            const float left=start+beamWidth*.37f,right=end-beamWidth*.37f;
+                            const auto joint=[&](float offset,float fraction) {
+                                return b.at(offset)-up*(Highway::deckThickness+depth*fraction);
+                            };
+                            art.beam(CoatedGirder,joint(left,.44f),joint(right,.44f),.21f,.31f,connectionSteel);
+                            art.beam(PressedSteel,joint(left,.74f),joint(right,.74f),.31f,.085f,zinc);
+                            for (float endPoint:{left,right})
+                                art.beam(PressedSteel,joint(endPoint,.20f),joint(endPoint,.79f),.16f,.32f,zinc);
+                        };
+                        if (road.mainline()) {
+                            diaphragm(-outer,-inner);
+                            diaphragm(-inner,inner);
+                            diaphragm(inner,outer);
+                        } else diaphragm(-outer,outer);
+                    }
+                }
                 for (float side:{-1.f,1.f}) {
                     drawBox(a,b,side*road.halfWidth*(road.mainline()?.62f:.44f),alongA,alongB);
                     if (road.mainline()) drawBox(a,b,side*road.halfWidth*.245f,alongA,alongB);

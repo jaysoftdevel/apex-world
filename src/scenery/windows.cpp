@@ -61,7 +61,7 @@ void upperWindow(Art& a,const WindowBay& bay,BuildingKind kind,Color stone,unsig
     const bool office=kind==BuildingKind::Office || kind==BuildingKind::Tower;
     const bool flush=office || bay.modern;
     const float x=bay.width*.5f,y=bay.height;
-    const float reveal=flush?.102f:.197f;
+    const float reveal=flush?.138f:.233f;
     const auto at=[&](float u,float v,float d){return bay.at(u,v,d);};
     const auto face=[&](Finish slot,float l,float r,float b,float t,float d,Color tint){
         a.bucket[slot].quad(at(l,b,d),at(r,b,d),at(r,t,d),at(l,t,d),tint,bay.outward);
@@ -180,13 +180,21 @@ void windowRoom(Art& a,const WindowBay& bay,BuildingKind use,unsigned seed,bool 
         a.bucket[InteriorPlaster].quad(at(-x,y,0),at(x,y,0),at(x,y,back),at(-x,y,back),colored(linen,.56f),{0,-1,0});
 
         // Glazing and the primary frame are part of the building shell. Furnishings stream separately.
-        const float rebate=flush?.086f:.132f;
+        const float rebate=flush?.127f:.185f;
         const Color frame=flush?Color{.58f,.68f,.73f,1}:Color{.73f,.69f,.59f,1};
         const Color glazing=flush?std::array<Color,3>{{{.84f,.90f,.95f,1},{.84f,.91f,.88f,1},{.93f,.87f,.81f,1}}}[seed/719u%3u]:
             Color{.89f,.94f,.94f,1};
         const auto pane=flush?(office && seed%11u==0u?SpandrelGlass:CurtainGlass):
             seed%13u==0u?SatinGlass:ArchitecturalGlass;
         rect(pane,-x,x,0.f,y,rebate,glazing);
+        if (office && x>.72f && y>1.45f && seed%4u==1u) {
+            // Fixed sunshade with a separate dark reveal behind the folded lip.
+            const float depth=.226f+random01(seed+3127u)*.127f;
+            a.bucket[FlutedZinc].quad(at(-x,y-.08f,.0f),at(x,y-.08f,.0f),
+                at(x,y-.12f,-depth),at(-x,y-.12f,-depth),shade,{0,1,0});
+            rect(AnodizedTrim,-x,x,y-.19f,y-.12f,-depth,frame);
+            rect(Charcoal,-x,x,y-.22f,y-.19f,-depth+.034f,shade);
+        }
         for (float u:{-x,x})
             rect(flush?AnodizedTrim:TowerBand,u-.052f,u+.052f,-.019f,y+.020f,rebate-.055f,frame);
         windowDividers(bay,rebate-.056f,[&](float left,float right,float low,float high,float depth) {

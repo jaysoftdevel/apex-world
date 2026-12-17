@@ -850,6 +850,150 @@ def material_maps(tile, samples):
     return [color, normal * .5 + .5, orm, *extra]
 
 
+def viaduct_soffit(t):
+    grout_x, grout_y, casting = t.course(3, 5, .5)
+    edge = np.minimum(np.minimum(grout_x, 1 - grout_x), np.minimum(grout_y, 1 - grout_y))
+    panel = ramp(edge, .009, .036)
+    grain = t.noise(124, 69) * .68 + t.fine * .32
+    boards = t.noise(17, 81)
+    damp = ramp(t.noise(15, 3) * .61 + t.noise(27, 11) * .39, .48, .81)
+    anchor_x, anchor_y, _ = t.course(6, 5, 0)
+    bore = 1 - ramp(np.hypot(anchor_x - .38, anchor_y - .31), .037, .067)
+    pore, _, grit_tint = t.mineral_chips(119, 111)
+    pinholes = (1 - ramp(pore, .12, .29)) * ramp(grit_tint, .69, .94)
+    pigment = .53 + .15 * casting + .10 * boards + .072 * grain - .16 * damp - .14 * bore - .17 * pinholes
+    color = rgb(pigment * (.79 + .21 * panel), (.937, .964, 1.))
+    color += rgb(.052 * damp * boards, (.70, .44, .24))
+    height = .36 * panel + .089 * boards + .111 * grain - .15 * bore - .14 * pinholes
+    return color, height, .78 + .13 * grain - .19 * damp, .83 + .16 * panel - .32 * bore, 0, .34 + .58 * damp
+
+
+def coated_girder(t):
+    brush = t.noise(13, 118)
+    temper = t.noise(6, 13)
+    oxidation = ramp(t.noise(39, 5) * .48 + t.noise(43, 41) * .32 + temper * .20, .58, .77)
+    x, y, section = t.course(4, 2)
+    join = 1 - ramp(np.minimum(x, 1 - x), .009, .028)
+    scratches = (1 - ramp(brush, .11, .26)) * ramp(t.noise(16, 29), .59, .77)
+    coating = rgb(.64 + .14 * brush + .071 * temper + .072 * section, (.91, .973, 1.))
+    corrosion = rgb(.32 + .15 * temper + .12 * t.fine, (1., .57, .33))
+    color = blend(coating, corrosion, oxidation[..., None] * .92)
+    color = color * (1 - .13 * join[..., None]) + rgb(.079 * scratches, (.86, .98, 1.))
+    height = .25 + .16 * brush + .14 * join + .24 * oxidation - .11 * scratches + .052 * t.fine
+    rough = .42 + .15 * brush + .28 * oxidation + .07 * join
+    return color, height, rough, .91 + .088 * y - .17 * join, .32 + .53 * scratches, .38 + .47 * oxidation
+
+
+def tidal_granite(t):
+    color, height, rough, ao, _, _ = blocks(t, (.92, .95, .96), "staggered", 5, 6, .75)
+    aggregate, cleft, mineral = t.mineral_chips(95, 91)
+    deposits = ramp(t.noise(12, 21), .52, .78) * (.54 + .46 * t.noise(43, 55))
+    speckle = .16 * ramp(cleft, .019, .125) - .077 * aggregate + (mineral - .5) * .12
+    color = color * (.91 + speckle[..., None]) + rgb(.15 * deposits, (.56, .63, .43))
+    height += .14 * ramp(cleft, .02, .10) + .09 * mineral + .14 * deposits
+    return color, height, rough - .20 * deposits, ao, 0, .58 + .36 * deposits
+
+
+def storefront_ceramic(t):
+    x, y, glaze = t.course(12, 7, .5)
+    edge = np.minimum(np.minimum(x, 1 - x), np.minimum(y, 1 - y))
+    joint = ramp(edge, .021, .051)
+    bevel = ramp(edge, .038, .132)
+    impurity = t.noise(102, 91) * .76 + t.fine * .24
+    crazing = (1 - ramp(t.mineral_chips(82, 77)[1], .016, .073)) * ramp(t.noise(22, 18), .52, .79)
+    clay = .59 + .25 * glaze + .085 * impurity - .091 * crazing
+    color = rgb(blend(.34 + .13 * impurity, clay, joint), (.961, .98, 1.))
+    relief = .43 * joint + .19 * bevel + .085 * impurity - .062 * crazing
+    rough = blend(.91, .28 + .24 * glaze + .13 * crazing, bevel)
+    return color, relief, rough, .62 + .38 * joint, 0, .49 + .19 * (1 - bevel)
+
+
+def civic_paving(t):
+    x, y, tile = t.course(5, 4, .5)
+    stone = t.noise(15, 13)
+    coarse, cleft, chip = t.mineral_chips(82, 77)
+    fine, _, fleck = t.mineral_chips(173, 167)
+    aggregate = (1 - ramp(coarse, .29, .46)) * ramp(cleft, .018, .15)
+    mica = (1 - ramp(fine, .10, .25)) * ramp(fleck, .63, .86)
+    joint = ramp(np.minimum(np.minimum(x, 1 - x), np.minimum(y, 1 - y)), .017, .051)
+    worn = ramp(t.noise(21, 17) * .63 + stone * .37, .44, .80)
+    face = .57 + .16 * tile + .09 * stone + .11 * aggregate * (chip - .35) + .13 * mica - .13 * worn
+    color = rgb(blend(.38 + .09 * t.fine, face, joint), (.942, .965, 1.))
+    color += rgb(worn * .063, (.90, .68, .47))
+    relief = .31 * joint + .22 * aggregate + .075 * t.fine - .090 * worn
+    return color, relief, .77 + .13 * (1 - joint) + .09 * aggregate - .13 * worn, .70 + .29 * joint, 0, .51 + .37 * worn
+
+
+def regatta_canvas(t):
+    # Three wakes and a sun disc on woven polyester. The reverse side uses the same fabric.
+    u, v = t.u, t.v
+    weave = .5 + .5 * np.cos(u*2*PI*89)*np.cos(v*2*PI*113)
+    hem = 1 - ramp(np.minimum.reduce((u, v, 1-u, 1-v)), .014, .022)
+    thread = (np.cos(v*PI*126) > .0)*rectangle(u,v,.026,.032,.01,.99,.002)
+    wake = np.zeros_like(u)
+    for line in (.25, .36, .47):
+        wake += 1 - ramp(abs(v-line-.115*np.cos(PI*(u-.12))),.021,.025)
+    disc = 1 - ramp(np.hypot(u-.46, 1.94*(v-.724)),.235,.243)
+    band = rectangle(u,v,.0,1.,.925,.97,.002)
+    cloth = rgb(.93+.08*weave, (.045,.214,.286))
+    color = blend(cloth,rgb(.92+.08*t.fine,(.105,.913,.795)),wake[..., None])
+    color = blend(color,rgb(.92+.08*weave,(1.,.53,.145)),(disc+band)[..., None])
+    color *= (1-.32*hem+.18*thread)[..., None]
+    return color, .30+.12*weave+.18*hem+.16*thread, .87-.20*disc-.12*wake, 1-.17*hem, 0, .28+.1*weave
+
+
+def channel_silt(t):
+    # Roadside runoff. V runs from the traffic lane towards the curb.
+    grit, edge, hue = t.mineral_chips(201, 53)
+    grit = (1-ramp(grit,.18,.44))*ramp(edge,.017,.106)
+    flow = .52*t.noise(11, 5) + .28*t.noise(41,11) + .20*t.fine
+    silt = ramp(t.v + .47*(flow-.5), .21, .94)
+    joint = 1 - ramp(np.minimum(t.u,1-t.u), .005,.013)
+    shade = .249 + .092*flow + .065*grit + .086*hue*grit - .096*joint
+    pigment = rgb(shade,(.936,.96,1.)) + rgb(silt*.105,(1.,.76,.39))
+    return (pigment,.33+.21*grit+.18*flow-.19*joint,.76+.14*grit+.04*silt-.18*flow,
+            .94-.22*joint-.07*silt,0,.39+.47*silt+.22*joint+.12*flow)
+
+
+def fluted_zinc(t):
+    rib = .5 + .5*np.cos(t.u*2*PI*16)
+    seam = 1-ramp(np.minimum(t.v,1-t.v),.009,.024)
+    oxide = ramp(t.noise(33,4)*.60+t.noise(157,9)*.40,.43,.80)
+    shade = .48 + .19*rib + .05*t.fine - .18*seam
+    pigment = rgb(shade,(.71,.834,.94)) + rgb(.16*oxide,(.14,.91,.77))
+    return (pigment,.16+.49*rib-.10*seam+.03*t.fine,.28+.36*oxide+.05*t.fine,
+            .72+.27*rib-.18*seam,.86-.45*oxide,.20+.25*seam+.14*(1-rib))
+
+
+def asphalt_inlay(t):
+    # Freshly rolled repair compound, 2.4 m repeat. Share the height field
+    # between aggregate relief, trapped water and the masking of binder.
+    grain, joint, tint = t.mineral_chips(117, 129)
+    gravel, edge, fleck = t.mineral_chips(217, 229)
+    chips = (1 - ramp(grain, .24, .45)) * ramp(joint, .013, .106)
+    grit = (1 - ramp(gravel, .11, .33)) * ramp(edge, .01, .08)
+    roller = t.noise(6, 27) * .46 + t.noise(13, 9) * .54
+    resin = ramp(roller * .55 + t.noise(41, 47) * .45, .41, .81)
+    surface = .245 + .055 * roller + chips * (.13 * tint - .037) + .064 * grit * fleck
+    pigment = rgb(surface + .046 * (t.fine - .5) - .043 * resin, (.948, .978, 1.))
+    height = .26 + .20 * chips + .074 * grit + .067 * t.fine + .16 * roller
+    rough = .78 + .13 * chips + .039 * grit - .18 * resin
+    retention = .40 + .33 * (1 - roller) + .22 * (1 - chips) - .12 * grit
+    return pigment, height, rough, .84 + .12 * chips + .035 * grit, 0, retention
+
+
+def drainage_grating(t):
+    x, y, section = t.course(4, 2, .5)
+    u = np.maximum(0, np.abs(x - .5) - .116)
+    v = np.maximum(0, np.abs(y - .5) - .28)
+    aperture = 1 - ramp(np.hypot(u, v), .092, .127)
+    rust = ramp(t.noise(22, 17) * .69 + t.noise(55, 37) * .31, .49, .77)
+    surface = .47 + .15 * section + .09 * t.noise(103, 55)
+    color = rgb(surface * (1 - .87 * aperture), (.83, .91, .96)) + rgb(rust * (1 - aperture) * .155, (.75, .37, .14))
+    height = .035 + (1 - aperture) * (.48 + .11 * t.fine)
+    return color, height, .57 + .19 * rust + .22 * aperture, .37 + .62 * (1 - aperture), .71 * (1 - aperture), .68 - .36 * aperture
+
+
 def to_pixels(pixels):
     return np.rint(np.clip(pixels, 0, 1) * 255).astype(np.uint8)
 
@@ -1073,6 +1217,16 @@ def bake(target, only=None):
         ("filing-board", 256, interior, (.968, .975, 1), "files"),
         ("puddle-ripples", 256, ripples, (.94, .98, 1), 11, .46),
         ("harbor-ripples", 512, ripples, (.88, .96, 1), 13, .26),
+        ("viaduct-soffit", 1024, viaduct_soffit),
+        ("coated-girder", 512, coated_girder),
+        ("tidal-granite", 512, tidal_granite),
+        ("storefront-ceramic", 512, storefront_ceramic),
+        ("civic-paving", 1024, civic_paving),
+        ("drainage-grating", 256, drainage_grating),
+        ("regatta-canvas", 512, regatta_canvas),
+        ("channel-silt", 512, channel_silt),
+        ("fluted-zinc", 512, fluted_zinc),
+        ("asphalt-inlay", 512, asphalt_inlay),
     ]
     recipes.extend(
         (f"facade-hd-{style}-{revision}", 1024, facade_array, style, revision)

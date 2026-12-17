@@ -43,12 +43,18 @@ Color asphaltFinish(V3 p,float wear,float shoulder,float rural,float drainage) {
     const float seam=4.f*patch*(1.f-patch);
     const float dust=shoulder*(.25f+.57f*rural)*(.43f+.57f*binder);
     const float polished=wear*(.68f+.32f*binder)*(1.f-.62f*patch);
-    const float fade=(age-.5f)*.154f+(binder-.5f)*.046f;
+    const float aggregate=asphaltWeather(p.x*.122f+p.z*.083f,p.z*.18f-p.x*.06f,71237u);
+    const float fade=(age-.5f)*.186f+(binder-.5f)*.055f+(aggregate-.5f)*.071f;
+    const float tar=.026f*seam*(.4f+.6f*aggregate);
     const float runoff=drainage*(.56f+.44f*binder);
-    const float lightness=1.f+fade-.133f*patch-.016f*seam-.107f*polished-.014f*shoulder-.102f*runoff;
+    const float lightness=1.f+fade-.208f*patch-tar-.19f*polished-.027f*shoulder-.17f*runoff;
+    // Opaque asphalt uses vertex alpha for large-scale water collection. A value
+    // of one stays neutral for old meshes and opaque materials without a field.
+    const float catchment=std::clamp(.42f+.23f*aggregate+.14f*binder+.27f*seam+
+        .22f*polished+.31f*runoff-.21f*patch,.12f,.97f);
     return {lightness+.080f*dust+.013f*runoff,
             lightness*(.996f+.007f*patch)+.041f*dust+.006f*runoff,
-            lightness*(.990f+.012f*patch)-.020f*dust-.013f*runoff,1.f};
+            lightness*(.990f+.012f*patch)-.020f*dust-.013f*runoff,catchment};
 }
 
 gfx::Vertex roadPaintVertex(V3 point,V3 normal,Color paint,float abrasion) {
@@ -65,7 +71,7 @@ std::vector<AsphaltRepair> planAsphaltRepairs(const CityLayout& city) {
     for (unsigned id=0;id<streets.size();++id) {
         const auto& road=streets[id];
         if (road.rampDirection || (road.kind!=StreetKind::Avenue && road.kind!=StreetKind::Local)) continue;
-        const float spacing=rf::mix(68.f,114.f,random01(id*521u+107u));
+        const float spacing=rf::mix(36.f,87.f,random01(id*521u+107u));
         const float first=city.junctions()[road.junctions[0]].radius+14.f;
         const float last=road.length-city.junctions()[road.junctions[1]].radius-14.f;
         for (unsigned slot=0;;++slot) {
@@ -100,7 +106,7 @@ std::vector<AsphaltRepair> planAsphaltRepairs(const CityLayout& city) {
 
 void projectAsphaltRepair(Mesh& out,std::span<const gfx::Vertex> pavement,const AsphaltRepair& repair) {
     const auto interpolate=[](const gfx::Vertex& a,const gfx::Vertex& b,float t) {
-        const Color color{rf::mix(a.c.r,b.c.r,t),rf::mix(a.c.g,b.c.g,t),rf::mix(a.c.b,b.c.b,t),1.f};
+        const Color color{rf::mix(a.c.r,b.c.r,t),rf::mix(a.c.g,b.c.g,t),rf::mix(a.c.b,b.c.b,t),rf::mix(a.c.a,b.c.a,t)};
         return gfx::Vertex{rf::mix(a.p,b.p,t),rf::mix(a.n,b.n,t),color,rf::mix(a.u,b.u,t),rf::mix(a.v,b.v,t)};
     };
     const auto determinant=[](V3 a,V3 b) { return a.x*b.z-a.z*b.x; };
@@ -139,6 +145,7 @@ void projectAsphaltRepair(Mesh& out,std::span<const gfx::Vertex> pavement,const 
             auto& v=shape[i];
             v.p.y+=.004f;
             v.c=colored(v.c,repair.shade);
+            v.c.a*=.72f;
         }
         for (unsigned i=2;i<count;++i)
             if (rf::length(rf::cross(shape[i-1].p-shape[0].p,shape[i].p-shape[0].p))>1.e-5f)

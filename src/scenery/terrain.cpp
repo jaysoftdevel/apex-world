@@ -51,6 +51,7 @@ void terrain(Art& art,const CityLayout& city) {
         float road,verge,kerb;
         float polished{},rural{},bridgeEdge{};
         const CityStreet* bridge{};
+        float shelter{};
     };
     struct CachedSample { Sample point; bool ready{}; };
     constexpr int sideSamples=cells*finest+1;
@@ -82,7 +83,13 @@ void terrain(Art& art,const CityLayout& city) {
             if (g.verge<diagonal+2.6f || g.driveway) {
                 resolution[cell]=finest;
                 samples->bridge[cell]=g.kind==StreetKind::Bridge;
-            } else if (city.waterDistance(p.x,p.z)<diagonal+16.f) resolution[cell]=3;
+            } else if (city.waterDistance(p.x,p.z)<diagonal+24.f) resolution[cell]=3;
+            else if (g.verge<diagonal+25.f) {
+                // Resolve roadside embankments without adding vertices across flat lots.
+                const float rise=city.landElevation(p.x+dx*.38f,p.z+dz*.38f)-
+                    city.landElevation(p.x-dx*.38f,p.z-dz*.38f);
+                if (std::abs(rise)>1.30f) resolution[cell]=3;
+            }
         }
     };
     const auto workers=std::min(3u,rf::availableHardwareThreads()-1u);
@@ -109,12 +116,38 @@ void terrain(Art& art,const CityLayout& city) {
             if (rf::flatDistance(mid,bridge->at(station))<reach+bridge->halfWidth+bridge->sidewalk+.85f)
                 localBridges.push_back(bridge);
         }
+        // Each span contributes a feathered sky obstruction to the shared terrain samples.
+        // Query the highway grid once per tile. The same field survives clipping and refinement.
+        const V3 margin{reach+26.f,0,reach+26.f};
+        const auto above=city.highway().nearby(mid-margin,mid+margin);
+        const auto shelter=[&](V3 p) {
+            float result=0.f;
+            for (const auto& segment:above) {
+                const auto& road=city.highway().sections()[segment.road];
+                const auto& a=road.stations[segment.from];
+                const auto& b=road.stations[segment.from+1u];
+                const V3 span{b.center.x-a.center.x,0.f,b.center.z-a.center.z};
+                const float along=rf::clamp(rf::dot(p-a.center,span)/std::max(.0001f,rf::dot(span,span)));
+                const auto nearest=rf::mix(a.center,b.center,along);
+                const auto delta=p-nearest;
+                const float gap=nearest.y-p.y;
+                if (gap<1.6f || gap>52.f) continue;
+                const float side=rf::dot(delta,a.right);
+                const float width=road.halfWidth+rf::mix(a.auxiliary(side),b.auxiliary(side),along);
+                const float feather=1.5f+.31f*gap;
+                const float distance=std::sqrt(delta.x*delta.x+delta.z*delta.z);
+                const float block=smooth((width+feather-distance)/(2.f*feather));
+                result=std::max(result,block*smooth((gap-1.6f)/2.4f)*width/(width+.47f*gap));
+            }
+            return result;
+        };
         const auto sample=[&](float x,float z) {
             const auto g=city.paving(x,z);
             constexpr float normalStep=.75f;
             const V3 normal=rf::normalized({city.elevation(x-normalStep,z)-city.elevation(x+normalStep,z),
                 2.f*normalStep,city.elevation(x,z-normalStep)-city.elevation(x,z+normalStep)});
             Sample result{{x,g.elevation+.012f,z},normal,g.road,g.verge,g.kerb};
+            result.shelter=shelter(result.p);
             if (g.kind==StreetKind::Bridge) result.bridge=g.street;
             if (!result.bridge && g.road>=0.f) {
                 for (const auto* bridge:localBridges) {
@@ -154,7 +187,7 @@ void terrain(Art& art,const CityLayout& city) {
             return Sample{rf::mix(a.p,b.p,t),rf::normalized(rf::mix(a.normal,b.normal,t)),
                 rf::mix(a.road,b.road,t),rf::mix(a.verge,b.verge,t),rf::mix(a.kerb,b.kerb,t),
                 rf::mix(a.polished,b.polished,t),rf::mix(a.rural,b.rural,t),
-                rf::mix(a.bridgeEdge,b.bridgeEdge,t),bridge};
+                rf::mix(a.bridgeEdge,b.bridgeEdge,t),bridge,rf::mix(a.shelter,b.shelter,t)};
         };
         struct Polygon {
             std::array<Sample,10> points{};
@@ -210,7 +243,13 @@ void terrain(Art& art,const CityLayout& city) {
                 const auto uv=asphaltUV(s.p);
                 const float shoulder=1.f-smooth(-s.road/2.6f);
                 const float drainage=(1.f-smooth(-s.road/.95f))*smooth(-s.kerb/.36f)*(1.f-.92f*s.rural);
-                return gfx::Vertex{s.p,s.normal,asphaltFinish(s.p,s.polished,shoulder,s.rural,drainage),uv.x,uv.z};
+                auto road=asphaltFinish(s.p,s.polished,shoulder,s.rural,drainage);
+                // Keep low-angle side light and suppress wet collection in the rain shadow.
+                road.r*=1.f-.61f*s.shelter;
+                road.g*=1.f-.54f*s.shelter;
+                road.b*=1.f-.47f*s.shelter;
+                road.a*=1.f-.79f*s.shelter;
+                return gfx::Vertex{s.p,s.normal,road,uv.x,uv.z};
             }
             const float broad=pattern(x*.0023f,z*.0023f,11,2143);
             Color color;
@@ -223,15 +262,29 @@ void terrain(Art& art,const CityLayout& city) {
                 const float shore=city.waterDistance(x,z);
                 const float wet=1.f-smooth((shore+.5f)/11.f);
                 const auto use=city.landUse(s.p);
+                const float dryBank=(1.f-smooth((shore-3.f)/25.f))*(1.f-wet);
+                const float exposed=1.f-smooth((s.normal.y-.55f)/.41f);
+                const float dirtNearRoad=(1.f-smooth(s.verge/5.5f))*(.21f+.79f*broad);
                 V3 tint=rf::mix(colors[unsigned(use)],{.33f,.30f,.235f},wet*.83f);
+                tint=rf::mix(tint,{.48f,.425f,.335f},rf::clamp(.65f*exposed+.62f*dryBank+.33f*dirtNearRoad));
                 if ((use==LandUse::City || use==LandUse::Civic) && shore>3.f && shore<70.f) {
                     const float park=smooth((shore-3.f)/9.f)*(1.f-smooth((shore-44.f)/26.f))*
                         (.58f+.42f*smooth((city.urbanDensity(s.p)-.15f)/.43f));
                     tint=rf::mix(tint,{.29f,.62f,.255f},park);
                 }
-                color={tint.x*shade,tint.y*shade,tint.z*shade,1};
+                // Keep the erosion and sediment bands in world space so the
+                // coarse rim and newly published terrain share their colour.
+                const float contour=pattern(x*.014f+z*.003f,z*.017f,13,7081);
+                const float scuff=(1.f-smooth(s.verge/3.6f))*smooth((contour-.25f)/.52f);
+                const float sediment=wet*(1.f-wet)*4.f*(.35f+.65f*contour);
+                tint=rf::mix(tint,{.38f,.294f,.19f},.39f*scuff+.33f*sediment);
+                const float light=shade*(1.f-.13f*sediment-.086f*scuff);
+                color={tint.x*light,tint.y*light,tint.z*light,1};
                 uv=.10f;
-            } else if (finish==GravelShoulder) color={.78f,.70f,.62f,1};
+            } else if (finish==GravelShoulder) {
+                const float grit=.69f+.18f*pattern(x*.036f,z*.046f,11,5717);
+                color={grit,grit*.89f,grit*.78f,1};
+            }
             else if (finish==FoundryKerb) {
                 // The raised arris stays cleaner while the street-facing foot gathers spray and grit.
                 const float foot=(1.f-smooth(s.road/.14f))*(.68f+.32f*pattern(x*.029f,z*.029f,7,4493));
@@ -244,6 +297,7 @@ void terrain(Art& art,const CityLayout& city) {
                 color={shade*(1.f-.041f*dirt),shade*(.992f-.052f*dirt),shade*(.945f-.079f*dirt),1};
                 uv=1.f/2.8f;
             }
+            color=colored(color,1.f-.56f*s.shelter);
             return gfx::Vertex{s.p,s.normal,color,x*uv,z*uv};
         };
         const float shore=city.waterDistance(mid.x,mid.z);
@@ -251,7 +305,7 @@ void terrain(Art& art,const CityLayout& city) {
         const auto soil=shore<11.f?ShoreSoil:use==LandUse::Orchard?OrchardSoil:
             (use==LandUse::Meadow || use==LandUse::Airport)?MeadowSoil:Ground;
         const bool urban=use==LandUse::City || use==LandUse::Civic;
-        const bool terrainLod=full && (shore<64.f || (urban && city.sidewalkClearance(mid)<72.f));
+        const bool terrainLod=full && (shore<78.f || (urban && city.sidewalkClearance(mid)<72.f));
         const auto triangle=[&](const Sample& a,const Sample& b,const Sample& c,bool canRefine) {
             const auto mid=(a.p+b.p+c.p)/3.f;
             const auto emit=[&](Finish finish,const Polygon& poly,bool refine=false,const CityPaving* curbFrame=nullptr) {

@@ -292,6 +292,38 @@ void buildingFacadeFixtures(Art& a,float w,float d,const BuildingDesign& design,
     }
 }
 
+namespace {
+
+void floorCourse(Art& art,Finish finish,float width,float depth,float height,float reach,Color color) {
+    // Build the whole perimeter from shared mitres so adjacent walls meet at
+    // exactly the same corner. UVs follow the length of the physical trim.
+    const std::array<V3,4> corners{{{-1,0,1},{1,0,1},{1,0,-1},{-1,0,-1}}};
+    const std::array<float,5> heightProfile{-.138f,-.109f,-.064f,.028f,.055f};
+    const std::array<float,5> projection{0.f,.44f,1.f,1.f,0.f};
+    const std::array<float,4> tints{.62f,.76f,.93f,1.05f};
+    auto& mesh=art.bucket[finish];
+    float along=0.f;
+    for (unsigned side=0;side<corners.size();++side) {
+        const auto from=corners[side],to=corners[(side+1u)%corners.size()];
+        const float span=side%2u?depth:width;
+        const auto at=[&](V3 corner,unsigned row) {
+            const float edge=projection[row]*reach;
+            return V3{corner.x*(width*.5f+edge),height+heightProfile[row],corner.z*(depth*.5f+edge)};
+        };
+        for (unsigned row=0;row<tints.size();++row) {
+            const auto left=at(from,row),right=at(to,row),top=at(from,row+1u);
+            const auto normal=rf::normalized(rf::cross(right-left,top-left));
+            const auto tint=colored(color,tints[row]);
+            const auto vertex=[&](V3 point,float u) { return gfx::Vertex{point,normal,tint,u,point.y}; };
+            mesh.smoothQuad(vertex(left,along),vertex(right,along+span),
+                vertex(at(to,row+1u),along+span),vertex(top,along));
+        }
+        along+=span;
+    }
+}
+
+} // namespace
+
 void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,bool detailed,bool detail,
               bool includeFixtures) {
     const auto kind=design.kind;
@@ -327,6 +359,16 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
                 a.art.opaqueFacades.push_back({{sign*width*.5f,base,sign*depth*.5f},
                     {0,0,-sign*depth},{0,height,0},{sign,0,0}});
             }
+        }
+        // Each construction family has its own floor edge and material. Keep
+        // the wider crown and podium breaks visible from the street.
+        for (int level=1;level<=podium;++level) {
+            const bool crown=level==podium,podiumEdge=level==1 && !house && !workshop;
+            const float reach=modernWindows?.099f:workshop?.124f:.152f;
+            const float accent=crown?1.56f:podiumEdge?1.38f:level%3==0?1.14f:1.f;
+            const auto skin=modernWindows && roll==1u && podiumEdge?WeatheredMetal:trim;
+            floorCourse(a,skin,w,d,base+float(level)*floor-.048f,reach*accent,
+                colored(stone,.88f+.035f*float((level+roll)%4u)));
         }
         if (slopedRoof(design.roof)) {
             buildSlopedRoof(a,w,d,h,facade,c,seed,design.roof);
@@ -412,15 +454,6 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
                 if (a.finish[atlas].alphaMode==gfx::AlphaMode::Opaque)
                     a.art.opaqueFacades.push_back({l,r-l,up,normal});
             }
-            const float reveal=modernWindows?.079f:.105f;
-            for (int level=1;level<=podium;++level) {
-                const float y=base+float(level)*floor-.04f;
-                panel(trim,-band,band,y-.092f,y+.036f,colored(stone,.89f+.03f*(level%3)),reveal);
-                const V3 l=at(-band,y+.036f),r=at(band,y+.036f);
-                a.bucket[trim].quad(l,r,r+normal*reveal,l+normal*reveal,colored(stone,.92f),{0,1,0});
-            }
-            if (rowhouse || apartments || shop)
-                a.beam(trim,at(-band,grade+.05f,.054f),at(band,grade+.05f,.054f),.12f,.24f,stone);
             if (modernWindows && podium>2) {
                 const float height=walls-(front?grade:base);
                 const float yaw=std::atan2(normal.x,normal.z);

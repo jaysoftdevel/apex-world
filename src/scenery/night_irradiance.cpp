@@ -30,6 +30,18 @@ void prepareNightReflectionBoxes(Art& art,const CityLayout& city) {
         boxes.push_back({lamp.position,{span,.19f,.26f},std::atan2(-lamp.sourceSpan.z,lamp.sourceSpan.x),
             {.29f,.31f,.33f,1},0.f,colored(lamp.color,.67f)});
     }
+    // Keep broad architectural fixtures in the off-screen radiance used by
+    // glossy paint and water. Narrow door lamps remain direct-light details.
+    sampled.clear();
+    for (const auto id:art.art.entryLights) {
+        const auto& lamp=art.art.lights[id];
+        const float span=rf::length(lamp.sourceSpan);
+        if (!lamp.stableDirectLighting || span<.70f) continue;
+        const auto cell=std::pair{int(std::floor(lamp.position.x/27.f)),int(std::floor(lamp.position.z/27.f))};
+        if (!sampled.insert(cell).second) continue;
+        boxes.push_back({lamp.position,{span,.12f,.18f},std::atan2(-lamp.sourceSpan.z,lamp.sourceSpan.x),
+            {.24f,.27f,.29f,1},0.f,colored(lamp.color,.88f)});
+    }
     // Keep the expensive atlas and its ray fallback within the backend's fixed
     // budget. Protect small authored emitters and the skyline before plain blocks.
     constexpr std::size_t budget=4096;
@@ -55,7 +67,7 @@ void bakeNightIrradiance(Art& art,const CityLayout& city) {
         const V3 world{origin.x+step.x*float(x),0.f,origin.z+step.z*float(z)};
         const float density=city.urbanDensity(world);
         const float centre=1.f-smooth((std::hypot(world.x-680.f,world.z-480.f)-280.f)/1740.f);
-        const float strength=.13f*density+.077f*centre;
+        const float strength=.165f*density+.082f*centre;
         const V3 coolFill{.020f+strength*.48f,.029f+strength*.63f,.043f+strength};
         for (int y=0;y<height;++y) field[index(x,y,z)]=coolFill*(1.f-.13f*float(y));
     }
@@ -78,9 +90,18 @@ void bakeNightIrradiance(Art& art,const CityLayout& city) {
     for (const auto& lamp:art.art.lights) {
         if (lamp.radius<4.f || lamp.intensity<=0.f) continue;
         const auto tint=V3{lamp.color.r,lamp.color.g,lamp.color.b};
-        const float energy=std::min(.053f,std::sqrt(lamp.intensity)*.00110f);
-        const auto landing=lamp.position+lamp.direction*std::clamp(lamp.position.y*.24f,2.f,8.f);
-        inject(landing,tint*energy,std::clamp(54.f+lamp.radius*.47f,62.f,104.f),62.f);
+        // Preserve the chromatic contrast of a small storefront. A bollard
+        // cannot light an entire city block like a motorway luminaire.
+        const float scale=smooth((lamp.radius-4.f)/25.f);
+        const float energy=std::min(.062f,std::sqrt(lamp.intensity)*.00121f)*(.31f+.69f*scale);
+        const float aboveStreet=lamp.position.y-city.elevation(lamp.position.x,lamp.position.z);
+        const float throwDistance=std::clamp(aboveStreet/std::max(.32f,-lamp.direction.y),1.f,12.f);
+        const auto landing=lamp.position+lamp.direction*(throwDistance*.68f);
+        inject(landing,tint*energy,rf::mix(24.f,72.f,scale),rf::mix(18.f,51.f,scale));
+        if (aboveStreet>2.7f && lamp.direction.y<-.3f) {
+            const auto bounce=lamp.position+lamp.direction*throwDistance+V3{0,1.4f,0};
+            inject(bounce,tint*(energy*.69f),rf::mix(15.f,36.f,scale),19.f);
+        }
     }
     for (const auto& box:art.art.reflectionBoxes) {
         if (box.litWindows<=.01f) continue;

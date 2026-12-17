@@ -168,9 +168,15 @@ void airportWayfinding(Art& art,const CityLayout& city) {
         if (road.length<85.f) continue;
         if (road.airportExpress && city.junctions()[from].motorwayFork) {
             const std::array inbound{Guide{"GLASSPORT INTERNATIONAL","M3  AIRPORT PARKWAY",0,true}};
-            const std::array outbound{ring};
-            gantry(art,city,road,true,84.f,inbound);
-            gantry(art,city,road,false,147.f,outbound);
+            const auto& fork=city.junctions()[from];
+            const bool outer=std::ranges::count_if(fork.streets,[&](unsigned arm) {
+                return roads[arm].airportExpress;
+            })==1;
+            const auto entryName=outer?"Beltway East Entry":"Beltway West Flyover";
+            const std::array outbound{Guide{outer?"M40  BELTWAY EAST":"M40  BELTWAY WEST",
+                outer?"CITY  /  EASTBOUND":"CITY  /  WESTBOUND",branchArrow(city,from,index,entryName),true}};
+            if (outer) gantry(art,city,road,true,84.f,inbound);
+            gantry(art,city,road,false,outer?147.f:109.f,outbound);
         } else if (road.airportExpress && to==parkwayHub) {
             const std::array directions{
                 Guide{"TERMINAL PARKING","P1  /  P2  /  P3",

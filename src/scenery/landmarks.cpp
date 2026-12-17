@@ -258,28 +258,57 @@ void districtLandmark(Art& a,float width,float depth,District district,bool deta
 }
 
 void civicSquare(Art& a,const CityLayout& city) {
+    V3 center{162.f,0.f,351.f};
+    const bool fountain=city.landUse(center)==LandUse::Civic && city.roadClearance(center)>=12.f &&
+        !city.highway().reserves(center,9.3f);
     for (int x=0;x<30;++x) {
         for (int z=0;z<31;++z) {
-            V3 center{34.f+float(x)*9.2f,0.f,150.f+float(z)*11.7f};
-            if (city.landUse(center)!=LandUse::Civic || city.roadClearance(center)<11.f) continue;
+            V3 treePosition{34.f+float(x)*9.2f,0.f,150.f+float(z)*11.7f};
+            if (city.landUse(treePosition)!=LandUse::Civic || city.roadClearance(treePosition)<11.f ||
+                (fountain && rf::flatDistance(treePosition,center)<11.f)) continue;
             if ((x*7+z*3)%23==0) {
-                center.y=city.elevation(center.x,center.z)-.1f;
-                tree(a,center,5.f+2.f*random01(unsigned(x*1787+z*97)),.53f);
+                treePosition.y=city.elevation(treePosition.x,treePosition.z)-.1f;
+                tree(a,treePosition,5.f+2.f*random01(unsigned(x*1787+z*97)),.53f);
             }
             a.flush();
         }
     }
 
-    V3 center{162.f,0.f,351.f};
-    if (city.landUse(center)!=LandUse::Civic || city.roadClearance(center)<12.f ||
-        city.highway().reserves(center,9.3f)) return;
+    if (!fountain) return;
     center.y=city.elevation(center.x,center.z);
-    a.bucket[Stone].box(a.bevel,center+V3{0,.29f,0},{10.2f,.50f,10.2f},{.78f,.78f,.68f,1});
-    a.bucket[Paving].add(a.cylinder,rf::compose(center+V3{0,.66f,0},{},{7.2f,.65f,7.2f}),{.83f,.79f,.70f,1});
-    a.bucket[HarborWater].add(a.cylinder,rf::compose(center+V3{0,1.03f,0},{},{6.62f,.018f,6.62f}),{.87f,.95f,.95f,1});
-    a.bucket[Stone].add(a.cylinder,rf::compose(center+V3{0,1.41f,0},{},{1.35f,1.94f,1.35f}),{.81f,.77f,.68f,1});
-    a.bucket[Cement].add(a.cylinder,rf::compose(center+V3{0,2.67f,0},{},{2.23f,.71f,2.23f}),{.79f,.81f,.75f,1});
-    a.obstacle(center+V3{0,.51f,0},{6.81f,1.02f,6.81f});
+    a.rounded(FoundryStone,center+V3{0,.18f,0},{10.2f,.34f,10.2f},{.79f,.76f,.67f,1});
+    a.cyl(FoundryStone,center+V3{0,.52f,0},{7.2f,.35f,7.2f},{.71f,.73f,.70f,1});
+    a.cyl(HarborWater,center+V3{0,.714f,0},{6.9f,.019f,6.9f},{.73f,.92f,.98f,1});
+    a.cyl(RusticatedStone,center+V3{0,1.04f,0},{1.92f,1.31f,1.92f},{.68f,.70f,.65f,1});
+    // Two tilted cut-metal rings share the central pedestal.
+    for (unsigned ring=0;ring<2u;++ring) {
+        const float turn=.65f+float(ring)*1.48f;
+        const V3 across{std::cos(turn),0.f,std::sin(turn)};
+        const V3 rise{-.31f*std::sin(turn),.951f,.31f*std::cos(turn)};
+        std::array<V3,29> curve;
+        const float radius=ring?2.16f:2.61f;
+        const auto middle=center+V3{0,3.54f+float(ring)*.68f,0}+across*(ring?.37f:-.23f);
+        for (std::size_t n=0;n<curve.size();++n) {
+            const float angle=rf::pi*2.f*float(n)/float(curve.size()-1u);
+            curve[n]=middle+(across*std::cos(angle)+rise*std::sin(angle))*radius;
+        }
+        a.pipe(ring?AnodizedTrim:CopperPanel,curve,ring?.092f:.148f,{.92f,.87f,.81f,1});
+        a.beam(MarineSteel,center+V3{0,1.52f,0},curve[21],.158f,.177f,{.87f,.86f,.77f,1});
+    }
+    for (unsigned n=0;n<4u;++n) {
+        const float yaw=float(n)*rf::pi*.5f+.21f;
+        const V3 out{std::sin(yaw),0,std::cos(yaw)},right{out.z,0,-out.x};
+        const auto mount=center+out*2.83f+V3{0,.758f,0};
+        const Color hue=n%2u?Color{.26f,.71f,.99f,1}:Color{.99f,.53f,.31f,1};
+        a.rounded(Charcoal,mount,{.53f,.16f,.34f},{.80f,.76f,.69f,1},yaw);
+        a.cube(Glow,mount+V3{0,.086f,0},{.43f,.032f,.25f},colored(hue,.71f),yaw);
+        auto wash=stripLight(mount+V3{0,.118f,0},V3{0,.87f,0}-out*.49f,right*.17f,.083f,
+            380.f,10.4f,.42f,.83f,hue);
+        wash.stableDirectLighting=true;
+        wash.contactShadowReach=0.f;
+        a.art.lights.push_back(wash);
+    }
+    a.obstacle(center+V3{0,.48f,0},{7.1f,.96f,7.1f});
     a.flush();
     for (int i=0;i<8;++i) {
         const float yaw=rf::pi*float(i)*.25f;

@@ -199,6 +199,7 @@ void CityLayout::addAirportInterchange() {
     const auto junction=create(airport::parkwayStart);
     junctions_[junction].motorwayFork=true;
     const auto curve=create(airport::parkwayCurveEnd);
+    junctions_[curve].motorwayFork=true;
     const auto straight=create(rf::mix(airport::parkwayCurveEnd,airport::parkwayEnd,.56f));
     airportParkwayEnd_=create(airport::parkwayEnd);
     const auto section=[&](unsigned from,unsigned to,bool aligned=false) {
@@ -215,9 +216,9 @@ void CityLayout::addAirportInterchange() {
     airportMedianOpening_={middle,gapCenter-20.f,gapCenter+20.f};
     section(straight,airportParkwayEnd_);
     const auto ring=Highway::beltwayPlan();
-    const auto ramp=[&](std::string_view name,V3 foot,V3 mouth,bool enters) {
+    const auto ramp=[&](unsigned fork,std::string_view name,V3 foot,V3 mouth,float side,bool enters) {
         const auto edge=node(foot.x,foot.z);
-        const auto street=addStreet(junction,edge,name,StreetKind::Local,Highway::rampHalfWidth,.75f,
+        const auto street=addStreet(fork,edge,name,StreetKind::Local,Highway::rampHalfWidth,.75f,
             enters?1:-1,true,true);
         streets_[street].airportAccess=true;
         junctions_[edge].radius=Highway::rampHalfWidth;
@@ -225,10 +226,12 @@ void CityLayout::addAirportInterchange() {
         const auto merge=std::ranges::min_element(ring,{},[&](const HighwayStation& station) {
             return rf::flatDistance(station.center,mouth);
         });
-        motorwayApproaches_.push_back({street,0u,merge->distance,-1.f,enters,airport::interchange});
+        motorwayApproaches_.push_back({street,0u,merge->distance,side,enters,airport::interchange});
     };
-    ramp("M3 Airport Exit",{1182,0,2130},{832,0,1990},false);
-    ramp("Beltway East Entry",{1354,0,2125},{1550,0,1770},true);
+    ramp(junction,"M3 Airport Eastbound Exit",{1182,0,2130},{832,0,1990},-1.f,false);
+    ramp(junction,"Beltway East Entry",{1354,0,2125},{1550,0,1770},-1.f,true);
+    ramp(curve,"M3 Airport Westbound Flyover",{1603,0,2275},{1954,0,1374},1.f,false);
+    ramp(curve,"Beltway West Flyover",{1370,0,2300},{415,0,2023},1.f,true);
     for (unsigned id=first;id<junctions_.size();++id) indexJunction(id);
 }
 

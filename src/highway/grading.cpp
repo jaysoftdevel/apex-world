@@ -136,7 +136,13 @@ void Highway::gradeSections(const CityLayout& city,const std::vector<Joins>& joi
                     ((other.from>=crossed.levelStart && sharesDeck(upper,i,crossed.mergeHighway)) ||
                     (crossed.connector() && other.from<crossed.sourceLevelEnd && sharesDeck(upper,i,crossed.sourceHighway)));
                 if (adjacentMouths) continue;
-                const auto from=first[other.road]+other.from,to=first[upper]+i;
+                auto from=first[other.road]+other.from,to=first[upper]+i;
+                // The inside directional bridges can pass beneath the higher
+                // outside arcs while clearing the through decks. Their IDs
+                // stay in route order for traffic and saved event routes.
+                if (road.directionalFlyover && crossed.connector() &&
+                    road.interchange==crossed.interchange && !crossed.directionalFlyover)
+                    std::swap(from,to);
                 constexpr float separation=streetClearance+deckThickness+.20f;
                 for (auto n:{from,from+1u}) for (auto m:{to,to+1u})
                     levels[n].links.push_back({m,-separation});

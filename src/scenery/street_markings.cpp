@@ -193,7 +193,9 @@ void streetLaneMarkings(Art& art,const CityLayout& city,const CityStreet& street
 void airportForkMarkings(Art& art,const CityLayout& city,unsigned junction) {
     const auto& roads=city.streets();
     const auto& legs=city.junctions()[junction].streets;
-    const auto main=std::ranges::find_if(legs,[&](unsigned index) {return roads[index].airportExpress;});
+    const auto main=std::ranges::find_if(legs,[&](unsigned index) {
+        return roads[index].airportExpress && roads[index].junctions[0]==junction;
+    });
     if (main==legs.end()) return;
     const auto& parkway=roads[*main];
     const float s=approachMarkings(city,*main,true).start;

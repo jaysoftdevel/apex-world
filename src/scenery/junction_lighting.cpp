@@ -30,7 +30,7 @@ void intersectionLamp(Art& art,const CityJunction& node,unsigned junction,V3 foo
         part.roadsideSign=owner;
         art.art.batches.push_back(std::move(part));
     }
-    static const auto tint=gfx::lightColorTemperature(3920.f);
+    static const auto tint=gfx::lightColorTemperature(4430.f);
     auto lamp=stripLight(head-up*.16f,inward*.48f-up,tangent*.44f,.14f,5700.f,56.f,.59f,1.12f,tint);
     lamp.castShadow=true;
     lamp.shadowId=5200000u+art.art.lights.size();

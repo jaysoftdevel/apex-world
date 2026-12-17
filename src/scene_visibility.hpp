@@ -14,9 +14,15 @@ public:
         nodes_.clear();
         items_.clear();
         items_.reserve(count);
-        for (unsigned index=0;index<count;++index)
-            items_.push_back({bounds(index),index});
-        if (count) index(0,count);
+        append(0u,count,bounds);
+    }
+
+    template <class Bounds>
+    void append(unsigned first,unsigned last,Bounds bounds) {
+        if (first==last) return;
+        const auto begin=static_cast<unsigned>(items_.size());
+        for (unsigned id=first;id<last;++id) items_.push_back({bounds(id),id});
+        index(begin,static_cast<unsigned>(items_.size()));
     }
 
     template <class Test, class Visit>

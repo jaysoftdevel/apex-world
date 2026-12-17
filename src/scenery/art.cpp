@@ -346,8 +346,10 @@ void Art::upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool i
         std::max({lo.z-startingDistrict.z,0.f,startingDistrict.z-hi.z}));
     const bool structural=type==SceneryLayer::Main || type==SceneryLayer::Buildings ||
         type==SceneryLayer::Infrastructure;
-    // Authored buildings have no interchangeable shell. Keep those structures resident.
-    const bool hasFallback=type==SceneryLayer::Main || buildingLod!=~0u;
+    // Only tiled buildings have a complete, permanently resident silhouette.
+    // Terrain stages its fine mesh separately, after installing the base surface.
+    // An ordinary Main batch has no second mesh to draw while it is queued.
+    const bool hasFallback=type==SceneryLayer::Buildings && buildingLod!=~0u;
     const bool distantStructure=deferred && structural && hasFallback && !indexTerrain &&
         i!=CityAsphalt && fromStart>235.f;
     // Keep navigation-critical pavement paint resident with the road surface.

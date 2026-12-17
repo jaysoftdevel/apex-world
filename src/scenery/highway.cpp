@@ -185,7 +185,7 @@ void highwayNetwork(Art& art,const CityLayout& city) {
             const auto& b=section.stations[i];
             span(CityAsphalt,a,b,{outsideLane(section,a,-1.f),outsideLane(section,a,1.f)},
                 {outsideLane(section,b,-1.f),outsideLane(section,b,1.f)},0.f,asphalt);
-            span(BoardConcrete,a,b,{section.edge(a,-1.f),section.edge(a,1.f)},
+            span(ViaductConcrete,a,b,{section.edge(a,-1.f),section.edge(a,1.f)},
                 {section.edge(b,-1.f),section.edge(b,1.f)},-Highway::deckThickness,concrete,true);
             for (float side:{-1.f,1.f}) {
                 const float aEdge=section.edge(a,side),bEdge=section.edge(b,side);
@@ -340,6 +340,16 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                 const auto stud=at.at(section.mainline()?section.edge(at,side)-side*1.10f:side*(crown-.13f));
                 art.cube(AnodizedTrim,stud+V3{0,.024f,0},{.119f,.043f,.15f},{.88f,.86f,.78f,1},yaw);
                 art.cube(White,stud+V3{0,.048f,0},{.081f,.012f,.114f},white,yaw);
+                // Fit angled lenses to the stud rather than adding another
+                // light source. The outer shoulder and ramp ends read amber.
+                const auto tangent=rf::normalized(rf::cross(at.right,at.normal));
+                const auto facing=tangent*(-Highway::travelSign(side));
+                const Color lens=section.mainline()?Color{.86f,.91f,.96f,1}:Color{.94f,.49f,.11f,1};
+                const auto seat=stud+V3{0,.027f,0}+facing*.077f;
+                const auto across=at.right*.041f;
+                art.bucket[Accent].quad(seat-across,seat+across,
+                    seat+across+at.normal*.018f-facing*.012f,seat-across+at.normal*.018f-facing*.012f,
+                    lens,facing);
                 if (unsigned(s/spacing)%2u==0) continue;
                 const auto drain=at.at(section.edge(at,side)-side*.39f);
                 art.cube(CastIron,drain+V3{0,.018f,0},{.38f,.019f,.61f},{.68f,.70f,.68f,1},yaw);
@@ -352,7 +362,7 @@ void highwayNetwork(Art& art,const CityLayout& city) {
         art.flush();
     }
     const auto structure=road.bridgePlan(city);
-    highwaySupports(art,road,structure,concrete);
+    highwaySupports(art,city,road,structure,concrete);
     highwayBridgeGirders(art,road,structure,concrete);
 
     for (const auto& wall:road.walls()) {
@@ -375,6 +385,24 @@ void highwayNetwork(Art& art,const CityLayout& city) {
         constexpr std::array shade{.72f,.91f,.99f,1.f,.72f,.91f,.99f,1.f,1.08f};
         for (std::size_t n=1;n<wall.joints.size();++n) {
             const auto faces=wall.span(n-1);
+            // Resolve the cap in world space, including grade transitions and median tapers.
+            // Fixed spacing survives changes in the length of the wall tessellation.
+            const float length=stations[n]-stations[n-1];
+            for (float marker=12.f*(std::floor(stations[n-1]/12.f)+1.f);
+                 marker<=stations[n] && length>.01f;marker+=12.f) {
+                const auto& top=faces.back().corners;
+                const auto begin=(top[0]+top[3])*.5f,end=(top[1]+top[2])*.5f;
+                const auto base=rf::mix(begin,end,(marker-stations[n-1])/length);
+                if (base.y-rf::mix(wall.joints[n-1].center.y,wall.joints[n].center.y,
+                    (marker-stations[n-1])/length)<.47f) continue;
+                const auto tangent=rf::normalized(end-begin);
+                const auto yaw=std::atan2(tangent.x,tangent.z);
+                art.cube(CastIron,base+V3{0,.052f,0},{.175f,.138f,.146f},{.48f,.58f,.64f,1},yaw);
+                for (float direction:{-1.f,1.f}) {
+                    art.cube(direction>0.f?SignWhite:SignYellow,base+tangent*(direction*.079f)+V3{0,.066f,0},
+                        {.139f,.075f,.024f},{},yaw);
+                }
+            }
             const auto prior=n>1u?wall.span(n-2u):wall.closed?wall.span(wall.joints.size()-2u):faces;
             const auto next=n+1u<wall.joints.size()?wall.span(n):wall.closed?wall.span(0u):faces;
             for (unsigned face=0;face<faces.size();++face) {
@@ -468,7 +496,7 @@ void highwayNetwork(Art& art,const CityLayout& city) {
         art.flush();
     }
 
-    const auto lampTint=gfx::lightColorTemperature(3050.f);
+    const auto lampTint=gfx::lightColorTemperature(3950.f);
     for (unsigned index=0;index<road.sections().size();++index) {
         const auto& section=road.sections()[index];
         if (!section.mainline()) {

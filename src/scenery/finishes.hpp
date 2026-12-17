@@ -44,6 +44,8 @@ enum Finish { Shoulder, Ground, White, Vermilion, Accent, Charcoal, Steel, Cemen
               EntryPlaque, YardPavers, YardCedar, YardMulch, BuildingPlinth, SuburbanShingles,
               BacklitSign, SignLightTrim,
               WorkshopBoard, WorkshopBoardAnnex, WorkshopPoster, WorkshopPosterAnnex, WorkshopMarquee,
+              ViaductConcrete, CoatedGirder, TidalGranite, StorefrontCeramic, DrainGrating,
+              RegattaCanvas, RunoffChannel, FlutedZinc,
               LetterWhite, LetterCharcoal, LetterCastIron, LetterAmber, LetterWarm, LetterNeutral,
               LetterFuel, LetterSignWhite, LetterSignBlack, LetterSignYellow, LetterBacklitSign, Count };
 inline constexpr std::array letterInks{White,Charcoal,CastIron,AmberLamp,WarmDiffuser,NeutralDiffuser,
@@ -57,12 +59,13 @@ static_assert(LaundryRoom-LoungeRoom<16);
 static_assert(DarkLaundryRoom-DarkLoungeRoom==LaundryRoom-LoungeRoom);
 
 constexpr bool roadFinish(unsigned finish) {
-    return finish==CityAsphalt || finish==RoadRepair;
+    return finish==CityAsphalt || finish==RoadRepair || finish==RunoffChannel;
 }
 constexpr bool pavingFinish(unsigned finish) {
     return finish==CityWalk || finish==Shoulder || finish==Paving || finish==CircuitApron || finish==FoundryKerb ||
            finish==FoundryPaving || finish==TactilePaving || finish==CastIron || finish==GravelShoulder ||
-           finish==Boardwalk || finish==YardPavers || (finish>=PromenadeFlags && finish<=RibbedTactile);
+           finish==Boardwalk || finish==YardPavers || finish==DrainGrating ||
+           (finish>=PromenadeFlags && finish<=RibbedTactile);
 }
 constexpr bool facadeAtlas(unsigned finish) {
     return finish==Facade || finish==FacadeBrick || finish==FacadeHome || finish==FacadeIndustrial ||

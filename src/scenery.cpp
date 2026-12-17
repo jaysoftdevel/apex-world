@@ -217,6 +217,8 @@ struct CityBuild::Impl {
     std::deque<std::future<TerrainTile>> preparingTerrain;
     std::optional<TerrainUpload> readyTerrain;
     std::unique_ptr<rf::Jobs> preparationWorkers;
+    struct RouteSample { V3 point; float penalty; };
+    std::vector<RouteSample> routeSamples;
 
     Impl(gfx::Renderer& renderer,const OpenWorld& world,V3 start,const LoadingProgress& loading,
          CityRenderDispatch dispatch)
@@ -389,14 +391,24 @@ bool CityBuild::advance(V3 eye,std::span<const V3> ahead,const rf::CullingFrustu
     const bool stageTerrain=state.preparingTerrain.size()+unsigned(state.readyTerrain.has_value())<
                             state.preparationThreads+1u;
     if (state.active==end || stageTerrain) {
-        constexpr float viewReach=1500.f,forecastReach=1150.f,firstPenalty=33.f,stepPenalty=15.f;
+        constexpr float viewReach=1500.f,forecastReach=1150.f,firstPenalty=33.f;
         V3 low{eye.x-viewReach,0.f,eye.z-viewReach},high{eye.x+viewReach,0.f,eye.z+viewReach};
-        float reach=forecastReach-firstPenalty;
+        state.routeSamples.clear();
+        float travel=0.f;
+        auto previous=eye;
         for (const auto point:ahead) {
+            const float step=rf::flatDistance(previous,point);
+            previous=point;
+            if (step<.1f) continue;
+            travel+=step;
+            // Rank by travel distance along the route, including curved ramps.
+            // A denser forecast cannot move a district down the job queue.
+            const float penalty=firstPenalty+travel*.24f;
+            const float reach=forecastReach-penalty;
             if (reach<0.f) break;
+            state.routeSamples.push_back({point,penalty});
             low={std::min(low.x,point.x-reach),0.f,std::min(low.z,point.z-reach)};
             high={std::max(high.x,point.x+reach),0.f,std::max(high.z,point.z+reach)};
-            reach-=stepPenalty;
         }
         // Every eligible cell touches this envelope. Keep the extra cell on the
         // lower edge so a cell ending exactly at the boundary can still qualify.
@@ -413,10 +425,15 @@ bool CityBuild::advance(V3 eye,std::span<const V3> ahead,const rf::CullingFrustu
             const bool canPrepareTerrain=stageTerrain && !cluster->second.terrain.empty();
             if (!canRunJobs && !canPrepareTerrain) continue;
             const float near=CityVisuals::distance(cluster->first,eye);
-            float approach=std::numeric_limits<float>::max(),leadPenalty=firstPenalty;
-            for (const auto point:ahead) {
-                approach=std::min(approach,CityVisuals::distance(cluster->first,point)+leadPenalty);
-                leadPenalty+=stepPenalty;
+            float approach=std::numeric_limits<float>::max();
+            // Samples are in travel order. Once the penalty alone exceeds
+            // the best approach, every later sample is dominated. Reject
+            // off-route cells in squared metres before taking a square root.
+            for (const auto& sample:state.routeSamples) {
+                if (sample.penalty>=approach) break;
+                const float squared=CityVisuals::distanceSquared(cluster->first,sample.point);
+                const float remaining=std::min(approach,near<=viewReach?viewReach+72.f:forecastReach)-sample.penalty;
+                if (squared<=remaining*remaining) approach=std::sqrt(squared)+sample.penalty;
             }
             if (near>viewReach && approach>forecastReach) continue;
             const float offAxis=textureGuard && near>140.f &&

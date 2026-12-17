@@ -2,6 +2,7 @@
 #include <iterator>
 #include "highway.hpp"
 #include "city_layout.hpp"
+#include "airport.hpp"
 #include "city_survey.hpp"
 #ifndef APEX_RELAY_SURVEY_ROAD_GRADES
 #include "highway_levels.hpp"
@@ -141,8 +142,7 @@ void buildRampCurve(HighwaySection& ramp,V3 start,V3 startDirection,V3 end,V3 en
 
 void buildDirectConnector(HighwaySection& road,V3 start,V3 end,V3 incoming,V3 outgoing) {
     const float span=rf::flatDistance(start,end);
-    // The turns approach a diagonal alignment, keeping the outer link clear of
-    // the smaller loop within the same interchange quadrant.
+    // Keep the outside turn aligned with the two carriageways at its noses.
     const auto a=start+incoming*(span*.062f),b=start+incoming*(span*.132f);
     const auto c=end-outgoing*(span*.132f),d=end-outgoing*(span*.062f);
     const unsigned samples=unsigned(std::ceil((span+span*.264f)/step));
@@ -177,23 +177,29 @@ void buildFlyover(HighwaySection& road,V3 ringPoint,V3 radialPoint,V3 ringTangen
     }
 }
 
-constexpr float loopOffset=95.f;
-void buildLoop(HighwaySection& road,V3 crossing,V3 start,V3 end,V3 incoming,V3 outgoing) {
-    // The loop leaves after the crossing and enters ahead of it. Both throats
-    // open on their own carriageway's outside edge throughout the turn.
-    const auto center=crossing+(incoming-outgoing)*loopOffset;
-    constexpr float radius=loopOffset-Highway::connectorLaneCenter;
-    const auto startCorrection=start-(center+outgoing*radius);
-    const auto endCorrection=end-(center-incoming*radius);
-    constexpr float sweep=1.5f*rf::pi;
-    const unsigned samples=unsigned(std::ceil(sweep*radius/step));
-    for (unsigned i=0;i<=samples;++i) {
-        const float t=float(i)/float(samples),angle=t*sweep;
-        const auto point=center+(outgoing*std::cos(angle)+incoming*std::sin(angle))*radius;
-        const auto direction=(incoming*std::cos(angle)-outgoing*std::sin(angle))*(radius*sweep)+
-            (endCorrection-startCorrection)*(6.f*t*(1.f-t));
-        addStation(road,point+rf::mix(startCorrection,endCorrection,smoothUnit(t)),direction);
-    }
+void buildDirectionalTurn(HighwaySection& road,V3 start,V3 end,V3 incoming,V3 outgoing,V3 junction) {
+    // Clear the outer shoulders before climbing across the through lanes.
+    // Each arc starts and ends with collinear controls so the shoulders weld
+    // without a sudden change in heading or curvature.
+    const auto outsideEntry=rightOf(incoming)*-47.f, outsideExit=rightOf(outgoing)*-47.f;
+    const auto leave=start+incoming*101.f+outsideEntry;
+    const auto arrive=end-outgoing*101.f+outsideExit;
+    appendQuintic(road,start,start+incoming*18.f,start+incoming*40.f,leave-incoming*41.f,
+        leave-incoming*18.f,leave,26u,true);
+    // Each directional connection crosses the two carriageways on different
+    // sides of the interchange. This avoids stacking all flyovers at its centre.
+    const auto middle=junction+(outgoing-incoming)*92.f+
+        (road.mergeHighway==1u && outgoing.z<-.5f?outgoing*242.f-incoming*55.f:V3{});
+    const auto diagonal=rf::normalized(incoming+outgoing);
+    const float before=rf::flatDistance(leave,middle),after=rf::flatDistance(middle,arrive);
+    appendQuintic(road,leave,leave+incoming*(before*.18f),leave+incoming*(before*.36f),
+        middle-diagonal*(before*.34f),middle-diagonal*(before*.17f),middle,
+        unsigned(std::ceil(before/step))+4u,false);
+    appendQuintic(road,middle,middle+diagonal*(after*.17f),middle+diagonal*(after*.34f),
+        arrive-outgoing*(after*.35f),arrive-outgoing*(after*.175f),arrive,
+        unsigned(std::ceil(after/step))+4u,false);
+    appendQuintic(road,arrive,arrive+outgoing*18.f,arrive+outgoing*41.f,end-outgoing*40.f,
+        end-outgoing*18.f,end,26u,false);
 }
 
 void buildLocalRamp(HighwaySection& ramp,const HighwaySection& trunk,V3 foot,V3 approach) {
@@ -201,6 +207,19 @@ void buildLocalRamp(HighwaySection& ramp,const HighwaySection& trunk,V3 foot,V3 
     const auto at=trunk.at(ramp.mergeDistance);
     const auto join=at.at(ramp.mergeSide*Highway::auxiliaryLaneCenter);
     const auto direction=tangent(at,Highway::travelSign(ramp.mergeSide)*(ramp.entrance?1.f:-1.f));
+    if (ramp.interchange==airport::interchange && ramp.mergeSide>0.f) {
+        // Cross the Beltway away from the gore. The final curve approaches
+        // the receiving lane from the outer shoulder on both flyovers.
+        const auto runIn=join-direction*201.f+at.right*(ramp.mergeSide*47.f);
+        const float span=rf::flatDistance(foot,runIn);
+        const float departure=std::min(120.f,.23f*span);
+        appendQuintic(ramp,foot,foot+approach*(.49f*departure),foot+approach*departure,
+            runIn-direction*(.23f*span),runIn-direction*(.105f*span),runIn,
+            unsigned(std::ceil((span+departure*.5f)/step)),true);
+        appendQuintic(ramp,runIn,runIn+direction*39.f,runIn+direction*83.f,
+            join-direction*81.f,join-direction*37.f,join,44u,false);
+        return;
+    }
     if (ramp.entrance) {
         buildRampCurve(ramp,foot,approach,join,direction,127.f,150.f);
         return;
@@ -339,10 +358,14 @@ void Highway::build(const CityLayout& city) {
     for (const auto& access:city.motorwayApproaches())
         if (access.interchange!=airport::interchange && !access.appendedBeltway) buildApproach(access);
 
+    enum class LinkPlan { Direct, Terminal, BeltwayFlyover, DirectionalFlyover };
     const auto link=[&](unsigned source,unsigned target,float from,float to,float incoming,float outgoing,
-                        unsigned key,std::optional<V3> loop={},bool flyover=false,bool terminal=false) {
+                        unsigned key,LinkPlan shape,V3 junction={}) {
         const auto start=sections_[source].at(from),end=sections_[target].at(to);
-        HighwaySection connector{loop?"Motorway Loop Ramp":"Motorway Link",{},connectorHalfWidth,to,-outgoing,0u,0.f,true};
+        const bool terminal=shape==LinkPlan::Terminal;
+        const bool flyover=shape==LinkPlan::BeltwayFlyover || shape==LinkPlan::DirectionalFlyover;
+        HighwaySection connector{flyover?"Directional Motorway Flyover":"Motorway Link",
+            {},connectorHalfWidth,to,-outgoing,0u,0.f,true};
         connector.interchange=key;
         connector.mergeHighway=target;
         connector.sourceHighway=source;
@@ -350,14 +373,25 @@ void Highway::build(const CityLayout& city) {
         connector.sourceMergeSide=-incoming;
         connector.sourceTerminal=terminal && source!=0u;
         connector.mergeTerminal=terminal && target!=0u;
+        connector.directionalFlyover=shape==LinkPlan::DirectionalFlyover;
         const auto fromPoint=start.at(-incoming*(connector.sourceTerminal?terminalLaneCenter:connectorLaneCenter));
         const auto toPoint=end.at(-outgoing*(connector.mergeTerminal?terminalLaneCenter:connectorLaneCenter));
         const auto arrival=tangent(start,incoming),departure=tangent(end,outgoing);
-        if (loop) buildLoop(connector,*loop,fromPoint,toPoint,arrival,departure);
-        else if (flyover && !source) buildFlyover(connector,fromPoint,toPoint,arrival,departure,true);
-        else if (flyover) buildFlyover(connector,toPoint,fromPoint,departure*(-1.f),arrival*(-1.f),false);
-        else if (source && target) buildDirectConnector(connector,fromPoint,toPoint,arrival,departure);
-        else buildRampCurve(connector,fromPoint,arrival,toPoint,departure,260.f,260.f);
+        switch (shape) {
+        case LinkPlan::DirectionalFlyover:
+            buildDirectionalTurn(connector,fromPoint,toPoint,arrival,departure,junction);
+            break;
+        case LinkPlan::BeltwayFlyover:
+            if (!source) buildFlyover(connector,fromPoint,toPoint,arrival,departure,true);
+            else buildFlyover(connector,toPoint,fromPoint,departure*(-1.f),arrival*(-1.f),false);
+            break;
+        case LinkPlan::Direct:
+            buildDirectConnector(connector,fromPoint,toPoint,arrival,departure);
+            break;
+        case LinkPlan::Terminal:
+            buildRampCurve(connector,fromPoint,arrival,toPoint,departure,260.f,260.f);
+            break;
+        }
         sections_.push_back(std::move(connector));
     };
     const auto terminal=[&](unsigned trunk,V3 around,unsigned key) {
@@ -368,11 +402,11 @@ void Highway::build(const CityLayout& city) {
         const float cut=atStart?terminalWeld:axis.length()-terminalWeld;
         const float crossing=closestStation(ring,around);
         constexpr float clockwise=-1.f;
-        link(0u,trunk,ring.station(crossing-clockwise*ringLinkSetback),cut,clockwise,intoCity,key,std::nullopt,false,true);
-        link(trunk,0u,cut,ring.station(crossing+clockwise*ringLinkSetback),-intoCity,clockwise,key,std::nullopt,false,true);
+        link(0u,trunk,ring.station(crossing-clockwise*ringLinkSetback),cut,clockwise,intoCity,key,LinkPlan::Terminal);
+        link(trunk,0u,cut,ring.station(crossing+clockwise*ringLinkSetback),-intoCity,clockwise,key,LinkPlan::Terminal);
         const float landing=cut+intoCity*flyoverLanding;
-        link(0u,trunk,ring.station(crossing-flyoverSetback),landing,1.f,intoCity,key,std::nullopt,true);
-        link(trunk,0u,landing,ring.station(crossing+flyoverSetback),-intoCity,1.f,key,std::nullopt,true);
+        link(0u,trunk,ring.station(crossing-flyoverSetback),landing,1.f,intoCity,key,LinkPlan::BeltwayFlyover);
+        link(trunk,0u,landing,ring.station(crossing+flyoverSetback),-intoCity,1.f,key,LinkPlan::BeltwayFlyover);
     };
     for (unsigned index=0;index<std::size(survey::beltwayInterchanges);++index) {
         const auto& crossing=survey::beltwayInterchanges[index].crossing;
@@ -390,11 +424,14 @@ void Highway::build(const CityLayout& city) {
             const auto along=tangent(in.at(from)),away=tangent(out.at(to));
             for (const float incoming:{-1.f,1.f}) for (const float outgoing:{-1.f,1.f}) {
                 const bool rightTurn=rf::cross(along*incoming,away*outgoing).y<0.f;
-                const float bend=rightTurn?355.f:-loopOffset;
+                const float bend=rightTurn?355.f:300.f;
                 const float sourceMerge=in.station(from-incoming*bend);
-                const float targetMerge=out.station(to+outgoing*bend);
+                // Southbound M1 has a nearby surface exit. Give the flyover a
+                // separate landing south of the existing merge envelope.
+                const float landing=!rightTurn && target==1u && outgoing<0.f?694.f:bend;
+                const float targetMerge=out.station(to+outgoing*landing);
                 link(source,target,sourceMerge,targetMerge,incoming,outgoing,key,
-                    rightTurn?std::nullopt:std::optional{position});
+                    rightTurn?LinkPlan::Direct:LinkPlan::DirectionalFlyover,position);
             }
         }
     };

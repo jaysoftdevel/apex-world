@@ -235,9 +235,18 @@ HighwayBridgePlan Highway::bridgePlan(const CityLayout& city) const {
                     }
                 }
             }
-            const float truss=std::clamp(length/12.f,6.35f,16.5f);
-            const bool through=trussClear && clear<depth*.65f && overhead>truss+.15f;
-            result.spans.push_back({index,first,last,std::max(0.f,clear),through?truss:0.f,trussStart,trussEnd});
+            float truss=0.f;
+            if (trussClear && clear<depth*.65f) {
+                const float through=std::clamp(length/12.f,6.35f,16.5f);
+                if (overhead>through+.15f) truss=through;
+                else if (length<=112.f) {
+                    // A lower deck can carry a pony truss along its barriers
+                    // without raising cross-bracing into the overpass above.
+                    const float pony=std::min({overhead-.23f,length/16.f,5.92f});
+                    if (pony>=std::max(2.85f,length/22.f)) truss=pony;
+                }
+            }
+            result.spans.push_back({index,first,last,std::max(0.f,clear),truss,trussStart,trussEnd});
         };
         const auto run=[&](float start,float end) {
             const float length=end-start;

@@ -117,6 +117,13 @@ void towerCrown(MeshBuilder& mesh,const Mesh& unit,const BuildingDesign& design,
             mesh.box(unit,summit+V3{x*side,5.62f,0},{.53f,.52f,2.f*z},color);
         }
     } else if (seed%3u!=2u) {
+        if (seed%5u<=1u) {
+            for (int ring=0;ring<3;++ring) {
+                const float f=float(ring);
+                mesh.box(unit,summit+V3{0,2.67f+f*.79f,0},
+                    {w*(.385f-.068f*f),.79f,d*(.41f-.068f*f)},color);
+            }
+        }
         const float mast=rf::mix(5.2f,14.f,random01(seed+1967u));
         mesh.box(unit,summit+V3{0,(2.1f+mast)*.5f,0},{.20f,mast-2.1f,.20f},color);
     }

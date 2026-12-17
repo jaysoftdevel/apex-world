@@ -11,9 +11,10 @@ void landscapeTexture(Art& a,const std::filesystem::path& assets) {
     const auto root=assets/"scans"/"ground";
     const auto gravel=textureSet(a,root/"diff.jpg",root/"nor_gl.jpg",root/"arm.jpg");
     const auto soil=preparedFinish(a,assets/"materials","park-soil").surface;
-    bindFinish(a,Ground,soil,3.8f,.69f,{38.f,.16f,.19f,.24f});
+    bindFinish(a,Ground,soil,3.8f,.78f,{38.f,.23f,.23f,.32f});
     auto& ground=a.finish[Ground];
-    ground.macroVariation=.47f;
+    ground.macroVariation=.58f;
+    ground.occlusionStrength=.73f;
     ground.wetness=.30f;
     ground.wetnessVariation=.77f;
     ground.indirectSpecular=.54f;
@@ -61,7 +62,8 @@ void roadTextures(Art& a,const std::filesystem::path& assets) {
     const Color tint=scanned?Color{.99f,.993f,1.f,1.f}:Color{.60f,.604f,.615f,1};
     a.material(CityAsphalt,tint,.99f,false);
     // The scan already resolves stone chips below the scale of the procedural grain.
-    const auto grain=scanned?gfx::MaterialDetail{}:gfx::MaterialDetail{84.f,.047f,.064f,.14f};
+    const auto grain=scanned?gfx::MaterialDetail{96.f,.030f,.017f,.083f}:
+        gfx::MaterialDetail{84.f,.059f,.073f,.17f};
     bindFinish(a,CityAsphalt,asphalt,asphaltTileMetres,scanned?.58f:.51f,grain);
     auto& road=a.finish[CityAsphalt];
     road.projection=gfx::TextureProjection::UV;
@@ -77,15 +79,31 @@ void roadTextures(Art& a,const std::filesystem::path& assets) {
 
     auto& repair=a.finish[RoadRepair];
     repair=road;
-    repair.roughness=.90f;
-    repair.normalScale*=.72f;
+    const auto inlay=preparedFinish(a,materials,"asphalt-inlay",false,128).surface;
+    inlay.bind(repair);
+    repair.textureScale=asphaltTileMetres/2.4f;
+    repair.albedo={.94f,.955f,.97f,1};
+    repair.roughness=.94f;
+    repair.normalScale=.47f;
     repair.wetness*=.79f;
     repair.wetnessVariation=.65f;
     repair.clearcoatRoughness=.43f;
-    repair.detail={};
-    repair.macroVariation=0.f;
+    repair.detail={112.f,.024f,.026f,.061f};
+    repair.macroVariation=.079f;
     repair.parallaxDepthMetres=0.f;
     repair.depthBias=.5f;
+
+    auto& gutter=a.finish[RunoffChannel];
+    gutter=road;
+    preparedFinish(a,materials,"channel-silt",false,64).surface.bind(gutter);
+    gutter.textureScale=1.f;
+    gutter.normalScale=.74f;
+    gutter.roughness=.91f;
+    gutter.depthBias=.45f;
+    gutter.wetness=.99f;
+    gutter.wetnessVariation=.96f;
+    gutter.parallaxDepthMetres=0.f;
+    gutter.receivesTireDecals=false;
 
     const auto wetFilm=preparedFinish(a,assets/"materials","puddle-ripples",false,256,false).surface;
     wetFilm.bind(a.finish[StandingWater]);
@@ -101,6 +119,19 @@ void roadTextures(Art& a,const std::filesystem::path& assets) {
 }
 
 void streetFinishes(Art& a,const std::filesystem::path& assets) {
+    a.material(RegattaCanvas,{1.f,.99f,.98f,1},.94f);
+    auto& fabric=a.finish[RegattaCanvas];
+    preparedFinish(a,assets/"materials","regatta-canvas",false,128).surface.bind(fabric);
+    fabric.projection=gfx::TextureProjection::UV;
+    fabric.textureScale=1.f;
+    fabric.normalScale=.38f;
+    fabric.wetness=.34f;
+    fabric.emissive={.012f,.056f,.062f,1.f};
+    a.material(FlutedZinc,{.91f,.94f,.99f,1},.91f);
+    bindFinish(a,FlutedZinc,preparedFinish(a,assets/"materials","fluted-zinc",false,64).surface,2.1f,.68f);
+    a.finish[FlutedZinc].metallic=.86f;
+    a.finish[FlutedZinc].wetness=.43f;
+
     const auto stone=preparedFinish(a,assets/"materials","sidewalk-concrete",false,512).surface;
     a.material(Paving,{.61f,.596f,.571f,1},.98f,false);
     bindFinish(a,Paving,stone,2.4f,.55f,{49.f,.14f,.17f,.27f});

@@ -200,11 +200,11 @@ void parkwayFurniture(Art& a,const CityLayout& city) {
         };
         const auto merges=[&](unsigned end) {
             const auto& roads=city.junctions()[road.junctions[end]].streets;
-            return roads.size()==2u && std::ranges::all_of(roads,[&](unsigned street) {
+            return std::ranges::count_if(roads,[&](unsigned street) {
                 return city.streets()[street].airportExpress;
-            });
+            })==2;
         };
-        const bool fork=city.junctions()[road.junctions[0]].motorwayFork;
+        const bool fork=city.junctions()[road.junctions[0]].motorwayFork && !merges(0u);
         const float start=fork?4.8f:merges(0u)?0.f:25.f,finish=road.length-(merges(1u)?0.f:25.f);
         const auto section=[&](float station) {
             const float width=fork?rf::mix(.07f,.165f,smooth((station-start)/7.5f)):.165f;

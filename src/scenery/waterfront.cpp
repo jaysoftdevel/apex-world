@@ -1,4 +1,5 @@
 #include "waterfront.hpp"
+#include "coastal_landscape.hpp"
 #include "props.hpp"
 #include "vegetation.hpp"
 #include "roads.hpp"
@@ -158,10 +159,51 @@ void riverPromenade(Art& a,const CityLayout& city,const Parcels& lots) {
                 ribbon(PromenadeSetts,5.40f,deckBack,0.f,stone);
 
                 const V3 faceStart=s.at(deckEdge,-.046f),faceEnd=t.at(deckEdge,-.046f);
-                auto bedStart=faceStart,bedEnd=faceEnd;
-                bedStart.y=bedEnd.y=CityLayout::waterLevel-.40f;
-                a.bucket[FoundryStone].quad(bedStart,bedEnd,faceEnd,faceStart,stone,waterward);
+                const auto masonry=[&](const Bank& bank,V3 point,float height,Color tint) {
+                    point.y=height;
+                    return gfx::Vertex{point,bank.land*-1.f,tint,bank.station,height-CityLayout::waterLevel};
+                };
+                const auto face=[&](float start,float finish,Color tint) {
+                    return std::array{masonry(s,faceStart,start,tint),masonry(t,faceEnd,finish,tint)};
+                };
+                const auto course=[&](float height,Color tint) { return face(height,height,tint); };
+                const std::array wall{
+                    course(CityLayout::waterLevel-.40f,{.39f,.48f,.44f,1}),
+                    course(CityLayout::waterLevel+.19f,{.51f,.60f,.53f,1}),
+                    course(CityLayout::waterLevel+.67f,{.76f,.76f,.66f,1}),
+                    face(faceStart.y,faceEnd.y,{.94f,.94f,.88f,1})};
+                for (std::size_t row=1;row<wall.size();++row) {
+                    const auto& low=wall[row-1u];
+                    const auto& high=wall[row];
+                    a.bucket[TidalGranite].smoothQuad(low[0],low[1],high[1],high[0]);
+                }
                 a.beam(Cement,faceStart,faceEnd,.32f,.17f,stone);
+                const auto span=rf::flatDistance(faceStart,faceEnd);
+                if (span>4.5f && n%5u==2u) {
+                    const V3 gauge=rf::mix(faceStart,faceEnd,.5f)+waterward*.036f;
+                    const auto atLevel=[&](float height) {
+                        return V3{gauge.x,CityLayout::waterLevel+height,gauge.z};
+                    };
+                    // Set this tide staff into the water-facing wall. The scaled bars stop under its coping.
+                    const float staffTop=std::min(.90f,gauge.y-CityLayout::waterLevel-.10f);
+                    const auto staff=atLevel((staffTop-.25f)*.5f);
+                    a.cube(AnodizedTrim,staff,{.274f,staffTop+.25f,.052f},metal,yaw);
+                    for (int tick=0;tick<6;++tick) {
+                        const float height=rf::mix(-.17f,staffTop-.058f,float(tick)/5.f);
+                        const auto marker=atLevel(height)+waterward*.033f;
+                        a.cube(tick%2?Vermilion:White,marker,{tick%2?.164f:.215f,.048f,.018f},
+                            {.85f,.88f,.76f,1},yaw);
+                    }
+                    const auto lamp=atLevel(staffTop+.025f)+waterward*.058f;
+                    a.rounded(MarineSteel,lamp,{.37f,.087f,.131f},metal,yaw);
+                    a.cube(Glow,lamp+waterward*.068f-V3{0,.027f,0},{.252f,.035f,.023f},
+                        {.34f,.78f,.93f,1},yaw);
+                    auto wash=stripLight(lamp+waterward*.155f-V3{0,.044f,0},waterward*.32f+V3{0,-1,0},
+                        along*.13f,.043f,87.f,5.6f,.37f,.87f,{.42f,.80f,.94f,1});
+                    wash.contactShadowReach=0.f;
+                    wash.stableDirectLighting=true;
+                    a.art.lights.push_back(wash);
+                }
                 constexpr float apron=deckBack+1.8f;
                 if (allowed(s.at(apron)) && allowed(at(apron)) && allowed(t.at(apron))) {
                     auto start=s.at(apron),end=t.at(apron);
@@ -231,7 +273,11 @@ void riverPromenade(Art& a,const CityLayout& city,const Parcels& lots) {
                     a.obstacle(curb+V3{0,.205f,0},{1.77f,.41f,1.25f},yaw);
                     a.obstacle(curb+V3{0,1.12f,0},{.32f,1.48f,.32f},yaw);
                     a.cube(BankGrass,curb+V3{0,.403f,0},{1.60f,.049f,1.12f},green,yaw);
-                    tree(a,curb+V3{0,.42f,0},4.42f+random01(unsigned(i)*22937u),random01(unsigned(i)*4391u));
+                    const auto seed=unsigned(i)*22937u+unsigned(sign>0.f)*1879u;
+                    const auto root=curb+V3{0,.42f,0};
+                    const float height=4.75f+random01(seed)*1.45f;
+                    if (roomIndex%4u==2u || !coastalPalm(a,root,height,seed))
+                        tree(a,root,height,random01(seed+4391u));
                 }
                 if (n%13u==10u && rf::flatDistance(s.rim,t.rim)>7.f) {
                     const V3 patio=at(4.27f,.021f);

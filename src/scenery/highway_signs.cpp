@@ -67,6 +67,9 @@ void highwayGuideSigns(Art& art,const Highway& highway) {
         exits.push_back({index,ramp.interchange,host,std::move(destination),side,opening,ramp.sourceTerminal});
     }
 
+    // Give the inside flyovers first choice of support positions. Their
+    // approaches have shorter openings between the adjacent elevated decks.
+    std::ranges::stable_sort(exits,{},[&](const Exit& exit) { return !sections[exit.ramp].directionalFlyover; });
     std::vector<std::array<std::vector<float>,2>> mounted(sections.size());
     const auto support=[&](const HighwaySection& road,const HighwayStation& station,float side) {
         return station.at(road.edge(station,side)+side*Highway::barrierCenterOffset);
@@ -151,8 +154,8 @@ void highwayGuideSigns(Art& art,const Highway& highway) {
         const float early=Highway::accelerationLength(exit.highway)+Highway::taperLength(exit.highway)+66.f;
         const std::array placements{road.ring()?36.f:24.f,road.ring()?182.f:78.f,early};
         const float nominal=placements[style];
-        const float furthest=style==1u?335.f:nominal+120.f;
-        for (float advance=nominal;advance<=furthest;advance+=6.f) {
+        const float furthest=style==1u?335.f:overhead?160.f:nominal+120.f;
+        for (float advance=nominal;advance<=furthest;advance+=3.f) {
             const float distance=exit.opening-travel*advance;
             if (!road.ring() && (distance<4.f || distance>road.length()-4.f)) continue;
             const float station=road.station(distance);

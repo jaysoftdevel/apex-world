@@ -126,6 +126,11 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
         Variant{YardPavers,CityWalk,"yard-clay-pavers",.64f}, Variant{YardCedar,Timber,"yard-weathered-cedar",.63f},
         Variant{YardMulch,Ground,"yard-mulch",1.08f}, Variant{BuildingPlinth,FoundryStone,"city-granite-plinth",.46f},
         Variant{SuburbanShingles,RoofTile,"asphalt-shingle-laps",.49f},
+        Variant{ViaductConcrete,BoardConcrete,"viaduct-soffit",.22f},
+        Variant{CoatedGirder,BridgeSteel,"coated-girder",.51f},
+        Variant{TidalGranite,FoundryStone,"tidal-granite",.29f},
+        Variant{StorefrontCeramic,BlueBrick,"storefront-ceramic",.57f},
+        Variant{DrainGrating,CastIron,"drainage-grating",1.9f},
     };
     std::array<FinishTexture,variants.size()+1u> surfaceTextures{};
     for (std::size_t i=0;i<variants.size();++i) {
@@ -133,7 +138,7 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
         const bool glass=v.finish==SatinGlass || v.finish==SpandrelGlass;
         surfaceTextures[i]={v.name,false,32,!glass};
     }
-    surfaceTextures.back()={"curbside-pavers"};
+    surfaceTextures.back()={"civic-paving",false,64};
     const auto surfaces=preparedFinishes(a,root,surfaceTextures);
     for (std::size_t i=0;i<variants.size();++i) {
         const auto& v=variants[i];
@@ -142,6 +147,16 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
         surfaces[i].surface.bind(finish);
         finish.surface=gfx::SurfaceKind::Textured;
         if (v.scale>0.f) finish.textureScale=v.scale;
+        if (v.finish==SatinGlass || v.finish==SpandrelGlass || !finish.normalTexture.value ||
+            finish.alphaMode!=gfx::AlphaMode::Opaque) continue;
+        // Baked material maps define the main relief. Keep the extra grain
+        // shallow enough to preserve grout, timber grain and metal profiling.
+        if (finish.detail.cellsPerMetre>0.f) {
+            finish.detail.color*=1.13f;
+            finish.detail.roughness*=1.20f;
+        } else {
+            finish.detail={34.f,.073f,.062f,.136f};
+        }
     }
     a.finish[PromenadeFlags].projection=gfx::TextureProjection::UV;
     a.finish[PromenadeFlags].textureScale=1.f;
@@ -166,6 +181,39 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
     walk.wetnessVariation=.91f;
     walk.clearcoat=.08f;
     walk.clearcoatRoughness=.50f;
+
+    auto& soffit=a.finish[ViaductConcrete];
+    soffit.projection=gfx::TextureProjection::Triplanar;
+    soffit.albedo={.89f,.89f,.86f,1};
+    soffit.normalScale=.78f;
+    soffit.occlusionStrength=.74f;
+    soffit.macroVariation=.31f;
+    auto& girder=a.finish[CoatedGirder];
+    girder.projection=gfx::TextureProjection::UV;
+    girder.albedo={.86f,.91f,.93f,1};
+    girder.metallic=.63f;
+    girder.roughness=.95f;
+    girder.normalScale=.49f;
+    girder.wetness=.28f;
+    auto& tide=a.finish[TidalGranite];
+    tide.projection=gfx::TextureProjection::UV;
+    tide.albedo={.84f,.87f,.88f,1};
+    tide.normalScale=.81f;
+    tide.occlusionStrength=.88f;
+    tide.wetness=.37f;
+    tide.wetnessVariation=.81f;
+    auto& ceramic=a.finish[StorefrontCeramic];
+    ceramic.projection=gfx::TextureProjection::Triplanar;
+    ceramic.albedo={.91f,.91f,.90f,1};
+    ceramic.roughness=.92f;
+    ceramic.clearcoat=.34f;
+    ceramic.clearcoatRoughness=.32f;
+    ceramic.normalScale=.67f;
+    auto& grating=a.finish[DrainGrating];
+    grating.projection=gfx::TextureProjection::UV;
+    grating.roughness=.91f;
+    grating.clearcoatRoughness=.38f;
+    grating.normalScale=.72f;
     a.material(TreeSprays,{.94f,.99f,.94f,1},.82f);
     auto& leaves=a.finish[TreeSprays];
     leaves.alphaMode=gfx::AlphaMode::Mask;

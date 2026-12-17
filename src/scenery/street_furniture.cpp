@@ -168,8 +168,8 @@ void lightSidewalks(Art& a,const CityLayout& city) {
     std::vector<StaticBatch> model(a.art.batches.begin()+first,a.art.batches.end());
     a.art.batches.resize(first);
 
-    const auto neutral=gfx::lightColorTemperature(3500.f);
-    const auto warm=gfx::lightColorTemperature(2900.f);
+    const auto neutral=gfx::lightColorTemperature(4320.f);
+    const auto warm=gfx::lightColorTemperature(3130.f);
     const auto& roads=city.streets();
     for (unsigned index=0;index<roads.size();++index) {
         const auto& road=roads[index];

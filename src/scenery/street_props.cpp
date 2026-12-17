@@ -297,7 +297,7 @@ void sidewalkFixture(Art& art,const CityLayout& city,const CityStreet& street,fl
     } else {
         // Recessed utility chamber with a frame, checker plate and lifting eyes.
         art.cube(FoundryStone,point(0,0,.020f),{.86f,.046f,1.37f},{.70f,.69f,.63f,1},yaw);
-        art.cube(CastIron,point(0,0,.051f),{.73f,.028f,1.22f},graphite,yaw);
+        art.cube(DrainGrating,point(0,0,.051f),{.73f,.028f,1.22f},zinc,yaw);
         for (float x:{-.254f,.254f}) for (float z:{-.39f,.39f})
             art.cyl(Steel,point(z,x,.067f),{.048f,.018f,.048f},zinc);
         art.cube(WeatheredMetal,point(0,0,.068f),{.71f,.015f,.034f},zinc,yaw);

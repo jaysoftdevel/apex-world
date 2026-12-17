@@ -265,6 +265,18 @@ void towerShaft(Art& a,float w,float d,const BuildingDesign& design,int podium,u
                 a.cube(CoolWindow,face+normal*1.061f+V3{0,top-.73f,0},
                     {span-.59f,.11f,.036f},{.55f,.73f,.90f,1},yaw);
             }
+            if (major && span>5.5f && (massing==TowerMassing::Prow || massing==TowerMassing::ChamferedSlab)) {
+                // A recessed mechanical band breaks up long runs of curtain
+                // wall. Slim horizontal sun shades cast real shadow lines.
+                const V3 strip=face+normal*.27f+V3{0,top-.69f,0};
+                a.cube(Charcoal,strip,{span*.89f,1.14f,.22f},colored(metal,.55f),yaw);
+                for (int louver=-2;louver<=2;++louver)
+                    a.cube(AnodizedTrim,strip+normal*.17f+V3{0,float(louver)*.225f,0},
+                        {span*.89f,.058f,.245f},metal,yaw);
+                if (first!=podium && (side+seed)%3u==0u)
+                    a.cube(CoolWindow,strip+normal*.12f+V3{0,-.565f,0},
+                        {span*.83f,.067f,.028f},{.46f,.68f,.78f,1},yaw);
+            }
             // The slab follows the outline around each angled or curved wall.
             a.bucket[frame].quad(corner(side,top),corner(side+1u,top),
                 corner(side+1u,top,.18f),corner(side,top,.18f),colored(metal,.82f),{0,-1,0});
@@ -325,6 +337,8 @@ void towerShaft(Art& a,float w,float d,const BuildingDesign& design,int podium,u
                     {width*.167f,rise*.77f,.052f},glaze);
                 a.cube(AnodizedTrim,core+V3{0,.32f,face*depth*.270f},
                     {width*.183f,.151f,.143f},metal);
+                a.cube(Glow,core+V3{0,rise*.435f,face*depth*.283f},
+                    {width*.174f,.097f,.064f},side<0.f?Color{.34f,.78f,.98f,1}:Color{.96f,.46f,.32f,1});
             }
         }
         a.cube(TowerBand,summit+V3{0,h+5.02f,0},{width*.29f,.95f,depth*.24f},metal);
@@ -340,6 +354,9 @@ void towerShaft(Art& a,float w,float d,const BuildingDesign& design,int podium,u
             a.bucket[WeatheredMetal].quad({left.x,h+.39f,left.z},{right.x,h+.39f,right.z},
                 right,left,metal,{0,0,z>0.f?1.f:-1.f});
             a.beam(AnodizedTrim,left,right,.34f,.39f,glaze);
+            const auto face=z>0.f?1.f:-1.f;
+            const V3 line{0,-.196f,.180f*face};
+            a.beam(Glow,left+line,right+line,.067f,.075f,{.40f,.69f,.97f,1});
             for (float x:{-.45f,-.21f,.09f,.39f}) {
                 const auto top=tip(x*span,z);
                 a.beam(TowerBand,{top.x,h+.37f,top.z},top,.224f,.24f,metal);
@@ -402,6 +419,9 @@ void towerShaft(Art& a,float w,float d,const BuildingDesign& design,int podium,u
                 summit+V3{side*crownWidth,cap,crownDepth},.53f,.52f,trim);
             a.cube(WarmWindow,summit+V3{0,cap-.298f,side*(crownDepth-.058f)},
                 {crownWidth*1.86f,.085f,.075f},{.71f,.65f,.51f,1});
+            const auto edge=side*(crownWidth+.236f);
+            a.beam(Glow,summit+V3{edge,cap-.19f,-crownDepth*.93f},
+                summit+V3{edge,cap-.19f,crownDepth*.93f},.069f,.081f,{.91f,.64f,.35f,1});
         }
         for (float t:{-.75f,-.38f,0.f,.38f,.75f})
             a.beam(WeatheredMetal,summit+V3{crownWidth*t,cap+.18f,-crownDepth},
@@ -409,6 +429,16 @@ void towerShaft(Art& a,float w,float d,const BuildingDesign& design,int podium,u
     } else if (seed%3u!=2u) {
         const float mast=rf::mix(5.2f,14.f,random01(seed+1967u));
         a.beam(Steel,summit+V3{0,h+2.1f,0},summit+V3{0,h+mast,0},.20f,.20f);
+        if (seed%5u<=1u) {
+            // Open stepped lantern. Distant geometry is repeated by towerCrown.
+            for (int ring=0;ring<3;++ring) {
+                const float f=float(ring),level=h+2.67f+f*.79f;
+                const float w=width*(.385f-.068f*f),d=depth*(.41f-.068f*f);
+                a.cube(FlutedZinc,summit+V3{0,level,0},{w,.71f,d},metal);
+                a.cube(seed%2u?CoolDiffuser:WarmDiffuser,summit+V3{0,level+.35f,0},
+                    {w+.14f,.142f,d+.14f},{.78f,.91f,.98f,1});
+            }
+        }
         a.cube(AmberLamp,summit+V3{0,h+mast,0},{.28f,.23f,.28f},{.91f,.185f,.081f,1});
     } else {
         for (float side:{-1.f,1.f})

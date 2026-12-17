@@ -235,7 +235,10 @@ struct WorldArt {
     void indexNewBatches();
 
 private:
+    void indexNewFixtures();
     unsigned indexedBatches_{};
+    unsigned indexedLights_{},indexedEntryLights_{};
+    unsigned fixtureIndexAppends_{},entryIndexAppends_{};
 };
 WorldArt buildCity(gfx::Renderer&,const OpenWorld&,const LoadingProgress& loading={});
 enum class WorkshopRoom { Performance, Body, Paint, Repair, Count };

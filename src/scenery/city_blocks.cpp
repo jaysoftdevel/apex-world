@@ -2,6 +2,7 @@
 #include "neighborhood_models.hpp"
 #include "architecture.hpp"
 #include "city_queue.hpp"
+#include "complex_frontages.hpp"
 #include "district_design.hpp"
 #include "facilities.hpp"
 #include "industrial.hpp"
@@ -452,6 +453,77 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
             recordBuilding(plot,{plot,{}},lot.design,*access,lot.seed,street,buildingLod,true);
             a.art.mapBuildings.back().palisadeRow=true;
             ++a.art.refinedFronts;
+        }
+    }
+    // Reserve larger sites before smaller infill claims their frontage.
+    // The full podium uses the same exclusions as ordinary parcels.
+    constexpr std::array complexSizes{std::pair{82.f,54.f},std::pair{70.f,45.f},std::pair{60.f,37.f},
+        std::pair{51.f,32.f}};
+    std::vector<V3> complexes;
+    for (const auto& road:city.streets()) {
+        if (complexes.size()>=12u) break;
+        if (road.plannedNeighborhood || road.rampDirection || road.airportAccess ||
+            (road.kind!=StreetKind::Avenue && road.kind!=StreetKind::Local)) continue;
+        const float first=city.junctions()[road.junctions[0]].radius+34.f;
+        const float last=road.length-city.junctions()[road.junctions[1]].radius-34.f;
+        for (float along=first;along<last && complexes.size()<12u;along+=82.f) {
+            const auto center=road.at(along);
+            if (city.urbanDensity(center)<.57f || city.landUse(center)!=LandUse::City) continue;
+            for (float side:{-1.f,1.f}) {
+                if (complexes.size()>=12u) break;
+                const unsigned index=unsigned(complexes.size());
+                const unsigned seed=streetId(road)*37213u+unsigned(along*177.f)+
+                    (side<0.f?31219u:9503u);
+                for (auto [width,depth]:complexSizes) {
+                    if (along<first-24.f+width*.50f || along>last+24.f-width*.50f) continue;
+                    auto plot=streetSide(road,along,side,width,depth,6.65f);
+                    if (std::ranges::any_of(complexes,[&](V3 p){return rf::flatDistance(p,plot.center)<155.f;}))
+                        break;
+                    if (!fits(plot,2.95f,1.10f)) continue;
+                    const auto containsRoad=[&] {
+                        // Sample the full pad. A diagonal path can cross a
+                        // large lot between its centre and the corner checks.
+                        const int across=int(std::ceil(width/5.f)),deep=int(std::ceil(depth/5.f));
+                        for (int z=0;z<=deep;++z) for (int x=0;x<=across;++x) {
+                            const auto p=plot.at(width*(float(x)/float(across)-.5f),
+                                depth*(float(z)/float(deep)-.5f));
+                            if (city.sidewalkClearance(p)<1.20f || city.waterDistance(p.x,p.z)<11.f ||
+                                city.occupiesService(p,1.20f)) return true;
+                        }
+                        return false;
+                    };
+                    if (containsRoad()) continue;
+                    const auto district=districtDesign(city,plot.center,road.kind==StreetKind::Avenue);
+                    const bool tower=index%3u!=1u;
+                    const auto kind=tower?BuildingKind::Tower:BuildingKind::Office;
+                    const Color tint=districtPaint({.73f,.79f,.84f,1},district.palette);
+                    const int floors=tower?28+int(seed%17u):8+int(seed%7u);
+                    BuildingDesign design{kind,tint,floors,tower?4.12f:4.39f,1.f,
+                        tower?std::array{TowerStyle::OpenCrown,TowerStyle::Finned,TowerStyle::Braced}[index%3u]:
+                            TowerStyle::Standard,{RoofForm::Terrace,false,0.f,.13f}};
+                    design.character=district.character;
+                    if (!prepareFoundation(plot,design)) continue;
+                    const auto grid=facadeGrid(width,kind,seed);
+                    const auto access=accessFor(plot,road,grid.bay(grid.door).center(),18.f,1.62f);
+                    if (!access) continue;
+                    const auto tile=a.buildingTile(plot.center);
+                    place(plot,SceneryLayer::Buildings,[&] { building(a,width,depth,design,seed,true,false); },tile);
+                    const auto details=[&a,plot,design,seed,index,tile] {
+                        placeParcel(a,plot,SceneryLayer::ArchitectureDetail,[&] {
+                            building(a,plot.width,plot.depth,design,seed,true,true,false);
+                            complexFrontage(a,plot.width,plot.depth,design,seed,index);
+                        },tile);
+                    };
+                    // Build facade lighting with its geometry before baking the city light field.
+                    details();
+                    recordBuilding(plot,{plot,{}},design,*access,seed,streetId(road),tile);
+                    a.art.mapBuildings.back().commercial=true;
+                    a.art.mapBuildings.back().landmark=true;
+                    ++a.art.refinedFronts;
+                    complexes.push_back(plot.center);
+                    break;
+                }
+            }
         }
     }
     for (int pass=0;pass<3;++pass) {

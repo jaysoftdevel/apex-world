@@ -1,4 +1,7 @@
 #include "vegetation.hpp"
+#include "roads.hpp"
+#include "signs.hpp"
+#include "coastal_landscape.hpp"
 #include "materials.hpp"
 #include "city_queue.hpp"
 
@@ -470,23 +473,193 @@ void tree(Art& a,V3 p,float height,float seed,bool fruit,SceneryLayer layer) {
     } else treeShape(a,p,height,seed,species);
 }
 
+// Secondary public-space furniture follows the actual curb and uses the
+// existing pedestrian access, collision and service-entrance reservations.
+namespace {
+void waterfrontGardens(Art& art,const CityLayout& city) {
+    constexpr V3 up{0,1,0};
+    constexpr float cell=18.f;
+    std::map<std::pair<int,int>,std::vector<std::size_t>> objects;
+    const auto index=[](float x){ return int(std::floor(x/cell)); };
+    const auto reserve=[&](std::size_t i) {
+        const auto& b=art.art.obstacles[i];
+        const float reach=std::hypot(b.halfExtent.x,b.halfExtent.z)+2.6f;
+        for (int x=index(b.position.x-reach);x<=index(b.position.x+reach);++x)
+            for (int z=index(b.position.z-reach);z<=index(b.position.z+reach);++z) objects[{x,z}].push_back(i);
+    };
+    for (std::size_t n=0;n<art.art.obstacles.size();++n) reserve(n);
+    const auto free=[&](V3 p,float radius) {
+        if (city.roadClearance(p)<.77f || city.occupiesService(p,radius+.38f) ||
+            !art.clearOfStreetWalks(p,radius) || city.waterDistance(p.x,p.z)<1.9f) return false;
+        const auto found=objects.find({index(p.x),index(p.z)});
+        if (found==objects.end()) return true;
+        for (auto number:found->second) {
+            const auto& b=art.art.obstacles[number];
+            if (std::abs(p.y-b.position.y)>b.halfExtent.y+1.6f) continue;
+            const auto local=rf::rotate(p-b.position,-b.yaw);
+            if (std::abs(local.x)<b.halfExtent.x+radius &&
+                std::abs(local.z)<b.halfExtent.z+radius) return false;
+        }
+        return true;
+    };
+    for (unsigned id=0;id<city.streets().size();++id) {
+        const auto& road=city.streets()[id];
+        const bool bridge=road.kind==StreetKind::Bridge;
+        if ((!bridge && road.kind!=StreetKind::Avenue) || road.airportAccess || road.rampDirection ||
+            road.outskirts || road.sidewalk<2.8f || road.plannedNeighborhood) continue;
+        const auto mid=road.at(road.length*.5f);
+        const bool shore=city.waterDistance(mid.x,mid.z)<110.f;
+        if (!shore && city.urbanDensity(mid)<.64f) continue;
+        const float start=city.junctions()[road.junctions[0]].radius+6.f;
+        const float end=road.length-city.junctions()[road.junctions[1]].radius-6.f;
+        for (float side:{-1.f,1.f}) {
+            const float stride=bridge?9.5f:shore?10.5f:16.5f;
+            for (unsigned i=0;;++i) {
+                const float along=start+stride*float(i)+(side>0.f?1.75f:4.85f);
+                if (along>end) break;
+                const auto fwd=road.heading(along,true),across=road.lateral(along)*side;
+                const float yaw=std::atan2(fwd.x,fwd.z);
+                const auto place=[&](float at,float offset) {
+                    const float x=side*(road.halfWidth+offset);
+                    if (bridge) return bridgeWalkwayPoint(art,city,road,at,x);
+                    auto p=road.at(at,x);
+                    p.y=art.pavingGrid.elevation(city,p);
+                    return p;
+                };
+                const auto point=place(along,1.18f);
+                const unsigned key=id*3413u+i*899u+(side>0.f?337u:0u);
+                if (road.circuitWeight(along)>.05f) continue;
+                // Fill clear plots independently of kerb fittings. Sample each
+                // sleeper on the terrain, leaving the full footway unobstructed.
+                if (shore && !bridge && i%3u==1u) {
+                    const auto seat=place(along,road.sidewalk+4.25f);
+                    bool clear=free(seat,1.83f) && city.sidewalkClearance(seat)>3.23f &&
+                        city.waterDistance(seat.x,seat.z)>6.f && !city.highway().reserves(seat,2.4f);
+                    for (int j=0;clear && j<=5;++j) {
+                        const auto path=place(along,road.sidewalk+.43f+float(j)*.67f);
+                        clear=free(path,.91f) && std::abs(seat.y-path.y)<.46f;
+                    }
+                    if (clear) {
+                        const auto floor=[&](float offset,float alongPath) {
+                            auto p=place(along+offset,road.sidewalk+alongPath);
+                            p.y+=.045f;
+                            return p;
+                        };
+                        for (int j=0;j<14;++j) {
+                            const float a=.022f+float(j)*.329f,b=a+.322f;
+                            const float half=j<10?.85f:1.55f;
+                            const auto tint=colored({.77f,.68f,.57f,1},.9f+.18f*random01(key+unsigned(j)));
+                            art.bucket[Boardwalk].quad(floor(-half,a),floor(half,a),floor(half,b),floor(-half,b),
+                                tint,up,1.5f,.39f);
+                        }
+                        for (float dir:{-1.f,1.f}) {
+                            const auto post=seat+fwd*(dir*.91f);
+                            art.cube(CastIron,post+up*.23f,{.44f,.56f,.079f},{},yaw);
+                            art.cube(CastIron,post+across*.23f+up*.54f,{.063f,.84f,.07f},{},yaw);
+                            const auto lamp=seat+fwd*(dir*1.38f);
+                            art.cube(FlutedZinc,lamp+up*.29f,{.24f,.68f,.24f},{},yaw);
+                            art.cube(WarmDiffuser,lamp+up*.72f,{.206f,.187f,.206f},{1,.64f,.34f,1},yaw);
+                        }
+                        for (int j=0;j<4;++j) {
+                            const auto shift=float(j)*.116f;
+                            art.cube(Timber,seat+up*.51f+across*(shift-.19f),{.106f,.064f,2.27f},{},yaw);
+                            art.cube(Timber,seat+up*(.614f+shift)+across*.18f,{.063f,.098f,2.27f},{},yaw);
+                        }
+                        art.obstacle(seat+up*.45f,{.56f,.97f,3.01f},yaw);
+                        reserve(art.art.obstacles.size()-1u);
+                        art.flush(SceneryLayer::PublicSpace);
+                    }
+                }
+                if (!free(point,.34f)) continue;
+                const bool garden=!bridge && i%3u!=1u && free(point,.66f) &&
+                    free(place(along-1.10f,1.18f),.59f) && free(place(along+1.10f,1.18f),.59f);
+                const Color slate{.42f,.52f,.61f,1};
+                if (garden) {
+                    const float length=2.96f+.31f*random01(key);
+                    art.cube(FlutedZinc,point+up*.227f,{.88f,.54f,length},slate,yaw);
+                    art.cube(Galvanized,point+up*.515f,{.944f,.061f,length+.06f},{.79f,.84f,.87f,1},yaw);
+                    art.cube(YardMulch,point+up*.557f,{.818f,.036f,length-.11f},{.54f,.41f,.32f,1},yaw);
+                    for (int k=-2;k<=2;++k) {
+                        auto root=point+fwd*(float(k)*.576f)+up*.57f;
+                        const float h=.42f+.38f*random01(key+unsigned(k+2)*127u);
+                        const Color tint=colored({.48f,.78f,.36f,1},.73f+.44f*random01(key+unsigned(k+9)));
+                        static const auto leaves=gfx::makeSphere(6,4);
+                        art.bucket[HedgeLeaves].add(leaves,rf::compose(root+up*(h*.22f),{},
+                            {.842f,h,.89f}),tint);
+                    }
+                    art.cube(shore?CoolDiffuser:WarmDiffuser,point-across*.447f+up*.365f,
+                        {.032f,.037f,length-.13f},shore?Color{.34f,.78f,.88f,1}:Color{.84f,.68f,.47f,1},yaw);
+                    art.obstacle(point+up*.27f,{.91f,.56f,length},yaw);
+                    art.flush(SceneryLayer::PublicSpace);
+                    for (int k=-2;k<=2;++k)
+                        vergeGrasses(art,point+up*.64f+fwd*(float(k)*.53f)-across*.255f,.43f,key+unsigned(k+3));
+                    art.flush(SceneryLayer::VegetationDetail);
+                } else {
+                    // Low optical guides pick out the road even where a viaduct blocks tall masts.
+                    art.cube(CastIron,point+up*.052f,{.36f,.118f,.36f},slate,yaw);
+                    art.cube(FlutedZinc,point+up*.49f,{.216f,.873f,.236f},slate,yaw);
+                    art.cube(shore?CoolDiffuser:WarmDiffuser,point+up*.882f,{.227f,.193f,.247f},
+                        shore?Color{.39f,.86f,1,1}:Color{1,.81f,.46f,1},yaw);
+                    art.cube(Galvanized,point+up*.992f,{.245f,.059f,.26f},{},yaw);
+                    for (float sign:{-1.f,1.f})
+                        art.cube(SignWhite,point+fwd*(sign*.122f)+up*.57f,{.155f,.106f,.023f},{},yaw);
+                    art.obstacle(point+up*.51f,{.25f,1.02f,.27f},yaw);
+                    art.flush(SceneryLayer::PublicSpace);
+                    if (shore) art.art.lights.push_back(stripLight(point-across*.147f+up*.84f,
+                        across*(-.79f)-up*.66f,fwd*.094f,.052f,165.f,6.8f,.50f,1.18f,{.31f,.81f,1.f,1}));
+                }
+                reserve(art.art.obstacles.size()-1u);
+                // Beyond the paving, mound the soil without changing the driving surface.
+                if (bridge || !shore || i%3u==1u) continue;
+                auto bank=place(along,road.sidewalk+2.35f);
+                if (!free(bank,2.1f) || city.sidewalkClearance(bank)<1.81f ||
+                    city.waterDistance(bank.x,bank.z)<5.4f || city.highway().reserves(bank,1.95f)) continue;
+                for (int j=0;j<12;++j) {
+                    const auto rim=[&](int n,float scale) {
+                        const float angle=2.f*rf::pi*float(n)/12.f;
+                        auto p=bank+(across*std::sin(angle)*1.43f+fwd*std::cos(angle)*2.f)*scale;
+                        p.y=art.pavingGrid.elevation(city,p)+(scale<.9f?.29f:-.081f);
+                        return p;
+                    };
+                    art.bucket[BankGrass].quad(rim(j,1),rim(j+1,1),rim(j+1,.6f),rim(j,.6f),
+                        {.57f,.69f,.38f,1},up,.48f,.74f);
+                    art.bucket[YardMulch].triangle(bank+up*.32f,rim(j,.6f),rim(j+1,.6f),{.56f,.43f,.35f,1},up);
+                }
+                foliageCluster(art,bank+up*.64f,1.53f,key,{.43f,.65f,.34f,1},HedgeLeaves);
+                for (int j=0;j<6;++j) {
+                    const float u=float(j)*1.0472f;
+                    auto p=bank+across*(.93f*std::cos(u))+fwd*(1.43f*std::sin(u));
+                    p.y=art.pavingGrid.elevation(city,p)+.28f;
+                    vergeGrasses(art,p,.56f,key+unsigned(j));
+                }
+                art.flush(SceneryLayer::ArchitectureDetail);
+            }
+        }
+    }
+}
+} // namespace
+
 void downtownTrees(Art& a,const CityLayout& city) {
     const Color grille{.51f,.60f,.60f,1}, limestone{.76f,.75f,.70f,1};
     for (const auto& road:city.streets()) {
         const bool avenue=road.kind==StreetKind::Avenue;
-        const bool downtown=city.urbanDensity(road.at(road.length*.5f))>(avenue?.55f:.79f);
+        const auto mid=road.at(road.length*.5f);
+        const bool quay=avenue && !road.airportAccess && !road.outskirts && city.waterDistance(mid.x,mid.z)<110.f;
+        const bool downtown=quay || city.urbanDensity(mid)>(avenue?.51f:.76f);
         if (!downtown || road.kind==StreetKind::Bridge || road.kind==StreetKind::Orchard || road.sidewalk<3.15f) continue;
         const float first=city.junctions()[road.junctions[0]].radius+10.8f;
         const float last=road.length-city.junctions()[road.junctions[1]].radius-9.5f;
         for (float side:{-1.f,1.f}) {
             const unsigned seed=road.junctions[0]*7993u+road.junctions[1]*32933u+unsigned(side>0.f)*717u;
-            const float spacing=avenue?16.7f:21.6f;
+            const float spacing=quay?15.7f:avenue?16.7f:21.6f;
             for (float station=first+random01(seed)*5.f;station<last;station+=spacing) {
                 auto center=road.at(station,side*(road.halfWidth+1.29f));
                 if (city.roadClearance(center)<1.03f || city.waterDistance(center.x,center.z)<9.7f ||
                     city.occupiesService(center,5.5f))
                     continue;
-                const float yaw=std::atan2(road.direction.x,road.direction.z);
+                const auto forward=road.heading(station,true);
+                const float yaw=std::atan2(forward.x,forward.z);
+                if (!a.clearOfStreetWalks(center,1.f) || city.highway().reserves(center,6.7f)) continue;
                 const bool blocked=std::any_of(a.art.obstacles.begin(),a.art.obstacles.end(),[&](const WorldObstacle& item) {
                     const auto relative=rf::rotate(center-item.position,-item.yaw);
                     return std::abs(relative.x)<item.halfExtent.x+1.21f &&
@@ -495,7 +668,7 @@ void downtownTrees(Art& a,const CityLayout& city) {
                 if (blocked) continue;
                 center.y=a.pavingGrid.elevation(city,center);
                 const auto pattern=seed+unsigned(station*73.f);
-                const float height=rf::mix(4.6f,6.9f,random01(pattern));
+                const float height=rf::mix(quay?5.4f:4.6f,quay?7.04f:6.9f,random01(pattern));
                 const V3 along=road.heading(station,true),sideways=road.lateral(station);
                 const auto tint=colored(limestone,.84f+random01(pattern+17u)*.24f);
                 a.rounded(FoundryStone,center+V3{0,.035f,0},{1.48f,.091f,1.81f},tint,yaw);
@@ -505,7 +678,11 @@ void downtownTrees(Art& a,const CityLayout& city) {
                     a.cube(CastIron,center+sideways*(float(bar)*.160f)+V3{0,.104f,0},
                         {.038f,.024f,1.58f},grille,yaw);
                 }
-                tree(a,center+V3{0,.091f,0},height,random01(pattern+73u));
+                const auto root=center+V3{0,.091f,0};
+                const float coast=city.waterDistance(center.x,center.z);
+                const bool coastalAvenue=avenue && coast<118.f && pattern%4u!=0u;
+                if (!coastalAvenue || !coastalPalm(a,root,height,pattern))
+                    tree(a,root,height,random01(pattern+73u));
                 for (float sideOfTree:{-1.f,1.f}) {
                     const V3 stake=center+along*(sideOfTree*.41f);
                     a.beam(Timber,stake,stake+V3{0,.95f,0},.057f,.052f,{.75f,.69f,.58f,1});
@@ -515,6 +692,7 @@ void downtownTrees(Art& a,const CityLayout& city) {
             }
         }
     }
+    waterfrontGardens(a,city);
 }
 
 } // namespace relay::scenery

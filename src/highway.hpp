@@ -37,7 +37,7 @@ struct HighwaySection {
     float sourceMergeDistance{},sourceMergeSide{};
     float sourceGapStart{},sourceGapEnd{};
     unsigned sourceLevelEnd{};
-    bool sourceTerminal{},mergeTerminal{};
+    bool sourceTerminal{},mergeTerminal{},directionalFlyover{};
     bool mainline() const { return mergeSide==0.f; }
     bool ring() const { return mainline() && closed; }
     bool connector() const { return sourceHighway!=noHighway; }

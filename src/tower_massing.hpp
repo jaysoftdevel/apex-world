@@ -4,7 +4,7 @@
 #include <span>
 
 namespace relay {
-enum class TowerMassing { Terrace, CutCorners, Oval, Blade, SplitCrown, Wedge, Lantern, RoundedShoulder, Count };
+enum class TowerMassing { Terrace, CutCorners, Oval, Blade, SplitCrown, Wedge, Lantern, RoundedShoulder, Prow, ChamferedSlab, Count };
 
 struct TowerCorner { float x,z; };
 
@@ -23,6 +23,12 @@ inline constexpr std::array<TowerCorner,6> wedge{{{-.50f,.48f},{.16f,.50f},{.50f
     {.06f,-.50f},{-.50f,-.47f}}};
 inline constexpr std::array<TowerCorner,6> lantern{{{-.43f,.50f},{.31f,.50f},{.50f,.23f},
     {.37f,-.50f},{-.25f,-.50f},{-.50f,-.24f}}};
+// Asymmetric waterfront towers. Outlines are shared with the resident
+// skyline silhouettes, the full facade and the setback roof slabs.
+inline constexpr std::array<TowerCorner,5> prow{{{-.50f,.20f},{-.08f,.50f},{.50f,.11f},
+    {.41f,-.50f},{-.42f,-.47f}}};
+inline constexpr std::array<TowerCorner,6> chamferedSlab{{{-.50f,.49f},{.20f,.50f},{.50f,.17f},
+    {.49f,-.50f},{-.29f,-.47f},{-.50f,-.22f}}};
 inline constexpr std::array<TowerCorner,16> roundedShoulder{{{-.20f,.479f},{.05f,.50f},{.29f,.449f},
     {.43f,.337f},{.49f,.174f},{.50f,-.019f},{.46f,-.231f},{.33f,-.394f},
     {.129f,-.48f},{-.13f,-.496f},{-.331f,-.432f},{-.443f,-.302f},
@@ -40,6 +46,8 @@ constexpr std::span<const TowerCorner> towerOutline(TowerMassing massing) {
     case TowerMassing::Wedge: return wedge;
     case TowerMassing::Lantern: return lantern;
     case TowerMassing::RoundedShoulder: return roundedShoulder;
+    case TowerMassing::Prow: return prow;
+    case TowerMassing::ChamferedSlab: return chamferedSlab;
     case TowerMassing::Count: break;
     }
     return terrace;
@@ -47,7 +55,11 @@ constexpr std::span<const TowerCorner> towerOutline(TowerMassing massing) {
 
 constexpr TowerMassing towerMassing(unsigned seed) {
     if (seed/593u%8u==3u) return TowerMassing::RoundedShoulder;
-    return TowerMassing((seed/311u)%unsigned(TowerMassing::RoundedShoulder));
+    const auto original=TowerMassing((seed/311u)%unsigned(TowerMassing::RoundedShoulder));
+    // Preserve towers with a bespoke crown and vary the simpler outlines.
+    if (original==TowerMassing::Terrace && seed%3u!=0u) return TowerMassing::Prow;
+    if (original==TowerMassing::CutCorners && seed%2u) return TowerMassing::ChamferedSlab;
+    return original;
 }
 
 constexpr bool curvedTower(TowerMassing massing) {

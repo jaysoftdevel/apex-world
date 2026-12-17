@@ -108,7 +108,8 @@ int towerPodium(const BuildingDesign& design,unsigned seed) {
 std::array<TowerSection,3> towerSections(float w,float d,const BuildingDesign& design,int podium,unsigned seed) {
     const int height=design.floors-podium;
     const auto massing=towerMassing(seed);
-    const bool stepped=massing==TowerMassing::Terrace || massing==TowerMassing::Wedge || (seed/31u)%3u!=0u;
+    const bool asymmetric=massing==TowerMassing::Prow || massing==TowerMassing::ChamferedSlab;
+    const bool stepped=asymmetric || massing==TowerMassing::Terrace || massing==TowerMassing::Wedge || (seed/31u)%3u!=0u;
     const int crown=std::max(3,int(float(height)*rf::mix(.13f,.23f,random01(seed+5017u))));
     const int middle=stepped?std::max(4,int(float(height-crown)*rf::mix(.24f,.45f,random01(seed+731u)))):0;
     const float width=w*rf::mix(massing==TowerMassing::Blade?.78f:.70f,.84f,random01(seed+2711u));
@@ -122,6 +123,17 @@ std::array<TowerSection,3> towerSections(float w,float d,const BuildingDesign& d
         {width,depth,podium+height-crown,crown,first}
     }};
     const auto setBack=[&](TowerSection& section,const TowerSection& lower,unsigned key,float minWidth,float minDepth) {
+        if (asymmetric) {
+            // Contract about an interior point. Each upper footprint stays
+            // inside its supporting floor even at the angled prow.
+            const float ratio=rf::mix(.69f,.87f,random01(key+3389u));
+            const float x=massing==TowerMassing::Prow?-.06f:(seed%2u?.23f:-.23f);
+            const float z=massing==TowerMassing::Prow?-.26f:.11f;
+            section.width=lower.width*ratio;
+            section.depth=lower.depth*ratio;
+            section.offset=lower.offset+V3{x*lower.width,0.f,z*lower.depth}*(1.f-ratio);
+            return;
+        }
         section.width=lower.width*rf::mix(minWidth,.89f,random01(key+3389u));
         section.depth=lower.depth*rf::mix(minDepth,.91f,random01(key+5351u));
         section.offset=lower.offset+V3{(lower.width-section.width)*(random01(key+931u)-.5f)*.81f,0,
