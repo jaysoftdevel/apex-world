@@ -100,55 +100,6 @@ void paintBooth(Art& a,V3 p) {
         720.f,8.f,.62f,1.17f,gfx::lightColorTemperature(5100.f)));
 }
 
-void partsDisplay(Art& a,V3 p) {
-    a.cube(CorrugatedMetal,p+V3{0,1.74f,-.28f},{4.85f,3.42f,.16f},ivory);
-    for (float x:{-2.39f,0.f,2.39f})
-        a.beam(BridgeSteel,p+V3{x,.04f,-.098f},p+V3{x,3.40f,-.098f},.087f,.077f,blue);
-    for (const float x:{-1.27f,1.27f}) {
-        for (const float y:{1.23f,2.53f}) {
-            const V3 center=p+V3{x,y,.18f};
-            a.rounded(WeatheredMetal,center,{2.17f,.37f,.33f},x>0.f?blue:red,x*.11f);
-            a.rounded(Charcoal,center+V3{0,-.045f,.168f},{1.63f,.102f,.035f},graphite,x*.11f);
-            for (float side:{-1.f,1.f})
-                a.rounded(Steel,center+V3{side*.66f,.019f,.191f},{.18f,.07f,.033f},alloy,x*.11f);
-        }
-    }
-    a.cube(Charcoal,p+V3{0,3.48f,.039f},{4.84f,.39f,.21f},graphite);
-    lettering(a,White,"PANEL FITTING",p+V3{0,3.48f,.150f},{1,0,0},{0,1,0},.042f,ivory);
-}
-
-void finishSamples(Art& a,V3 p) {
-    cabinet(a,p+V3{-1.41f,0,0},ivory);
-    cabinet(a,p+V3{0,0,0},ivory);
-    cabinet(a,p+V3{1.41f,0,0},ivory);
-    a.cube(InteriorPlaster,p+V3{0,2.30f,-.28f},{4.24f,2.34f,.10f},ivory);
-    a.cube(NeutralDiffuser,p+V3{0,2.92f,-.18f},{3.97f,.068f,.093f},coolWhite);
-    for (int i=0;i<18;++i) {
-        const float x=(float(i%9)-4.f)*.397f,y=1.69f+float(i/9)*.54f;
-        const Color color{
-            .45f+.50f*std::sin(float(i+1)*1.11f)*std::sin(float(i+1)*1.11f),
-            .24f+.67f*std::sin(float(i+6)*.74f)*std::sin(float(i+6)*.74f),
-            .27f+.63f*std::sin(float(i+3)*1.42f)*std::sin(float(i+3)*1.42f),1};
-        a.rounded(PaintedCladding,p+V3{x,y,-.197f},{.306f,.395f,.052f},color);
-    }
-    lettering(a,White,"COLOR MIXING",p+V3{0,3.16f,-.212f},{1,0,0},{0,1,0},.036f,graphite);
-}
-
-void prepWall(Art& a,V3 p) {
-    a.cube(PaintedCladding,p+V3{0,2.48f,-.276f},{7.11f,4.96f,.32f},ivory);
-    a.cube(BlueBrick,p+V3{0,.49f,-.104f},{7.11f,.99f,.040f},blue);
-    a.cube(PressedSteel,p+V3{-.46f,3.91f,-.082f},{5.84f,.47f,.14f},ivory);
-    a.cube(NeutralDiffuser,p+V3{-.46f,3.64f,-.026f},{5.51f,.067f,.165f},coolWhite);
-    finishSamples(a,p+V3{-.51f,0,.33f});
-    for (const float x:{-3.49f,3.49f})
-        a.beam(AnodizedTrim,p+V3{x,.019f,-.09f},p+V3{x,4.94f,-.09f},.097f,.093f,alloy);
-    const V3 extraction=p+V3{2.72f,1.57f,.033f};
-    a.rounded(PressedSteel,extraction,{.92f,3.13f,.26f},ivory);
-    for (int i=0;i<11;++i)
-        a.cube(Galvanized,extraction+V3{0,.392f+float(i)*.090f,.144f},{.70f,.035f,.043f},graphite);
-    a.pipe(Galvanized,std::array{extraction+V3{0,1.5f,0},extraction+V3{0,2.16f,0},
-        extraction+V3{-.14f,2.36f,0},extraction+V3{-2.55f,2.36f,0}},.14f,alloy);
-}
 } // namespace
 
 void workshopStation(Art& a,WorkshopRoom room,V3 origin,bool collision) {
@@ -176,37 +127,6 @@ void workshopStation(Art& a,WorkshopRoom room,V3 origin,bool collision) {
         break;
     case WorkshopRoom::Count:
         break;
-    }
-}
-
-void workshopRoomFixtures(Art& a,WorkshopRoom room) {
-    if (room==WorkshopRoom::Performance) {
-        workshopStation(a,room,{7.40f,-.05f,-12.05f},false);
-        for (float x:{4.7f,11.02f}) cabinet(a,{x,-.05f,-14.25f},red);
-        return;
-    }
-    if (room==WorkshopRoom::Paint) {
-        workshopStation(a,room,{8.65f,-.05f,-11.61f},false);
-        workshopStation(a,room,{-7.68f,-.05f,-11.61f},false);
-        prepWall(a,{13.4f,-.05f,-10.07f});
-        paintGrates(a,{0,-.044f,0},8.15f);
-        for (float x:{-4.60f,4.60f}) for (float z:{-4.1f,0.f,4.1f}) {
-            const V3 p{x,4.89f,z};
-            a.cube(PaintedCladding,p,{.42f,.095f,3.72f},ivory);
-            a.cube(NeutralDiffuser,p-V3{0,.058f,0},{.305f,.025f,3.51f},coolWhite);
-            a.art.lights.push_back(stripLight(p-V3{0,.082f,0},{0,-1,0},{0,0,1.67f},.10f,
-                510.f,9.f,.69f,1.19f,gfx::lightColorTemperature(5160.f)));
-        }
-        return;
-    }
-    workshopStation(a,room,{7.25f,-.05f,-10.65f},false);
-    if (room==WorkshopRoom::Body) {
-        partsDisplay(a,{.20f,-.05f,-13.68f});
-        partsDisplay(a,{13.4f,-.05f,-13.68f});
-        for (float x:{-7.5f,-5.7f,12.7f}) cabinet(a,{x,-.05f,-11.0f},blue);
-    } else {
-        workshopStation(a,room,{.3f,-.05f,-11.78f},false);
-        for (float x:{-7.1f,13.3f}) serviceModule(a,{x,-.05f,-10.2f},red);
     }
 }
 
@@ -349,26 +269,4 @@ void workshopOfficeFloors(Art& a,const WorkshopLayout& plan,WorkshopRoom use,V3 
     }
 }
 
-void workshopOfficeStairs(Art& a,const WorkshopLayout& plan,V3 base,bool collision) {
-    constexpr unsigned steps=22u;
-    constexpr float stepRun=.231f, width=1.09f;
-    const float rise=base.y/float(steps);
-    const float run=stepRun*float(steps);
-    for (unsigned i=0;i<steps;++i) {
-        const float y=rise*float(i+1u);
-        a.cube(CastIron,{base.x,y-.052f,base.z+run-(float(i)+.5f)*stepRun},
-               {width,.104f,stepRun+.027f},plan.trim);
-    }
-    for (const float side:{-1.f,1.f}) {
-        const float x=base.x+width*.48f*side;
-        const V3 floor{x,.41f,base.z+run},landing{x,base.y+.41f,base.z};
-        a.beam(PressedSteel,floor-V3{0,.32f,0},landing-V3{0,.32f,0},.123f,.113f,plan.trim);
-        a.beam(Steel,floor+V3{0,.55f,0},landing+V3{0,.55f,0},.045f,.058f,plan.accent);
-        for (const float f:{0.f,.25f,.50f,.75f,1.f}) {
-            const auto upper=rf::mix(floor,landing,f)+V3{0,.55f,0};
-            a.beam(Steel,upper-V3{0,.86f,0},upper,.041f,.043f,plan.trim);
-        }
-    }
-    if (collision) a.obstacle({base.x,base.y*.48f,base.z+run*.48f},{width,base.y*.95f,run});
-}
 } // namespace relay::scenery

@@ -42,10 +42,12 @@ enum Finish { Shoulder, Ground, White, Vermilion, Accent, Charcoal, Steel, Cemen
               MotorwayPaint, AirportTerrazzo, AirportWarmPanel, AirportCoolPanel, AirportCeiling, TouristBrown,
               MetroBallast, MetroRail, MetroConcrete, MetroTile, MetroSteel, MetroGlass, MetroLamp,
               EntryPlaque, YardPavers, YardCedar, YardMulch, BuildingPlinth, SuburbanShingles,
+              BacklitSign, SignLightTrim,
+              WorkshopBoard, WorkshopBoardAnnex, WorkshopPoster, WorkshopPosterAnnex, WorkshopMarquee,
               LetterWhite, LetterCharcoal, LetterCastIron, LetterAmber, LetterWarm, LetterNeutral,
-              LetterFuel, LetterSignWhite, LetterSignBlack, LetterSignYellow, Count };
+              LetterFuel, LetterSignWhite, LetterSignBlack, LetterSignYellow, LetterBacklitSign, Count };
 inline constexpr std::array letterInks{White,Charcoal,CastIron,AmberLamp,WarmDiffuser,NeutralDiffuser,
-    FuelDiffuser,SignWhite,SignBlack,SignYellow};
+    FuelDiffuser,SignWhite,SignBlack,SignYellow,BacklitSign};
 static_assert(LetterWhite+letterInks.size()==Count);
 
 constexpr unsigned letterSource(unsigned finish) {

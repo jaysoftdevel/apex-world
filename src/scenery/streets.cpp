@@ -3,6 +3,7 @@
 #include "signs.hpp"
 #include "furniture.hpp"
 #include "bridge_structure.hpp"
+#include "bridge_geometry.hpp"
 #include "entries.hpp"
 
 #include <cstdio>
@@ -186,29 +187,11 @@ void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigne
         art.flush(SceneryLayer::ArchitectureDetail);
     }
     constexpr V3 up{0,1,0};
-    const auto sweep=[&](Finish finish,float from,float to,float offset,float width,float bottom,float top,
-                         bool closeFrom,bool closeTo,Color tint=Color{}) {
-        auto& mesh=art.bucket[finish];
-        const auto section=[&](float station) {
-            const auto inner=bridgeWalkwayPoint(art,city,street,station,offset-width*.5f);
-            const auto outer=bridgeWalkwayPoint(art,city,street,station,offset+width*.5f);
-            return std::array{inner+up*bottom,inner+up*top,outer+up*top,outer+up*bottom};
-        };
-        const unsigned steps=std::max(1u,unsigned(std::ceil((to-from)/1.4f)));
-        auto a=section(from);
-        if (closeFrom) mesh.quad(a[0],a[1],a[2],a[3],tint,street.heading(from,true)*-1.f);
-        for (unsigned step=1;step<=steps;++step) {
-            const float station=step==steps?to:rf::mix(from,to,float(step)/float(steps));
-            const auto b=section(station);
-            const auto side=street.lateral(station);
-            const std::array normals{side*-1.f,up,side,up*-1.f};
-            for (unsigned face=0;face<4;++face) {
-                const unsigned next=(face+1u)%4u;
-                mesh.quad(a[face],b[face],b[next],a[next],tint,normals[face]);
-            }
-            a=b;
-        }
-        if (closeTo) mesh.quad(a[0],a[1],a[2],a[3],tint,street.heading(to,true));
+    const auto measure=[&](float station,float offset,UV profile) {
+        return bridgeWalkwayPoint(art,city,street,station,offset+profile.u)+up*profile.v;
+    };
+    const auto frame=[&](float station) {
+        return BridgeFrame{street.lateral(station),street.heading(station,true)};
     };
     constexpr float span=9.5f;
     const float railStart=first-4.f,railEnd=last+4.f;
@@ -228,19 +211,28 @@ void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigne
     };
     for (std::size_t part=0;part+1u<stations.size();++part) {
         const float s=stations[part],far=stations[part+1u];
+        const auto railStations=bridgeSweepStations(s,far);
+        const float halfDeck=width+street.sidewalk-.06f;
+        std::array<BridgeParapetSpan,2> parapets{};
         std::array<RailMount,2> mounts{};
         unsigned mountCount=0;
         for (float side:{-1.f,1.f}) {
-            const float edge=side*(width+street.sidewalk-.10f);
+            const float edge=side*(halfDeck-bridgeParapetWidth*.5f);
             if (!railFits(s,far,edge)) continue;
             const bool closeFrom=part==0u || !railFits(stations[part-1u],s,edge);
             const bool closeTo=part+2u==stations.size() || !railFits(far,stations[part+2u],edge);
+            const BridgeEndCaps caps{closeFrom,closeTo};
+            parapets[unsigned(side>0.f)]={true,caps};
             mounts[mountCount++]={edge,closeFrom,closeTo};
             const auto at=[&](float t) { return bridgeWalkwayPoint(art,city,street,rf::mix(s,far,t),edge); };
             // Use one bridge grade for low walls, rail bars and mounts at every station.
-            sweep(foundry?FoundryStone:Cement,s,far,edge,.44f,-.27f,.38f,closeFrom,closeTo);
-            sweep(WeatheredMetal,s,far,edge,.135f,1.055f,1.205f,closeFrom,closeTo);
-            sweep(WeatheredMetal,s,far,edge,.053f,.597f,.643f,closeFrom,closeTo);
+            const auto rail=[&](float half,float lower,float upper) {
+                const std::array profile{UV{-half,lower},UV{-half,upper},UV{half,upper},UV{half,lower}};
+                bridgeSectionSweep(art.bucket[WeatheredMetal],railStations,profile,bridgeBoxCaps,caps,{},
+                    [&](float station,UV p) { return measure(station,edge,p); },frame);
+            };
+            rail(.0675f,1.055f,1.205f);
+            rail(.0265f,.597f,.643f);
             const auto center=at(.5f);
             for (float t:{0.f,.25f,.5f,.75f}) {
                 const auto p=at(t);
@@ -275,11 +267,9 @@ void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigne
             }
         }
         const auto support=paved(s,0.f,-.38f);
-        // Every span ends on the same station frame the next span starts on.
-        // The deck top and underside remain joined through a curve or grade change.
-        const float halfDeck=width+street.sidewalk;
-        sweep(Cement,s,far,0.f,2.f*(halfDeck-.06f),-.622f,-.162f,
-            part==0u,part+2u==stations.size(),{.64f,.65f,.61f,1});
+        bridgeDeckSpan(art.bucket[Cement],art.bucket[foundry?FoundryStone:Cement],railStations,halfDeck,parapets,
+            {part==0u,part+2u==stations.size()},{.64f,.65f,.61f,1},
+            [&](float station,UV p) { return measure(station,0.f,p); },frame);
         const float midpoint=(s+far)*.5f;
         const bool overWater=overWaterAt(part);
         if (overWater) {
@@ -287,7 +277,8 @@ void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigne
             const bool start=part==0u || !overWaterAt(part-1u);
             const bool end=part+2u==stations.size() || !overWaterAt(part+1u);
             for (float line:{-.84f,-.31f,.31f,.84f})
-                bridgeGirderSpan(art,city,street,s,far,halfDeck*line,start,end,web);
+                bridgeSectionSweep(art.bucket[BridgeSteel],railStations,cityGirderProfile,cityGirderCaps,{start,end},web,
+                    [&](float station,UV p) { return measure(station,(halfDeck+.06f)*line,p); },frame);
             for (float side:{-1.f,1.f}) {
                 const auto outer=paved(midpoint,side*halfDeck*.84f,-.43f);
                 const auto inner=paved(midpoint,side*halfDeck*.31f,-.92f);

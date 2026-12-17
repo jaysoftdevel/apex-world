@@ -9,7 +9,5 @@ void highwayBridgeGirders(Art& art,const Highway& highway,const HighwayBridgePla
 void bridgeRailHardware(Art& art,const CityLayout& city,const CityStreet& bridge,
                         float from,float to,float offset,bool first,bool last);
 void bridgeGirderHardware(Art& art,const CityLayout& city,const CityStreet& bridge,float station);
-void bridgeGirderSpan(Art&,const CityLayout&,const CityStreet&,float from,float to,float offset,
-                      bool closeFrom,bool closeTo,Color);
 
 } // namespace relay::scenery

@@ -1,4 +1,6 @@
 #include "workshop_exterior.hpp"
+#include "workshop_plan.hpp"
+#include "workshop_advertising.hpp"
 
 namespace relay::scenery {
 namespace {
@@ -79,6 +81,8 @@ void workshopFrontage(Art& a,const GarageSite& site,const WorkshopExterior& desi
     const float w=site.buildingHalfWidth(),d=site.buildingDepth(),h=design.eaves;
     const float opening=site.entranceHalfWidth();
     const auto trim=design.frame;
+    const auto primary=workshopFloorPlan(branch).front();
+    const float serviceSide=primary.aisle==BayAisle::Right?1.f:-1.f;
     if (!detail) {
         const bool pitched=design.roof.form!=RoofForm::Flat && design.roof.form!=RoofForm::Terrace;
         if (pitched) {
@@ -120,16 +124,21 @@ void workshopFrontage(Art& a,const GarageSite& site,const WorkshopExterior& desi
         }
         return;
     }
-    const auto badge=V3{0,std::clamp(h-.32f,4.56f,4.86f),.273f};
-    const float board=std::min(w*1.14f,11.4f);
-    a.cube(SignHousing,badge,{board,.54f,.14f},colored(trim,.78f));
-    lettering(a,White,site.label(),badge+V3{0,0,.081f},{1,0,0},{0,1,0},
-        std::min(.072f,(board-.4f)/(float(site.label().size())*6.f)),design.accent);
+    const auto badge=V3{0,std::clamp(h-.39f,4.50f,5.24f),.33f};
+    const float board=std::min(w*1.14f,11.4f),cabinetHeight=h>5.35f?.69f:.55f;
+    for (const float x:{-board*.31f,board*.31f})
+        a.beam(WeatheredMetal,{x,std::min(h-.13f,badge.y),-.021f},{x,badge.y,.265f},.12f,.135f,trim);
+    a.rounded(SignHousing,badge,{board,cabinetHeight,.18f},colored(trim,.69f));
+    atlasSignFace(a,workshopMarqueeAtlas,unsigned(branch),CitySignType::Storefront,
+        badge+V3{0,0,.107f},{0,0,1},board-.25f,cabinetHeight-.091f);
     const float frontY=std::min(h-1.11f,3.54f);
     const float sideX=(w+opening)*.5f;
-    a.cube(design.trim,{-sideX,frontY,.12f},{w-opening-.3f,.30f,.115f},trim);
-    lettering(a,White,design.service,{-sideX,frontY,.190f},{1,0,0},{0,1,0},
+    a.cube(design.trim,{serviceSide*sideX,frontY,.12f},{w-opening-.3f,.30f,.115f},trim);
+    lettering(a,BacklitSign,design.service,{serviceSide*sideX,frontY,.190f},{1,0,0},{0,1,0},
         std::min(.034f,(w-opening-.52f)/(float(design.service.size())*6.f)),design.accent);
+    const float reception=-serviceSide*(w-.83f);
+    a.cube(SignHousing,{reception,2.40f,.031f},{1.36f,.19f,.065f},trim);
+    lettering(a,White,"RECEPTION",{reception,2.40f,.068f},{1,0,0},{0,1,0},.020f,design.accent);
     const float lightZ=std::max(.36f,design.canopy-.24f);
     lightBox(a,{0,4.02f,lightZ},3.07f,trim);
     a.art.lights.push_back(stripLight({0,3.92f,lightZ},{0,-.96f,.28f},{1.43f,0,0},.081f,
@@ -164,11 +173,11 @@ void workshopFrontage(Art& a,const GarageSite& site,const WorkshopExterior& desi
             a.cube(FoundryStone,{x,h+.20f,.08f},{.81f,.12f,.54f},design.coat);
         }
     } else if (branch==WorkshopBranch::BeaconHill || branch==WorkshopBranch::WestMarsh) {
-        const float x=w*.72f;
+        const float x=serviceSide*w*.72f;
         a.cube(design.trim,{x,1.51f,.08f},{1.73f,3.02f,.11f},trim);
         inspectionWindows(a,{x,1.87f,.154f},1.42f,1.49f,2,trim,SatinGlass);
     } else if (branch==WorkshopBranch::HollowEnd || branch==WorkshopBranch::Granary) {
-        shopShutter(a,{sideX,1.71f,.083f},w-opening-.47f,3.06f,trim);
+        shopShutter(a,{serviceSide*sideX,1.71f,.083f},w-opening-.47f,3.06f,trim);
     } else if (branch==WorkshopBranch::SlateEnd) {
         const float x=sideX;
         for (float side:{-1.f,1.f}) {

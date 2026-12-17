@@ -87,6 +87,10 @@ Art::Art(gfx::Renderer& g,Color highlight) : renderer_(g),accent(highlight) {
     finish[BridgeSteel].clearcoatRoughness=.31f;
     material(GuideBoard,{.028f,.249f,.116f,1},.49f);
     material(SignWhite,{.92f,.943f,.900f,1},.55f,false);
+    material(BacklitSign,{.86f,.91f,.93f,1},.52f,false);
+    finish[BacklitSign].emissive={2.40f,2.29f,2.05f,1};
+    material(SignLightTrim,{.66f,.78f,.84f,1},.43f,false);
+    finish[SignLightTrim].emissive={.84f,1.31f,1.60f,1};
     material(SignBlack,{.019f,.021f,.020f,1},.65f,false);
     material(SignYellow,{.95f,.67f,.085f,1},.58f,false);
     material(RouteBlue,{.042f,.142f,.29f,1},.51f,false);
@@ -302,7 +306,7 @@ gfx::Material Art::buildingMaterial(unsigned slot) const {
 void Art::upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool indexTerrain,unsigned buildingLod,
                  gfx::IndexedTriangles* indexedInAdvance) {
     const auto type=i==Tar && layer==SceneryLayer::Main?SceneryLayer::SurfaceDetail:layer;
-    const float detailRange=layer==SceneryLayer::Billboard?425.f:layer==SceneryLayer::Advertising?237.f:
+    const float detailRange=layer==SceneryLayer::Billboard?560.f:layer==SceneryLayer::Advertising?237.f:
         layer==SceneryLayer::PublicSpace?235.f:
         layer==SceneryLayer::VegetationDetail?(i==FineBark || i==FineCanopy?122.f:52.f):
         i==ArchitecturalGlass || i==CurtainGlass || i==SatinGlass || i==SpandrelGlass?179.f:
@@ -366,7 +370,8 @@ void Art::upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool i
     art.batches.back().buildingLod=buildingLod;
     art.batches.back().lampDiffuser=ink==WarmDiffuser || ink==NeutralDiffuser || ink==CoolDiffuser;
     art.batches.back().ledDisplay=(i>=ShopLed && i<=AdLedQuay) ||
-        (i>=BillboardLed && i<=BillboardLedQuay) || i==FuelDiffuser;
+        (i>=BillboardLed && i<=BillboardLedQuay) || i==FuelDiffuser || ink==BacklitSign || i==SignLightTrim ||
+        (i>=WorkshopBoard && i<=WorkshopMarquee);
     art.batches.back().facadeAtlas=facadeAtlas(i);
     art.batches.back().motorwayPaint=i==MotorwayPaint;
     art.batches.back().roadMarking=materialFinish==RoadPaint;

@@ -323,6 +323,7 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
     }
     for (const auto& room:rooms) atlasTextures[atlasIndex++]={room.name,true,64};
     const auto atlases=preparedFinishes(a,root,atlasTextures);
+    a.art.facadeAtlases.reserve(facadeCount);
     atlasIndex=0;
     for (unsigned group=0;group<facadeMaterials.size();++group) {
         const auto& response=facadeResponses[group];
@@ -333,6 +334,8 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
             auto& m=a.finish[finish];
             maps.surface.bind(m);
             m.emissiveTexture=maps.emission;
+            if (m.albedoTexture.value && m.normalTexture.value && m.ormTexture.value && m.emissiveTexture.value)
+                a.art.facadeAtlases.push_back(m.albedoTexture);
             m.normalScale=response.normal;
             m.detail=response.detail;
             m.indirectSpecular=response.environmentSpecular;

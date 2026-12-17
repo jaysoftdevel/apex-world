@@ -1,4 +1,5 @@
 #include "bridge_structure.hpp"
+#include "bridge_geometry.hpp"
 #include "highway_concrete.hpp"
 #include "roads.hpp"
 #include "props.hpp"
@@ -79,44 +80,6 @@ void bridgeRailHardware(Art& art,const CityLayout& city,const CityStreet& bridge
         art.beam(PressedSteel,base+right*.079f,top+right*.030f,.029f,.031f,connectionSteel);
         art.beam(PressedSteel,base-right*.079f,top-right*.030f,.029f,.031f,connectionSteel);
     }
-}
-
-void bridgeGirderSpan(Art& art,const CityLayout& city,const CityStreet& bridge,float from,float to,float offset,
-                      bool closeFrom,bool closeTo,Color tint) {
-    constexpr float flange=.185f,web=.0775f,bottom=-.984f,lower=-.885f,upper=-.519f,top=-.420f;
-    constexpr std::array profile{
-        UV{-flange,bottom}, UV{-flange,lower}, UV{-web,lower}, UV{-web,upper},
-        UV{-flange,upper}, UV{-flange,top}, UV{flange,top}, UV{flange,upper},
-        UV{web,upper}, UV{web,lower}, UV{flange,lower}, UV{flange,bottom}
-    };
-    auto& mesh=art.bucket[BridgeSteel];
-    const auto point=[&](float station,UV edge) {
-        return bridgeWalkwayPoint(art,city,bridge,station,offset+edge.u)+up*edge.v;
-    };
-    const auto cap=[&](float station,float sign) {
-        const auto face=bridge.heading(station,true)*sign;
-        const auto plate=[&](float half,float lo,float hi) {
-            mesh.quad(point(station,{-half,lo}),point(station,{-half,hi}),
-                point(station,{half,hi}),point(station,{half,lo}),tint,face);
-        };
-        plate(flange,bottom,lower);
-        plate(web,lower,upper);
-        plate(flange,upper,top);
-    };
-    if (closeFrom) cap(from,-1.f);
-    const unsigned steps=std::max(1u,unsigned(std::ceil((to-from)/1.4f)));
-    float a=from;
-    for (unsigned step=1;step<=steps;++step) {
-        const float b=step==steps?to:rf::mix(from,to,float(step)/float(steps));
-        const auto side=bridge.lateral((a+b)*.5f);
-        for (std::size_t edge=0;edge<profile.size();++edge) {
-            const auto p=profile[edge],q=profile[(edge+1u)%profile.size()];
-            const auto normal=up*(q.u-p.u)-side*(q.v-p.v);
-            mesh.quad(point(a,p),point(b,p),point(b,q),point(a,q),tint,normal);
-        }
-        a=b;
-    }
-    if (closeTo) cap(to,1.f);
 }
 
 void bridgeGirderHardware(Art& art,const CityLayout& city,const CityStreet& bridge,float station) {
@@ -231,7 +194,9 @@ void highwaySupports(Art& art,const Highway& highway,const HighwayBridgePlan& pl
 void highwayBridgeGirders(Art& art,const Highway& highway,const HighwayBridgePlan& plan,Color concrete) {
     constexpr Color steel{.63f,.68f,.70f,1}, gusset{.78f,.81f,.82f,1};
     const float textureUnit=1.f/art.finish[BoardConcrete].textureScale;
-    for (const auto& span:plan.spans) {
+    const auto underDeck=[](const HighwayBridgeSpan& span) { return span.trussHeight<=0.f && span.underDeckDepth>.15f; };
+    for (std::size_t index=0;index<plan.spans.size();++index) {
+        const auto& span=plan.spans[index];
         const auto& road=highway.sections()[span.section];
         const float length=span.end-span.start;
         MeshBuilder bolts;
@@ -239,18 +204,39 @@ void highwayBridgeGirders(Art& art,const Highway& highway,const HighwayBridgePla
             const auto panels=std::max(3u,unsigned(std::ceil((span.trussEnd-span.trussStart)/7.f)));
             const float radius=road.mainline()?.38f:.29f;
             const bool crossBraced=span.trussHeight>=6.35f;
-            const auto panelStation=[&](unsigned panel) {
-                return road.atRouteDistance(rf::mix(span.trussStart,span.trussEnd,float(panel)/float(panels)));
+            std::vector<float> stations(panels+1u);
+            std::vector<HighwayStation> frames(panels+1u);
+            for (unsigned panel=0;panel<=panels;++panel) {
+                stations[panel]=panel==panels?span.trussEnd:
+                    rf::mix(span.trussStart,span.trussEnd,float(panel)/float(panels));
+                frames[panel]=road.atRouteDistance(stations[panel]);
+            }
+            const auto frame=[&](float distance) {
+                const auto at=road.atRouteDistance(distance);
+                return BridgeFrame{at.right,rf::cross(at.right,up)};
             };
             const auto at=[&](unsigned panel,float side,float height) {
-                const auto station=panelStation(panel);
+                const auto& station=frames[panel];
                 return station.at(road.edge(station,side)-side*.34f)+up*height;
             };
+            const auto chord=[&](float side,float height,float width) {
+                const float half=width*.5f;
+                const std::array profile{UV{-half,-half},UV{-half,half},UV{half,half},UV{half,-half}};
+                bridgeSectionSweep(art.bucket[BridgeSteel],stations,profile,bridgeBoxCaps,{true,true},steel,
+                    [&](float distance,UV p) {
+                        const auto panel=std::size_t(std::ranges::lower_bound(stations,distance)-stations.begin());
+                        return at(unsigned(panel),side,height)+frames[panel].right*p.u+up*p.v;
+                    },frame);
+            };
+            for (float side:{-1.f,1.f}) {
+                chord(side,.37f,radius*1.46f);
+                chord(side,span.trussHeight,radius*1.32f);
+            }
             for (unsigned panel=0;panel<=panels;++panel) {
                 for (const float side:{-1.f,1.f}) {
                     const auto low=at(panel,side,.37f),high=at(panel,side,span.trussHeight);
                     art.beam(BridgeSteel,low,high,radius*.98f,radius*.98f,steel);
-                    const auto station=panelStation(panel);
+                    const auto& station=frames[panel];
                     const float yaw=std::atan2(-station.right.z,station.right.x);
                     art.cube(PressedSteel,low-up*.15f,{radius*1.6f,.22f,radius*1.72f},gusset,yaw);
                     art.cube(PressedSteel,high,{radius*1.38f,radius*1.18f,radius*1.38f},gusset,yaw);
@@ -266,8 +252,6 @@ void highwayBridgeGirders(Art& art,const Highway& highway,const HighwayBridgePla
                     }
                     if (panel==0) continue;
                     const auto before=at(panel-1u,side,.37f),topBefore=at(panel-1u,side,span.trussHeight);
-                    art.beam(BridgeSteel,before,low,radius*1.46f,radius*1.46f,steel);
-                    art.beam(BridgeSteel,topBefore,high,radius*1.32f,radius*1.32f,steel);
                     const bool ascending=panel<=(panels+1u)/2u;
                     art.beam(BridgeSteel,ascending?before:topBefore,ascending?high:low,radius*.72f,radius*.72f,steel);
                     // Car contact follows the continuous lower chord, rather than a solid wall of invisible triangles.
@@ -281,34 +265,49 @@ void highwayBridgeGirders(Art& art,const Highway& highway,const HighwayBridgePla
                         at(panel,panel%2u?1.f:-1.f,span.trussHeight),radius*.66f,radius*.66f,steel);
                 }
             }
-        } else if (span.underDeckDepth>.15f) {
-            const auto panels=std::max(1u,unsigned(std::ceil(length/5.5f)));
+        } else if (underDeck(span)) {
+            const auto panels=std::max(2u,unsigned(std::ceil(length/5.5f)));
+            const auto joinDepth=[&](std::size_t adjacent,bool start) {
+                if (adjacent>=plan.spans.size()) return 0.f;
+                const auto& neighbor=plan.spans[adjacent];
+                const bool touches=start?neighbor.end==span.start:neighbor.start==span.end;
+                if (!touches || neighbor.section!=span.section || !underDeck(neighbor)) return 0.f;
+                return std::min(span.underDeckDepth,neighbor.underDeckDepth);
+            };
+            const float entry=joinDepth(index==0u?plan.spans.size():index-1u,true);
+            const float exit=joinDepth(index+1u,false);
+            const auto depthAt=[&](float station) {
+                return bridgeUnderDeckDepth(span.start,span.end,station,entry,span.underDeckDepth,exit);
+            };
+            const float beamWidth=road.mainline()?1.07f:.68f;
             const auto drawBox=[&](const HighwayStation& a,const HighwayStation& b,float offset,float alongA,float alongB) {
-                // The reinforced web grows toward the pier and is inset from the slab edge.
-                const V3 start=a.at(offset)-up*Highway::deckThickness,end=b.at(offset)-up*Highway::deckThickness;
-                const float beamWidth=road.mainline()?1.07f:.68f;
-                const auto aTopL=start-a.right*beamWidth*.64f,aTopR=start+a.right*beamWidth*.64f;
-                const auto bTopL=end-b.right*beamWidth*.64f,bTopR=end+b.right*beamWidth*.64f;
-                const auto aBotL=start-a.right*beamWidth*.25f-up*span.underDeckDepth;
-                const auto aBotR=start+a.right*beamWidth*.25f-up*span.underDeckDepth;
-                const auto bBotL=end-b.right*beamWidth*.25f-up*span.underDeckDepth;
-                const auto bBotR=end+b.right*beamWidth*.25f-up*span.underDeckDepth;
+                // Hand off a common profile at abutting spans. Open ends
+                // taper into the slab underside without an overlapping cap.
+                const auto points=[&](const HighwayStation& station,float depth) {
+                    const V3 center=station.at(offset)-up*Highway::deckThickness;
+                    const auto top=station.right*beamWidth*.64f;
+                    const auto bottom=station.right*beamWidth*rf::mix(.64f,.25f,smooth(depth/.15f));
+                    return std::array{center-top,center+top,center-bottom-up*depth,center+bottom-up*depth};
+                };
+                const float depthA=depthAt(alongA),depthB=depthAt(alongB);
+                const auto [aTopL,aTopR,aBotL,aBotR]=points(a,depthA);
+                const auto [bTopL,bTopR,bBotL,bBotR]=points(b,depthB);
                 auto& mesh=art.bucket[BoardConcrete];
                 const float phase=offset*.081f+random01(104729u*span.section+317u);
                 const float u=textureUnit*highwayConcreteU(alongA,road.length(),phase,road.ring());
                 const float v=textureUnit*highwayConcreteU(alongB,road.length(),phase,road.ring());
-                const float depth=span.underDeckDepth*textureUnit/1.7f;
+                const float fromDepth=depthA*textureUnit/1.7f,toDepth=depthB*textureUnit/1.7f;
                 const float width=beamWidth*.5f*textureUnit/1.7f;
                 highwayConcreteQuad(mesh,{aTopL,bTopL,bBotL,aBotL},rf::normalized((a.right+b.right)*-.80f-up*.30f),
-                    concrete,{{{u,0},{v,0},{v,-depth},{u,-depth}}},{.11f,.11f,.54f,.54f});
+                    concrete,{{{u,0},{v,0},{v,-toDepth},{u,-fromDepth}}},{.11f,.11f,.54f,.54f});
                 highwayConcreteQuad(mesh,{aBotR,bBotR,bTopR,aTopR},rf::normalized((a.right+b.right)*.80f-up*.30f),
-                    concrete,{{{u,-depth-width},{v,-depth-width},{v,-width},{u,-width}}},{.54f,.54f,.11f,.11f});
+                    concrete,{{{u,-fromDepth-width},{v,-toDepth-width},{v,-width},{u,-width}}},{.54f,.54f,.11f,.11f});
                 highwayConcreteQuad(mesh,{aBotL,bBotL,bBotR,aBotR},up*-1.f,colored(concrete,.85f),
-                    {{{u,-depth},{v,-depth},{v,-depth-width},{u,-depth-width}}},{.42f,.42f,.42f,.42f});
+                    {{{u,-fromDepth},{v,-toDepth},{v,-toDepth-width},{u,-fromDepth-width}}},{.42f,.42f,.42f,.42f});
             };
             for (unsigned panel=1;panel<=panels;++panel) {
-                const float alongA=rf::mix(span.start,span.end,float(panel-1u)/float(panels));
-                const float alongB=rf::mix(span.start,span.end,float(panel)/float(panels));
+                const float alongA=panel==1u?span.start:rf::mix(span.start,span.end,float(panel-1u)/float(panels));
+                const float alongB=panel==panels?span.end:rf::mix(span.start,span.end,float(panel)/float(panels));
                 const auto a=road.atRouteDistance(alongA);
                 const auto b=road.atRouteDistance(alongB);
                 for (float side:{-1.f,1.f}) {

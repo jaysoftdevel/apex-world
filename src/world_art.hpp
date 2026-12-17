@@ -68,6 +68,7 @@ struct CitySign {
     CitySignType type;
     unsigned design{};
     std::optional<V3> approachView{};
+    unsigned workshop=~0u, motorway=~0u;
 };
 struct AdvanceDirectionSign {
     V3 position, normal;
@@ -168,6 +169,7 @@ struct WorldArt {
     std::vector<BuildingLod> buildingLods;
     std::vector<gfx::MeshId> preparedMeshes;
     std::vector<gfx::TextureId> preparedTextures;
+    std::vector<gfx::TextureId> facadeAtlases;
     std::vector<gfx::VirtualTextureId> virtualMaterials;
     std::vector<StaticNode> visibility;
     std::vector<unsigned> visibilityRoots;
@@ -237,8 +239,9 @@ private:
 };
 WorldArt buildCity(gfx::Renderer&,const OpenWorld&,const LoadingProgress& loading={});
 enum class WorkshopRoom { Performance, Body, Paint, Repair, Count };
-struct WorkshopCameraBounds { V3 minimum,maximum; };
+struct WorkshopCameraBounds { V3 minimum,maximum; float approachSide; };
 WorkshopCameraBounds workshopCameraBounds(const GarageSite&);
+WorkshopCameraBounds workshopCameraBounds(WorkshopRoom);
 WorldArt buildGarage(gfx::Renderer&,WorkshopRoom=WorkshopRoom::Performance,const GarageSite* site=nullptr);
 WorldArt buildShowroom(gfx::Renderer&,Facility);
 WorldArt buildShowcase(gfx::Renderer&);

@@ -12,6 +12,7 @@
 #include "scenery/parcels.hpp"
 #include "scenery/roads.hpp"
 #include "scenery/sign_atlas.hpp"
+#include "scenery/workshop_advertising.hpp"
 #include "scenery/signs.hpp"
 #include "scenery/storefronts.hpp"
 #include "scenery/terrain.hpp"
@@ -60,6 +61,7 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
     landscapeTexture(a,assets);
     architectureFinishes(a,assets);
     signMaterials(a,assets/"signs");
+    prepareWorkshopAdvertising(a,city);
     streetFinishes(a,assets);
     foundryFinishes(a,assets);
     workshopMaterials(a,assets,false);

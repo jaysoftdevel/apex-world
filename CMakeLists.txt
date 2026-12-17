@@ -93,6 +93,8 @@ add_library(relay-world STATIC
     src/scenery/workshop_frontage.cpp
     src/scenery/workshop_interior_equipment.cpp
     src/scenery/workshop_interiors.cpp
+    src/scenery/workshop_advertising.cpp
+    src/scenery/workshop_lighting.cpp
     src/scenery/workshop_rooms.cpp
     src/scenery/world_lettering.cpp
     src/surface_maps.cpp

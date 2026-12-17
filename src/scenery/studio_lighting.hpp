@@ -10,8 +10,11 @@ struct StudioPanel {
     float kelvin,lumens,radiance;
     Finish diffuser;
     uint64_t shadowId{};
+    float yaw{};
+    bool round{};
 };
 
+void installStudioFixtures(Art&,std::span<const StudioPanel>);
 void installStudioLights(Art&,std::span<const StudioPanel>,V3 reflectionOrigin,Color roomBounce);
 
 }

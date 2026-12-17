@@ -12,9 +12,7 @@ struct OpaqueFacade {
 
 class OcclusionGrid {
 public:
-    explicit OcclusionGrid(const rf::Mat4& viewProjection):viewProjection_(viewProjection) {
-        depth_.fill(std::numeric_limits<float>::infinity());
-    }
+    explicit OcclusionGrid(const rf::Mat4& viewProjection):viewProjection_(viewProjection) {}
 
     void add(const OpaqueFacade& face,rf::V3 eye,float range) {
         const auto middle=face.corner+(face.horizontal+face.vertical)*.5f;
@@ -38,6 +36,19 @@ public:
                          (corners[1].y-corners[0].y)*(corners[2].x-corners[1].x);
         if (std::abs(turn)<.001f) return;
         const float orientation=std::copysign(1.f,turn);
+        // Reciprocal depth is affine across a projected plane. Bound its
+        // minimum over each cell so one distant corner cannot weaken an
+        // entire diagonal façade, including the part closest to the camera.
+        const auto& origin=corners[0];
+        const auto& east=corners[1];
+        const auto& far=corners[2];
+        const float originDepth=1.f/origin.depth;
+        const float eastDepth=1.f/east.depth-originDepth,farDepth=1.f/far.depth-originDepth;
+        const float depthX=(eastDepth*(far.y-origin.y)-farDepth*(east.y-origin.y))/turn;
+        const float depthY=(farDepth*(east.x-origin.x)-eastDepth*(far.x-origin.x))/turn;
+        const float minimumDepth=1.f/rectangle.farDepth;
+        constexpr float cellRadius=.52f;
+        const float depthSlack=cellRadius*(std::abs(depthX)+std::abs(depthY));
         struct Edge { float x,y,limit; };
         std::array<Edge,4> sides;
         for (unsigned i=0;i<corners.size();++i) {
@@ -45,14 +56,16 @@ public:
             const auto& b=corners[(i+1u)%corners.size()];
             const float dx=(a.y-b.y)*orientation,dy=(b.x-a.x)*orientation;
             // Every corner of a cell must be inside one solid face, with slack for projection jitter.
-            sides[i]={dx,dy,dx*a.x+dy*a.y+.52f*(std::abs(dx)+std::abs(dy))};
+            sides[i]={dx,dy,dx*a.x+dy*a.y+cellRadius*(std::abs(dx)+std::abs(dy))};
         }
         for (int y=y0;y<y1;++y) for (int x=x0;x<x1;++x) {
+            const float centerX=float(x)+.5f,centerY=float(y)+.5f;
             if (std::ranges::all_of(sides,[&](const Edge& e) {
-                return e.x*(float(x)+.5f)+e.y*(float(y)+.5f)>e.limit;
+                return e.x*centerX+e.y*centerY>e.limit;
             })) {
-                auto& depth=depth_[std::size_t(y)*columns+x];
-                depth=std::min(depth,rectangle.farDepth+.14f);
+                const float cellDepth=originDepth+depthX*(centerX-origin.x)+depthY*(centerY-origin.y)-depthSlack;
+                auto& depth=inverseDepth_[std::size_t(y)*columns+x];
+                depth=std::max({depth,minimumDepth,cellDepth});
                 active_=true;
             }
         }
@@ -63,9 +76,10 @@ public:
         const auto middle=project(box.center);
         const auto& m=viewProjection_.m;
         const auto size=box.halfExtent;
-        const float closest=middle.depth-(std::abs(m[3])*size.x+std::abs(m[7])*size.y+std::abs(m[11])*size.z);
-        if (closest<=near || middle.x<0.f || middle.x>=columns || middle.y<0.f || middle.y>=rows ||
-            depth_[std::size_t(middle.y)*columns+std::size_t(middle.x)]>=closest) return false;
+        const float closest=middle.depth-(std::abs(m[3])*size.x+std::abs(m[7])*size.y+std::abs(m[11])*size.z)-.14f;
+        if (closest<=near || middle.x<0.f || middle.x>=columns || middle.y<0.f || middle.y>=rows) return false;
+        const float threshold=1.f/closest;
+        if (inverseDepth_[std::size_t(middle.y)*columns+std::size_t(middle.x)]<=threshold) return false;
         std::array<Point,8> corners;
         unsigned i=0;
         for (const float x:{-size.x,size.x}) for (const float y:{-size.y,size.y}) for (const float z:{-size.z,size.z})
@@ -75,7 +89,7 @@ public:
         const int y0=std::max(0,int(std::floor(rectangle.bottom))),y1=std::min(rows-1,int(std::floor(rectangle.top)));
         if (x1<x0 || y1<y0) return false;
         for (int y=y0;y<=y1;++y) for (int x=x0;x<=x1;++x)
-            if (depth_[std::size_t(y)*columns+x]>=closest) return false;
+            if (inverseDepth_[std::size_t(y)*columns+x]<=threshold) return false;
         return true;
     }
 
@@ -85,7 +99,7 @@ private:
     struct Point { float x,y,depth; };
     struct Rectangle { float left,right,bottom,top,farDepth; };
     rf::Mat4 viewProjection_;
-    std::array<float,columns*rows> depth_;
+    std::array<float,columns*rows> inverseDepth_{};
     bool active_{};
 
     Point project(rf::V3 p) const {

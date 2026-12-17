@@ -4,19 +4,24 @@
 
 namespace relay::scenery {
 
-void installStudioLights(Art& art,std::span<const StudioPanel> panels,V3 reflectionOrigin,Color roomBounce) {
-    std::vector<Color> colors;
-    colors.reserve(panels.size());
+void installStudioFixtures(Art& art,std::span<const StudioPanel> panels) {
     for (const auto& panel:panels) {
         const auto color=gfx::lightColorTemperature(panel.kelvin);
-        colors.push_back(color);
         const V3 aperture{panel.halfWidth*2.f,.041f,panel.halfLength*2.f};
-        art.cube(PressedSteel,panel.position+V3{0,.073f,0},aperture+V3{.11f,.115f,.11f});
-        art.cube(panel.diffuser,panel.position,aperture);
+        const auto housing=panel.position+V3{0,.073f,0};
+        const auto enclosure=aperture+V3{.11f,.115f,.11f};
+        if (panel.round) {
+            art.cyl(PressedSteel,housing,enclosure);
+            art.cyl(panel.diffuser,panel.position,aperture);
+        } else {
+            art.cube(PressedSteel,housing,enclosure,{},panel.yaw);
+            art.cube(panel.diffuser,panel.position,aperture,{},panel.yaw);
+        }
+        if (panel.lumens<=0.f) continue;
         auto light=gfx::spotLightLumens(panel.position-V3{0,.032f,0},{0,-1,0},panel.lumens,21.f,.42f,1.08f,color);
         light.sourceRadiusMetres=.12f;
-        light.sourceSpan={panel.halfWidth,0,0};
-        light.sourceCrossSpan={0,0,panel.halfLength};
+        light.sourceSpan=rf::rotate({panel.halfWidth,0,0},panel.yaw);
+        light.sourceCrossSpan=rf::rotate({0,0,panel.halfLength},panel.yaw);
         light.shadowId=panel.shadowId;
         light.castShadow=panel.shadowId!=0;
         light.shadowStrength=.89f;
@@ -24,7 +29,13 @@ void installStudioLights(Art& art,std::span<const StudioPanel> panels,V3 reflect
         light.fogScattering=.18f;
         art.art.lights.push_back(light);
     }
+}
 
+void installStudioLights(Art& art,std::span<const StudioPanel> panels,V3 reflectionOrigin,Color roomBounce) {
+    installStudioFixtures(art,panels);
+    std::vector<Color> colors;
+    colors.reserve(panels.size());
+    for (const auto& panel:panels) colors.push_back(gfx::lightColorTemperature(panel.kelvin));
     // Bake the same diffusers into the indirect lighting image so clearcoat
     // sees their shape beyond the frame, including on the native D3D12 backend.
     constexpr int width=256,height=128;
@@ -40,8 +51,9 @@ void installStudioLights(Art& art,std::span<const StudioPanel> panels,V3 reflect
             if (up>.04f) for (std::size_t i=0;i<panels.size();++i) {
                 const auto& panel=panels[i];
                 const auto hit=reflectionOrigin+direction*((panel.position.y-reflectionOrigin.y)/up);
-                const float edge=std::max(std::abs(hit.x-panel.position.x)/panel.halfWidth,
-                                          std::abs(hit.z-panel.position.z)/panel.halfLength);
+                const auto local=rf::rotate(hit-panel.position,-panel.yaw);
+                const float x=std::abs(local.x)/panel.halfWidth,z=std::abs(local.z)/panel.halfLength;
+                const float edge=panel.round?std::hypot(x,z):std::max(x,z);
                 // The acrylic diffuser rolls off toward the frame. Model the
                 // soft shoulder inside the light's silhouette on glossy panels.
                 const float coverage=1.f-smooth((edge-.78f)/.32f);

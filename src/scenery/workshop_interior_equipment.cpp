@@ -5,7 +5,6 @@
 namespace relay::scenery {
 namespace {
 
-using Equipment=WorkshopEquipment;
 constexpr Color grey{.38f,.44f,.46f,1}, steelTint{.63f,.68f,.70f,1}, pale{.85f,.88f,.85f,1},
     caution{.87f,.67f,.23f,1}, blackRubber{.21f,.23f,.25f,1};
 
@@ -104,44 +103,6 @@ void panelStand(Art& a,V3 p,Color accent,float height) {
     a.rounded(Charcoal,panel+V3{0,-.013f,.190f},{1.31f,.135f,.032f},grey);
 }
 
-void mezzanine(Art& a,const WorkshopInterior& plan,bool parts) {
-    const float z=plan.rear+1.39f, height=2.61f;
-    const float span=std::min(plan.width*1.63f,11.3f);
-    a.cube(PressedSteel,{0,height,z},{span,.195f,2.64f},grey);
-    a.cube(Accent,{0,height,z+1.34f},{span,.131f,.065f},plan.accent);
-    for (const float x:{-span*.469f,span*.469f})
-        a.cube(PressedSteel,{x,height*.49f,z+1.23f},{.208f,height,.23f},plan.accent);
-    for (unsigned post=0;post<=6u;++post) {
-        const float x=span*(float(post)/6.f-.5f);
-        a.beam(Steel,{x,height+.07f,z+1.24f},{x,height+1.15f,z+1.24f},.052f,.05f,steelTint);
-    }
-    a.beam(Steel,{-span*.5f,height+1.15f,z+1.24f},{span*.5f,height+1.15f,z+1.24f},.057f,.055f,steelTint);
-    a.beam(Steel,{-span*.5f,height+.68f,z+1.24f},{span*.5f,height+.68f,z+1.24f},.045f,.048f,steelTint);
-    if (parts) {
-        for (int crate=-4;crate<=4;++crate)
-            stockCrate(a,{float(crate)*.92f,height+.098f,z},float(crate)*.045f,.62f,Timber);
-    } else {
-        a.cube(InteriorPlaster,{0,height+1.001f,z-.040f},{span*.63f,1.84f,1.83f},pale);
-        a.cube(CoolWindow,{0,height+1.01f,z+.89f},{span*.51f,1.03f,.025f},{.37f,.52f,.65f,1});
-        for (float x:{-.21f,0.f,.21f})
-            a.cube(PressedSteel,{x*span,height+1.01f,z+.93f},{.063f,1.09f,.056f},grey);
-    }
-    const float stair=span*.5f+.63f;
-    for (unsigned step=0;step<14u;++step) {
-        const float f=float(step+1u)/14.f;
-        a.cube(Steel,{-stair,height*f,z+1.25f+3.28f*(1.f-f)},{1.02f,.11f,.27f},steelTint);
-    }
-    for (float rail:{-1.f,1.f}) {
-        const float x=-stair+.49f*rail;
-        const V3 ground{x,.97f,z+4.54f}, landing{x,height+1.01f,z+1.21f};
-        a.beam(Steel,ground,landing,.053f,.052f,steelTint);
-        for (float post:{0.f,.33f,.66f,1.f}) {
-            const auto upper=rf::mix(ground,landing,post);
-            a.beam(Steel,upper,upper-V3{0,.89f,0},.047f,.047f,steelTint);
-        }
-    }
-}
-
 void operatorCell(Art& a,V3 p,Color accent) {
     constexpr float width=4.10f;
     a.cube(InteriorAcoustic,p+V3{0,1.52f,-.76f},{width,3.06f,.15f},grey);
@@ -154,108 +115,160 @@ void operatorCell(Art& a,V3 p,Color accent) {
     workbench(a,p+V3{.03f,0,-.12f},accent,true);
 }
 
+void wheelService(Art& a,Color accent) {
+    wheelRack(a,{-.06f,0,-.32f},accent);
+    // The tire changer has a turntable, swing arm, and floor pedals.
+    a.rounded(PressedSteel,{1.14f,.38f,.428f},{.70f,.75f,.57f},accent);
+    a.cyl(Steel,{1.14f,.785f,.41f},{.53f,.065f,.53f},steelTint);
+    for (const float x:{-1.f,1.f}) for (const float z:{-1.f,1.f})
+        a.cube(Charcoal,{1.14f+.145f*x,.833f,.36f+.145f*z},{.086f,.050f,.087f},grey);
+    a.beam(WeatheredMetal,{1.41f,.76f,.04f},{1.41f,1.42f,.04f},.12f,.09f,accent);
+    a.pipe(Steel,std::array{V3{1.41f,1.40f,.02f},V3{1.41f,1.38f,.34f},
+        V3{1.17f,1.38f,.34f},V3{1.17f,1.17f,.34f}},.045f,steelTint);
+    for (const float x:{1.02f,1.22f,1.42f})
+        a.rounded(Charcoal,{x,.074f,.674f},{.125f,.062f,.092f},blackRubber);
+}
+
+void fabrication(Art& a,Color accent) {
+    // A welding arm and perforated curtain divide the fabrication cell from the aisle.
+    workbench(a,{-.36f,0,-.69f},accent,false);
+    const Color curtain{.41f,.25f,.095f,1};
+    a.beam(WeatheredMetal,{-1.69f,2.65f,-.89f},{-1.69f,2.65f,1.09f},.095f,.089f,grey);
+    for (float z:{-1.07f,1.06f})
+        a.cube(Steel,{-1.69f,1.34f,z},{.09f,2.68f,.09f},steelTint);
+    for (unsigned i=0;i<11;++i) {
+        const float z=-.99f+float(i)*.186f;
+        a.cube(PressedSteel,{-1.69f,1.47f,z},{.057f,2.11f,.175f},colored(curtain,i%2u==0?.93f:1.04f));
+    }
+    a.rounded(Charcoal,{.63f,.50f,.53f},{.67f,.98f,.79f},grey);
+    a.rounded(Accent,{.63f,.575f,.94f},{.51f,.46f,.09f},accent);
+    a.cube(CoolWindow,{.60f,.70f,.994f},{.278f,.136f,.022f});
+    a.pipe(WeatheredMetal,std::array{V3{.63f,.50f,.99f},V3{.59f,.24f,1.075f},V3{1.38f,.17f,1.077f},
+        V3{1.52f,.42f,.70f},V3{1.37f,1.12f,.24f}},.021f,grey);
+    a.beam(Steel,{1.47f,1.05f,-.49f},{1.47f,2.50f,-.49f},.096f,.102f,grey);
+    a.pipe(Galvanized,std::array{V3{1.47f,2.50f,-.49f},V3{1.44f,2.52f,.07f},
+        V3{1.28f,2.34f,.51f},V3{1.13f,2.21f,.54f}},.103f,steelTint);
+    a.cyl(Galvanized,{1.13f,2.17f,.54f},{.34f,.17f,.34f},steelTint);
+}
+
+void mixingBench(Art& a,Color accent) {
+    workbench(a,{},accent,false);
+    for (unsigned i=0;i<8;++i) {
+        const float t=float(i)/7.f;
+        const float x=-1.05f+2.10f*t;
+        const Color paint{rf::mix(accent.r,.85f,t),rf::mix(.23f,accent.g,t),.25f+.57f*(1.f-t),1};
+        a.rounded(PressedSteel,{x,2.24f,-.344f},{.219f,.242f,.028f},paint);
+        a.cyl(WeatheredMetal,{x,1.155f,-.12f},{.137f,.16f,.137f},paint);
+        a.cyl(Steel,{x,1.24f,-.12f},{.144f,.021f,.144f},steelTint);
+    }
+    a.cube(PressedSteel,{0,2.47f,-.31f},{2.69f,.10f,.31f},grey);
+    a.cube(NeutralDiffuser,{0,2.412f,-.227f},{2.49f,.026f,.10f},pale);
+}
+
+void partsLoft(Art& a,Color accent) {
+    constexpr float height=2.58f, width=2.80f, rear=-2.72f, edge=.03f;
+    const float depth=edge-rear, z=(rear+edge)*.5f;
+    a.cube(PressedSteel,{0,height-.10f,z},{width,.20f,depth},grey);
+    a.cube(Accent,{0,height-.12f,edge-.025f},{width,.19f,.065f},accent);
+    for (const float x:{-1.29f,1.29f}) for (const float end:{-2.60f,-.16f})
+        a.cube(Steel,{x,height*.49f,end},{.17f,height*.98f,.17f},accent);
+    partsShelves(a,{0,0,-2.16f},accent,3u);
+    for (unsigned i=0;i<5;++i)
+        stockCrate(a,{-1.04f+.51f*float(i),height+.01f,-1.84f},.025f*float(i),.48f,Timber);
+    constexpr float left=-1.33f,right=1.33f;
+    for (const float y:{3.03f,3.54f}) {
+        a.beam(Steel,{left,y,rear+.08f},{left,y,edge-.08f},.051f,.048f,steelTint);
+        a.beam(Steel,{left,y,edge-.08f},{.11f,y,edge-.08f},.051f,.048f,steelTint);
+        a.beam(Steel,{right,y,rear+.08f},{right,y,edge-.08f},.051f,.048f,steelTint);
+    }
+    for (const float x:{left,.11f,right})
+        a.beam(Steel,{x,height,edge-.08f},{x,3.56f,edge-.08f},.041f,.041f,steelTint);
+    for (unsigned i=0;i<14;++i) {
+        const float ratio=float(i+1u)/14.f;
+        a.cube(Steel,{.69f,height*ratio-.055f,rf::mix(2.69f,.10f,ratio)},
+            {1.03f,.113f,.229f},steelTint);
+    }
+    for (const float x:{.15f,1.22f}) {
+        const V3 first{x,1.04f,2.72f},last{x,3.56f,.03f};
+        a.beam(Steel,first,last,.046f,.050f,steelTint);
+        a.beam(PressedSteel,first-V3{0,.93f,0},last-V3{0,.98f,0},.081f,.139f,accent);
+        for (const float part:{0.f,.33f,.66f,1.f}) {
+            const auto upper=rf::mix(first,last,part);
+            a.beam(Steel,upper-V3{0,.91f,0},upper,.040f,.041f,steelTint);
+        }
+    }
+    a.cube(NeutralDiffuser,{0,height-.226f,-1.73f},{1.62f,.038f,.151f},pale);
+}
+
+void toolCart(Art& a,Color accent) {
+    for (const float x:{-.53f,.53f}) for (const float z:{-.36f,.36f})
+        a.cyl(Rubber,{x,.093f,z},{.17f,.17f,.17f},blackRubber);
+    a.rounded(PressedSteel,{0,.52f,0},{1.21f,.70f,.80f},accent);
+    a.rounded(Steel,{0,.883f,0},{1.30f,.079f,.89f},steelTint);
+    for (unsigned i=0;i<4;++i) {
+        const float y=.282f+float(i)*.143f;
+        a.cube(PressedSteel,{0,y,.404f},{1.088f,.122f,.026f},accent);
+        a.cube(Steel,{0,y+.024f,.433f},{.70f,.022f,.041f},steelTint);
+    }
+    a.pipe(Steel,std::array{V3{.53f,.93f,-.35f},V3{.67f,1.01f,-.33f},V3{.67f,1.01f,.31f},
+        V3{.53f,.93f,.34f}},.031f,steelTint);
+    a.rounded(Charcoal,{-.17f,.954f,-.096f},{.65f,.067f,.364f},grey);
+    for (unsigned i=0;i<5;++i) {
+        const float x=-.38f+float(i)*.108f;
+        a.beam(Steel,{x,1.f,-.212f},{x+.045f,1.012f,.026f},.036f,.021f,steelTint);
+    }
+    a.cyl(WeatheredMetal,{.33f,1.061f,-.043f},{.134f,.279f,.134f},caution);
+}
+
+void bayEquipment(Art& a,BayUse use,Color accent,bool driveIn) {
+    using enum BayUse;
+    switch (use) {
+    case Dyno: workshopStation(a,WorkshopRoom::Performance,{},driveIn); return;
+    case Alignment: workshopStation(a,WorkshopRoom::Body,{},driveIn); return;
+    case Spray: workshopStation(a,WorkshopRoom::Paint,{},driveIn); return;
+    case Lift:
+        hydraulicLift(a,{},accent);
+        if (driveIn) for (const float side:{-1.f,1.f})
+            a.obstacle({side*1.72f,1.68f,0},{.53f,3.36f,.56f});
+        return;
+    case Tires: wheelService(a,accent); break;
+    case Diagnostics: workbench(a,{},accent,true); break;
+    case Bench: workbench(a,{},accent,false); break;
+    case Compressor: serviceModule(a,{},accent); break;
+    case Mixing: mixingBench(a,accent); break;
+    case Panel: panelStand(a,{},accent,1.36f); break;
+    case Fabrication: fabrication(a,accent); break;
+    case Control: operatorCell(a,{},accent); break;
+    case Parts: partsShelves(a,{},accent,3u); break;
+    case Loft: partsLoft(a,accent); break;
+    case ToolCart: toolCart(a,accent); break;
+    }
+    if (driveIn) {
+        const auto size=baySize(use);
+        a.obstacle({0,size.height*.5f,0},{size.width,size.height,size.depth});
+    }
+}
+
 } // namespace
 
-void furnishWorkshop(Art& a,const WorkshopInterior& plan,WorkshopRoom role) {
-    const auto equipment=plan.equipment;
-    const auto accent=plan.accent;
-    const float x=plan.width-2.23f;
-    // Keep the working side of the main fixture readable beside the car
-    // from the entry camera. Crates and secondary lifts stay at the back.
-    const V3 right{x,0,std::max(plan.rear+2.83f,-3.15f)}, left{-x,0,plan.rear+2.53f};
-    const V3 storage{-plan.width*.62f,0,plan.rear+.72f};
-    if (role==WorkshopRoom::Paint) {
-        workshopStation(a,WorkshopRoom::Paint,right,false);
-        const V3 prep{left.x,0,left.z+.31f};
-        workbench(a,prep,accent,equipment==Equipment::Fabrication);
-        for (unsigned chip=0;chip<7u;++chip) {
-            const V3 sample=prep+V3{-.98f+float(chip)*.322f,2.40f,-.285f};
-            const float f=float(chip)/6.f;
-            const Color tint{rf::mix(accent.r,.12f,f),rf::mix(accent.g,.72f,f),rf::mix(accent.b,.91f,f),1};
-            a.rounded(PressedSteel,sample,{.242f,.348f,.071f},tint);
-        }
-        if (equipment==Equipment::PanelShop || equipment==Equipment::Fabrication)
-            a.pipe(WeatheredMetal,std::array{right+V3{0,3.61f,-.90f},right+V3{0,4.03f,-.90f},
-                right+V3{0,4.20f,-1.13f},right+V3{0,4.20f,-2.62f}},.207f,steelTint);
-        return;
+void installWorkshopBay(Art& a,const WorkshopBay& bay,Color accent,bool driveIn) {
+    std::array<std::size_t,Count> begin{};
+    for (unsigned i=0;i<Count;++i) begin[i]=a.bucket[i].vertices.size();
+    const auto firstLight=a.art.lights.size(),firstObstacle=a.art.obstacles.size();
+    bayEquipment(a,bay.use,accent,driveIn);
+    for (unsigned i=0;i<Count;++i) for (auto& vertex:std::span(a.bucket[i].vertices).subspan(begin[i])) {
+        vertex.p=bay.center+rf::rotate(vertex.p,bay.yaw);
+        vertex.n=rf::rotate(vertex.n,bay.yaw);
     }
-
-    switch (equipment) {
-    case Equipment::FastFit:
-        wheelRack(a,storage,accent);
-        hydraulicLift(a,right+V3{0,0,.97f},accent);
-        workbench(a,left+V3{0,0,2.87f},accent,false);
-        break;
-    case Equipment::FarmBench:
-        workbench(a,right,accent,false);
-        partsShelves(a,storage,accent,2u);
-        serviceModule(a,left+V3{0,0,2.13f},accent);
-        break;
-    case Equipment::Performance:
-        workshopStation(a,WorkshopRoom::Performance,right,false);
-        hydraulicLift(a,left+V3{0,0,.95f},accent);
-        serviceModule(a,storage,accent);
-        break;
-    case Equipment::TuningLab:
-        mezzanine(a,plan,false);
-        workshopStation(a,WorkshopRoom::Performance,right+V3{0,0,1.36f},false);
-        wheelRack(a,left+V3{0,0,1.36f},accent);
-        break;
-    case Equipment::EngineCell:
-        operatorCell(a,{x,0,plan.rear+1.03f},accent);
-        workshopStation(a,WorkshopRoom::Performance,right+V3{0,0,2.48f},false);
-        workbench(a,storage,accent,true);
-        break;
-    case Equipment::PanelShop:
-        workshopStation(a,WorkshopRoom::Body,right,false);
-        panelStand(a,storage,accent,1.04f);
-        panelStand(a,left+V3{0,0,2.02f},accent,1.44f);
-        break;
-    case Equipment::PanelPrep:
-        panelStand(a,right,accent,1.26f);
-        workbench(a,storage,accent,false);
-        partsShelves(a,left+V3{0,0,2.07f},accent,2u);
-        break;
-    case Equipment::TimberCoachwork:
-        panelStand(a,right,accent,1.35f);
-        hydraulicLift(a,left+V3{0,0,1.25f},accent);
-        workbench(a,storage,accent,false);
-        break;
-    case Equipment::Fabrication:
-        operatorCell(a,{x,0,plan.rear+1.06f},accent);
-        workshopStation(a,WorkshopRoom::Body,right+V3{0,0,2.11f},false);
-        panelStand(a,left,accent,1.55f);
-        break;
-    case Equipment::FinishStation:
-        workshopStation(a,WorkshopRoom::Paint,right,false);
-        panelStand(a,storage,accent,1.05f);
-        serviceModule(a,left+V3{0,0,2.81f},accent);
-        break;
-    case Equipment::FleetService:
-        hydraulicLift(a,right+V3{0,0,1.05f},accent);
-        hydraulicLift(a,left+V3{0,0,.64f},accent);
-        workbench(a,storage,accent,true);
-        break;
-    case Equipment::QuickService:
-        workbench(a,right,accent,false);
-        wheelRack(a,storage,accent);
-        panelStand(a,left+V3{0,0,1.62f},accent,1.f);
-        break;
-    case Equipment::MotorShed:
-        serviceModule(a,right,accent);
-        workbench(a,storage,accent,true);
-        hydraulicLift(a,left+V3{0,0,2.05f},accent);
-        break;
-    case Equipment::PartsLoft:
-        mezzanine(a,plan,true);
-        partsShelves(a,right+V3{0,0,2.01f},accent,3u);
-        workbench(a,left+V3{0,0,1.24f},accent,false);
-        break;
-    case Equipment::Electrical:
-        workbench(a,right,accent,true);
-        partsShelves(a,storage,accent,2u);
-        workshopStation(a,WorkshopRoom::Repair,left+V3{0,0,.70f},false);
-        break;
+    for (auto& light:std::span(a.art.lights).subspan(firstLight)) {
+        light.position=bay.center+rf::rotate(light.position,bay.yaw);
+        light.direction=rf::rotate(light.direction,bay.yaw);
+        light.sourceSpan=rf::rotate(light.sourceSpan,bay.yaw);
+        light.sourceCrossSpan=rf::rotate(light.sourceCrossSpan,bay.yaw);
+    }
+    for (auto& obstacle:std::span(a.art.obstacles).subspan(firstObstacle)) {
+        obstacle.position=bay.center+rf::rotate(obstacle.position,bay.yaw);
+        obstacle.yaw+=bay.yaw;
     }
 }
 
