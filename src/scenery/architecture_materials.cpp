@@ -131,6 +131,10 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
         Variant{TidalGranite,FoundryStone,"tidal-granite",.29f},
         Variant{StorefrontCeramic,BlueBrick,"storefront-ceramic",.57f},
         Variant{DrainGrating,CastIron,"drainage-grating",1.9f},
+        Variant{HonedConcrete,BoardConcrete,"honed-concrete",.254f},
+        Variant{PlazaTerrazzo,FoundryPaving,"plaza-terrazzo",.48f},
+        Variant{ChampagneAlloy,AnodizedTrim,"champagne-alloy",.49f},
+        Variant{SilkSpandrel,Glass,"silk-spandrel",.298f},
     };
     std::array<FinishTexture,variants.size()+1u> surfaceTextures{};
     for (std::size_t i=0;i<variants.size();++i) {
@@ -339,6 +343,21 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
         m.detail=plaster.detail;
     }
 
+    for (const auto slot:{HonedConcrete,ChampagneAlloy,SilkSpandrel,PlazaTerrazzo}) {
+        auto& m=a.finish[slot];
+        const bool panel=slot==ChampagneAlloy || slot==SilkSpandrel;
+        m.albedo={1,1,1,1};
+        m.roughness=1.f;
+        m.metallic=1.f;
+        m.projection=gfx::TextureProjection::Triplanar;
+        m.castShadow=true;
+        m.normalScale=panel?.38f:.64f;
+        m.clearcoat=slot==SilkSpandrel?.56f:slot==ChampagneAlloy?.16f:0.f;
+        m.clearcoatRoughness=.15f;
+        m.macroVariation=panel?.025f:.15f;
+        m.detail=panel?gfx::MaterialDetail{36.f,.013f,.009f,.018f}:gfx::MaterialDetail{41.f,.081f,.059f,.105f};
+    }
+
     struct FacadeResponse {
         Color tint;
         float normal,environmentSpecular,occlusion,occupied,floorVariation,nightRadiance;
@@ -349,7 +368,9 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
         FacadeResponse{{.97f,.96f,.94f,1},.69f,.86f,.78f,.53f,.19f,1.66f,{37.f,.073f,.048f,.105f}},
         FacadeResponse{{.98f,.97f,.94f,1},.70f,.82f,.74f,.60f,.10f,1.4f,{43.f,.054f,.034f,.084f}},
         FacadeResponse{{.95f,.96f,.96f,1},.48f,.94f,.67f,.26f,.24f,1.82f,{52.f,.037f,.021f,.064f}},
+        FacadeResponse{{1.f,1.f,1.f,1},.38f,1.f,.78f,.36f,.25f,1.52f,{37.f,.022f,.008f,.016f}},
     };
+    static_assert(facadeResponses.size()==facadeMaterials.size());
     struct Atlas { Finish finish; const char* name; };
     constexpr std::array rooms{
         Atlas{LoungeRoom,"room-lounge"},Atlas{KitchenRoom,"room-kitchen"},Atlas{ReadingRoom,"room-reading"},
@@ -384,6 +405,12 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
             m.emissiveTexture=maps.emission;
             if (m.albedoTexture.value && m.normalTexture.value && m.ormTexture.value && m.emissiveTexture.value)
                 a.art.facadeAtlases.push_back(m.albedoTexture);
+            if (group==unsigned(FacadeGroup::District)) {
+                // Coverage lives in the same mip as the pane roughness, never in the frame colour.
+                m.glassReflectance=finish<=FacadeAurum?.31f:finish<=FacadeModular?.242f:.162f;
+                m.filterDistantEmission=true;
+                m.wetnessVariation=0.f;
+            }
             m.normalScale=response.normal;
             m.detail=response.detail;
             m.indirectSpecular=response.environmentSpecular;

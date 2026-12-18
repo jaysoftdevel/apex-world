@@ -8,10 +8,12 @@ namespace relay {
 struct OpaqueFacade {
     rf::V3 corner,horizontal,vertical,normal;
     unsigned buildingLod=~0u;
+    bool skyline{};
 };
 
 class OcclusionGrid {
 public:
+    static constexpr float reachMetres=320.f;
     explicit OcclusionGrid(const rf::Mat4& viewProjection):viewProjection_(viewProjection) {}
 
     void add(const OpaqueFacade& face,rf::V3 eye,float range) {
@@ -23,7 +25,7 @@ public:
     void add(const OpaqueFacade& face,rf::V3 eye,float range,rf::V3 middle,float radius) {
         if (rf::dot(face.normal,eye-face.corner)<=.08f) return;
         const auto delta=middle-eye;
-        const float reach=std::min(190.f+radius,range-radius);
+        const float reach=std::min(reachMetres+radius,range-radius);
         if (reach<=0.f || rf::dot(delta,delta)>reach*reach) return;
         const std::array corners{project(face.corner),project(face.corner+face.horizontal),
             project(face.corner+face.horizontal+face.vertical),project(face.corner+face.vertical)};
@@ -47,7 +49,7 @@ public:
         const float depthX=(eastDepth*(far.y-origin.y)-farDepth*(east.y-origin.y))/turn;
         const float depthY=(farDepth*(east.x-origin.x)-eastDepth*(far.x-origin.x))/turn;
         const float minimumDepth=1.f/rectangle.farDepth;
-        constexpr float cellRadius=.52f;
+        constexpr float cellRadius=.62f;
         const float depthSlack=cellRadius*(std::abs(depthX)+std::abs(depthY));
         struct Edge { float x,y,limit; };
         std::array<Edge,4> sides;
@@ -94,7 +96,7 @@ public:
     }
 
 private:
-    static constexpr int columns=40,rows=24;
+    static constexpr int columns=128,rows=72;
     static constexpr float near=.30f;
     struct Point { float x,y,depth; };
     struct Rectangle { float left,right,bottom,top,farDepth; };

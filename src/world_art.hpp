@@ -1,6 +1,7 @@
 #pragma once
 
 #include "geometry.hpp"
+#include "highway_guidance.hpp"
 #include "loading_progress.hpp"
 #include "occlusion_grid.hpp"
 #include "open_world.hpp"
@@ -52,7 +53,7 @@ struct BuildingLod {
     bool detailed{};
     float detailHoldSeconds{};
 };
-struct SignalHead { V3 position; float yaw; unsigned junction; bool alternate; unsigned roadsideSign=~0u; bool overnightFlash{}; };
+struct SignalHead { V3 position; float yaw; unsigned junction; bool alternate; unsigned roadsideSign=~0u; bool overnightFlash{}; unsigned stage{},stageCount{2}; };
 struct IntersectionLamp { unsigned junction; V3 foot; unsigned light; };
 struct ParkingBay {
     V3 position,forward;
@@ -79,7 +80,12 @@ struct AdvanceDirectionSign {
     bool service{};
     unsigned entrance=~0u;
 };
-enum class HighwayGuideKind { Departure, Advance, Early, Confirmation, Entrance, EntranceGate };
+struct CountdownSign {
+    MotorwayWarning plan;
+    V3 support,normal;
+    bool median{};
+};
+enum class HighwayGuideKind { Departure, Confirmation, Entrance, EntranceGate };
 struct HighwayGuideSign {
     V3 rightSupport, normal;
     float station{}, clearance{};
@@ -106,6 +112,8 @@ struct MapBuildingWing {
 struct MapStreetAccess {
     V3 door,sidewalk;
 };
+enum class FacadeFamily : unsigned char { Unassigned, Historic, Residential, Industrial, Modern, Glass, Concrete };
+
 struct MapBuilding {
     V3 center, front, right;
     float halfWidth, halfDepth;
@@ -118,6 +126,10 @@ struct MapBuilding {
     bool industrial{};
     bool palisadeRow{};
     unsigned facadeSeed{};
+    FacadeFamily facadeFamily{};
+    float roofHeight{};
+    unsigned facadeFinish{};
+    bool innerCityMajor{},tower{};
 };
 struct MapRecreation {
     V3 center,front,right;
@@ -134,6 +146,18 @@ struct MonumentSpot {
     gfx::Light light;
     bool accent{};
 };
+struct EscalatorRun {
+    V3 bottom,top;
+    unsigned steps{};
+    bool ascending{};
+};
+struct MetroAccess {
+    V3 entrance,bridge,platform;
+    unsigned flights{};
+    float stairWidth{},rise{},run{};
+};
+struct PlazaScreen { V3 position,normal; bool station; };
+
 struct MetroMeshPart {
     gfx::MeshId mesh;
     gfx::Material material;
@@ -174,7 +198,7 @@ struct WorldArt {
     std::vector<StaticNode> visibility;
     std::vector<unsigned> visibilityRoots;
     std::vector<unsigned> planarWaterBatches;
-    SceneVisibility facadeVisibility,lampVisibility,walkwayLightVisibility,monumentLightVisibility,
+    SceneVisibility facadeVisibility,lampVisibility,walkwayLightVisibility,plazaLightVisibility,monumentLightVisibility,
         signalVisibility,fixtureVisibility,airportLampVisibility,airportSpotVisibility,entryLightVisibility;
     std::vector<OpaqueFacade> opaqueFacades;
     std::vector<gfx::Light> lights;
@@ -182,7 +206,8 @@ struct WorldArt {
     std::vector<unsigned> streetLights;
     std::vector<float> streetLightOverlapGain;
     std::vector<IntersectionLamp> intersectionLamps;
-    std::vector<unsigned> walkwayLights;
+    std::vector<unsigned> walkwayLights; // Roadside poles can be knocked down.
+    std::vector<unsigned> plazaLights;   // Fixed station and display downlights.
     std::vector<unsigned> entryLights;
     std::vector<unsigned> roadsideLightOwners;
     std::vector<unsigned> fuelLights;
@@ -195,6 +220,10 @@ struct WorldArt {
     unsigned parkingEntrySigns{},buildingEntryLights{};
     std::array<std::array<std::vector<MetroMeshPart>,2>,2> metroCars;
     unsigned metroStations{},metroPiers{};
+    std::vector<MetroAccess> metroAccess;
+    std::vector<EscalatorRun> escalators;
+    std::vector<PlazaScreen> plazaScreens;
+    gfx::MeshId escalatorStep{};
     gfx::MeshId airportBoom{},aircraftGear{},jetwaySleeve{};
     std::array<gfx::MeshId,2> aircraftModels{};
     std::vector<gfx::Light> highwaySignLights;
@@ -207,6 +236,8 @@ struct WorldArt {
     std::vector<CitySign> signs;
     std::vector<AdvanceDirectionSign> advanceSigns;
     std::vector<HighwayGuideSign> highwayGuideSigns;
+    std::vector<CountdownSign> countdowns;
+    std::vector<MotorwayDistances> distanceBoards;
     std::vector<RoadsideSignArt> roadsideSigns;
     unsigned waterBatches{};
     std::vector<gfx::FogVolume> plumes;
@@ -237,8 +268,8 @@ struct WorldArt {
 private:
     void indexNewFixtures();
     unsigned indexedBatches_{};
-    unsigned indexedLights_{},indexedEntryLights_{};
-    unsigned fixtureIndexAppends_{},entryIndexAppends_{};
+    unsigned indexedLights_{},indexedEntryLights_{},indexedPlazaLights_{};
+    unsigned fixtureIndexAppends_{},entryIndexAppends_{},plazaIndexAppends_{};
 };
 WorldArt buildCity(gfx::Renderer&,const OpenWorld&,const LoadingProgress& loading={});
 enum class WorkshopRoom { Performance, Body, Paint, Repair, Count };

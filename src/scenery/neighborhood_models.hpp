@@ -26,7 +26,7 @@ public:
         const bool across=!wing && design.roof.across;
         const unsigned style=seed%4u;
         const auto appearance=buildingFacadeAppearance(design,seed);
-        const auto key=std::tuple{design.kind,wing?1:design.floors,form,across,style,wing,compact};
+        const auto key=std::tuple{design.kind,wing?1:design.floors,form,across,style,wing,compact,design.family};
         auto [found,inserted]=models_.try_emplace(key);
         auto& model=found->second;
         if (inserted) {
@@ -61,7 +61,7 @@ public:
                 mesh.add(part.vertices,transform,appearance.color);
                 const float frontBays=neighborhoodWindowBays(plot.width,design.kind);
                 const float sideBays=neighborhoodWindowBays(plot.depth,design.kind);
-                const bool glazed=design.kind==BuildingKind::Office || design.kind==BuildingKind::Tower;
+                const bool glazed=design.largeWindows();
                 const auto faceSeed=[&](unsigned side) { return appearance.seed+side*43117u; };
                 const std::array exposure{FacadeExposure(faceSeed(0),glazed),FacadeExposure(faceSeed(1),glazed),
                     FacadeExposure(faceSeed(2),glazed),FacadeExposure(faceSeed(3),glazed)};
@@ -123,7 +123,7 @@ private:
     };
     static constexpr float prototypeWidth=11.5f,prototypeDepth=12.f,prototypeFloorHeight=3.25f;
     Art& art_;
-    std::map<std::tuple<BuildingKind,int,RoofForm,bool,unsigned,bool,bool>,Model> models_;
+    std::map<std::tuple<BuildingKind,int,RoofForm,bool,unsigned,bool,bool,FacadeFamily>,Model> models_;
 
     void cacheParts(Model& model,const BuildingDesign& design,unsigned seed,bool wing,bool compact) {
         const auto facadeStart=art_.art.opaqueFacades.size(),obstacleStart=art_.art.obstacles.size();

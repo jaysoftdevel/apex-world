@@ -33,7 +33,8 @@ void neighborhoodBuilding(Art& a,float width,float depth,const BuildingDesign& d
     const bool home=kind==BuildingKind::House;
     const bool industrial=kind==BuildingKind::Workshop;
     const bool glazed=kind==BuildingKind::Office || kind==BuildingKind::Tower;
-    const auto wall=home?PaintedCladding:industrial?CorrugatedMetal:glazed?BoardConcrete:RedBrick;
+    const auto wall=home?PaintedCladding:industrial?CorrugatedMetal:
+        design.family==FacadeFamily::Historic?RedBrick:design.family==FacadeFamily::Glass?SilkSpandrel:HonedConcrete;
     const auto trim=home?PaintedCladding:AnodizedTrim;
     const auto entryFinish=glazed || kind==BuildingKind::Shop?Glass:industrial?CorrugatedMetal:Timber;
     constexpr float base=BuildingDesign::base;

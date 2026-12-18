@@ -1,6 +1,7 @@
 #include "terrain.hpp"
 #include "city_queue.hpp"
 #include "road_surface.hpp"
+#include "city/forecourt.hpp"
 #include "roads.hpp"
 
 #include <algorithm>
@@ -51,7 +52,7 @@ void terrain(Art& art,const CityLayout& city) {
         float road,verge,kerb;
         float polished{},rural{},bridgeEdge{};
         const CityStreet* bridge{};
-        float shelter{};
+        float shelter{},forecourt{};
     };
     struct CachedSample { Sample point; bool ready{}; };
     constexpr int sideSamples=cells*finest+1;
@@ -148,6 +149,7 @@ void terrain(Art& art,const CityLayout& city) {
                 2.f*normalStep,city.elevation(x,z-normalStep)-city.elevation(x,z+normalStep)});
             Sample result{{x,g.elevation+.012f,z},normal,g.road,g.verge,g.kerb};
             result.shelter=shelter(result.p);
+            result.forecourt=city_detail::forecourtEdge(city,result.p,g.verge);
             if (g.kind==StreetKind::Bridge) result.bridge=g.street;
             if (!result.bridge && g.road>=0.f) {
                 for (const auto* bridge:localBridges) {
@@ -187,7 +189,7 @@ void terrain(Art& art,const CityLayout& city) {
             return Sample{rf::mix(a.p,b.p,t),rf::normalized(rf::mix(a.normal,b.normal,t)),
                 rf::mix(a.road,b.road,t),rf::mix(a.verge,b.verge,t),rf::mix(a.kerb,b.kerb,t),
                 rf::mix(a.polished,b.polished,t),rf::mix(a.rural,b.rural,t),
-                rf::mix(a.bridgeEdge,b.bridgeEdge,t),bridge,rf::mix(a.shelter,b.shelter,t)};
+                rf::mix(a.bridgeEdge,b.bridgeEdge,t),bridge,rf::mix(a.shelter,b.shelter,t),rf::mix(a.forecourt,b.forecourt,t)};
         };
         struct Polygon {
             std::array<Sample,10> points{};
@@ -339,11 +341,24 @@ void terrain(Art& art,const CityLayout& city) {
                     previous=next;
                 }
             };
+            // Cut the land surface itself at the foot of the blocks. Both
+            // sides of this seam inherit the same terrain heights and normals.
+            const auto hinterland=[&](const Polygon& face,bool refine) {
+                if (face.count<3) return;
+                const auto points=std::span(face.points).first(face.count);
+                const auto [low,high]=std::ranges::minmax_element(points,{},&Sample::forecourt);
+                if (low->forecourt>=0.f) emit(soil,face,refine);
+                else if (high->forecourt<=0.f) emit(PlazaTerrazzo,face);
+                else {
+                    emit(PlazaTerrazzo,clip(face,&Sample::forecourt,0.f,true));
+                    emit(soil,clip(face,&Sample::forecourt,0.f,false),refine);
+                }
+            };
             const auto classify=[&](const Polygon& face) {
                 if (face.count<3) return;
                 const auto points=std::span(face.points).first(face.count);
                 if (std::ranges::all_of(points,[](const Sample& p){return p.verge>=0.f;})) {
-                    emit(soil,face,canRefine);
+                    hinterland(face,canRefine);
                     return;
                 }
                 if (std::ranges::all_of(points,[](const Sample& p){return p.road<=0.f;})) {
@@ -352,7 +367,7 @@ void terrain(Art& art,const CityLayout& city) {
                 }
                 emit(CityAsphalt,clip(face,&Sample::road,0.f,true));
                 const auto outside=clip(face,&Sample::road,0.f,false);
-                emit(soil,clip(outside,&Sample::verge,0.f,false));
+                hinterland(clip(outside,&Sample::verge,0.f,false),false);
                 const auto apron=clip(outside,&Sample::verge,0.f,true);
                 if (apron.count<3) return;
                 const auto g=city.paving(mid.x,mid.z);

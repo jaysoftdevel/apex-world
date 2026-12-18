@@ -25,7 +25,7 @@ float openingWidth(float bay,BuildingKind kind,bool glazed,bool modern,bool retr
 
 void streetElevationFront(Art& a,float w,float d,const BuildingDesign& design,unsigned seed) {
     const auto kind=design.kind;
-    const bool glazed=kind==BuildingKind::Office || kind==BuildingKind::Tower;
+    const bool glazed=design.largeWindows();
     const bool industrial=kind==BuildingKind::Workshop;
     const bool house=kind==BuildingKind::House;
     const bool retail=kind==BuildingKind::Shop;
@@ -364,9 +364,11 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
         // the wider crown and podium breaks visible from the street.
         for (int level=1;level<=podium;++level) {
             const bool crown=level==podium,podiumEdge=level==1 && !house && !workshop;
-            const float reach=modernWindows?.099f:workshop?.124f:.152f;
+            if (design.family==FacadeFamily::Glass && !crown && !podiumEdge && level%4) continue;
+            const float reach=design.family==FacadeFamily::Concrete?.245f:modernWindows?.099f:workshop?.124f:.152f;
             const float accent=crown?1.56f:podiumEdge?1.38f:level%3==0?1.14f:1.f;
-            const auto skin=modernWindows && roll==1u && podiumEdge?WeatheredMetal:trim;
+            const auto skin=design.family==FacadeFamily::Concrete?HonedConcrete:
+                modernWindows && roll==1u && podiumEdge?ChampagneAlloy:trim;
             floorCourse(a,skin,w,d,base+float(level)*floor-.048f,reach*accent,
                 colored(stone,.88f+.035f*float((level+roll)%4u)));
         }
@@ -397,7 +399,7 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
         const unsigned faceSeed=appearance.seed+unsigned(side)*43117u;
         const float splashDepth=.45f+1.00f*random01(faceSeed+217u);
         const float splashContrast=(office || tower?.09f:workshop?.14f:.18f)*rf::mix(.59f,1.28f,random01(faceSeed+913u));
-        const bool glazed=office || tower;
+        const bool glazed=design.largeWindows();
         const FacadeExposure exposure(faceSeed,glazed);
         const auto panel=[&](Finish slot,float l,float r,float b,float t,Color shade,float offset=0.f) {
             // Dirt and capillary staining collect in the wall's splash zone. Interpolating the
@@ -422,8 +424,9 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
         const auto pattern=windowLayoutIndex(kind,faceSeed);
         const auto secondaryPattern=windowLayoutIndex(kind,faceSeed+18729u);
         const int accentBay=int(faceSeed%4u);
-        const float sill=workshop?1.71f:glazed?.24f:modern?.46f:retrofit?.58f:.83f;
-        const float top=glazed?floor-.29f:modernWindows?floor-.40f:std::min(floor-.49f,sill+(house?1.43f:1.69f));
+        const bool precast=design.family==FacadeFamily::Concrete;
+        const float sill=workshop?1.71f:precast?.32f:glazed?.105f:modern?.46f:retrofit?.58f:.83f;
+        const float top=precast?floor-.35f:glazed?floor-.135f:modernWindows?floor-.40f:std::min(floor-.49f,sill+(house?1.43f:1.69f));
         if (detail && front && detailed && !modernWindows && !workshop && podium>=3) {
             const float col=(seed%2u?-1.f:1.f)*(band-.20f);
             const auto point=[&](float y,float projection){return at(col,y,projection);};
@@ -438,14 +441,14 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
         if (!detail) {
             if (levels<podium) {
                 const float bottom=base+float(levels)*floor;
-                const float border=office || tower?.46f:.58f;
+                const float border=glazed?(precast?.365f:.117f):.58f;
                 panel(facade,-band,-band+border,bottom,walls,tint);
                 panel(facade,band-border,band,bottom,walls,tint);
                 panel(facade,-band+border,band-border,walls-.15f,walls,tint);
                 const V3 l=at(-band+border,bottom),r=at(band-border,bottom),up={0,walls-bottom-.15f,0};
                 const FacadeUV uv(atlas,faceSeed,unsigned(levels));
-                const Color coat=colored(tint,office || tower?.97f:.88f);
-                const float uEnd=uv.u(float(bays)),vEnd=uv.v(up.y/floor);
+                const Color coat=colored(tint,glazed?1.02f:.91f);
+                const float uEnd=uv.u(float(bays)),vEnd=uv.v(float(podium-levels));
                 const float gradeFraction=(bottom-base)/(walls-base);
                 const auto exposed=[&](float x,float y){return exposure(coat,x,y);};
                 a.bucket[atlas].smoothQuad({l,normal,exposed(0.f,gradeFraction),uv.u(),uv.v()},
@@ -580,7 +583,8 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
                     }
                     continue;
                 }
-                const float opening=openingWidth(bay.width(),kind,glazed,modern,retrofit,key);
+                const float opening=glazed?bay.width()*(precast?.821f:.927f):
+                    openingWidth(bay.width(),kind,glazed,modern,retrofit,key);
                 if (!detail) {
                     const float l=x-opening*.50f,r=x+opening*.50f;
                     panel(facade,left,rightEdge,bottom,bottom+sill,colored(tint,row==0?.87f:.98f));

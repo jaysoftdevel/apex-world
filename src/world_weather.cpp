@@ -186,6 +186,16 @@ SignalAspect signalAspect(double seconds,unsigned junction,bool alternate) {
     return phase<19.5?SignalAspect::Green:phase<22.5?SignalAspect::Amber:SignalAspect::Red;
 }
 
+SignalAspect signalAspect(double seconds,unsigned junction,unsigned stage,unsigned stages) {
+    if (stages<=2u) return signalAspect(seconds,junction,stage!=0u);
+    // Opposite approaches can run together. Skew and extra arms get separate
+    // releases, each followed by amber and a two-second all-red clearance.
+    constexpr double slot=14.;
+    const double cycle=slot*stages;
+    const double at=std::fmod(seconds+double((junction*7u)%16u)*1.75+cycle-slot*stage,cycle);
+    return at<9.?SignalAspect::Green:at<12.?SignalAspect::Amber:SignalAspect::Red;
+}
+
 bool signalFlashes(const WeatherFrame& weather,bool overnightFlash) {
     return overnightFlash && (weather.hours>=22.f || weather.hours<6.f);
 }

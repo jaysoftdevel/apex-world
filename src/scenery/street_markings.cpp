@@ -26,7 +26,7 @@ StreetStripes stripesFor(const CityStreet& street) {
     const bool broad=street.kind==StreetKind::Avenue || street.kind==StreetKind::Bridge;
     const auto lanes=street.lanesPerDirection();
     const float laneWidth=street.laneWidth();
-    result.spacing=broad?12.2f:9.6f;
+    result.spacing=broad?12.f:9.f;
     const auto add=[&](float center,float halfWidth,Color color,bool dashed) {
         result.lines[result.count++]={center,halfWidth,color,dashed};
     };
@@ -34,10 +34,10 @@ StreetStripes stripesFor(const CityStreet& street) {
         add(-.1375f,.0585f,yellowPaint,false);
         add(.1375f,.0585f,yellowPaint,false);
     } else if (!street.travelDirection()) {
-        add(0.f,.061f,yellowPaint,true);
+        add(0.f,.070f,yellowPaint,true);
     }
     for (const float side:{-1.f,1.f}) {
-        for (unsigned lane=1;lane<lanes;++lane) add(side*float(lane)*laneWidth,.058f,whitePaint,true);
+        for (unsigned lane=1;lane<lanes;++lane) add(side*float(lane)*laneWidth,.074f,whitePaint,true);
         if (broad || street.kind==StreetKind::Orchard || street.travelDirection()) {
             const float edge=street.circleRadius>0.f || street.oneWay?street.halfWidth-.32f:
                 street.rampDirection?Highway::rampLaneWidth*.5f-.085f:float(lanes)*laneWidth+.10f;
@@ -167,11 +167,19 @@ void streetLaneMarkings(Art& art,const CityLayout& city,const CityStreet& street
                 } else paintStreetStrip(art,city,street,id,from,to,left,right,line.color,.26f);
                 continue;
             }
+            // Hold the lane for the last vehicle lengths before a stop bar.
+            // A broken approach becomes a solid stripe. Do not double-paint
+            // the ends of the first and last dashes.
+            const float reserve=std::min(13.5f,(last-first)*.38f);
+            const float in=first+(start.stop>0.f && line.center<=0.f?reserve:0.f);
+            const float out=last-(end.stop>0.f && line.center>=0.f?reserve:0.f);
+            if (from<in) strip(from,std::min(to,in),left,right,line.color);
+            if (to>out) strip(std::max(from,out),to,left,right,line.color);
             for (int i=startDash;i<dashCount;++i) {
                 const float center=firstDash+float(i)*pitch;
                 if (center-halfDash>=to) break;
                 if (fork && forkShoulder(std::max(from,center-halfDash))<std::abs(line.center)+.91f) continue;
-                paintStreetStrip(art,city,street,id,std::max(from,center-halfDash),std::min(to,center+halfDash),
+                paintStreetStrip(art,city,street,id,std::max({from,in,center-halfDash}),std::min({to,out,center+halfDash}),
                     left,right,line.color,.45f);
             }
         }

@@ -8,7 +8,7 @@ namespace {
 constexpr auto layouts=std::to_array<WorkshopExterior>({
     {RedBrick,BridgeSteel,{.69f,.47f,.37f,1},{.29f,.33f,.36f,1},{.94f,.65f,.27f,1},
         {RoofForm::Sawtooth,true,1.30f,-.5f},5.55f,.52f,1.82f,4,0,"ROLLING ROAD"},
-    {CreamBrick,PaintedCladding,{.83f,.79f,.67f,1},{.31f,.53f,.52f,1},{.71f,.91f,.86f,1},
+    {HonedConcrete,PaintedCladding,{.83f,.79f,.67f,1},{.31f,.53f,.52f,1},{.71f,.91f,.86f,1},
         {RoofForm::Flat},4.52f,1.95f,1.57f,2,0,"TIRES AND ALIGNMENT"},
     {CorrugatedMetal,Galvanized,{.78f,.81f,.82f,1},{.40f,.51f,.64f,1},{.34f,.65f,.89f,1},
         {RoofForm::Gable,false,1.82f,.02f},5.38f,.46f,1.24f,3,0,"RALLY PREPARATION"},
@@ -24,9 +24,9 @@ constexpr auto layouts=std::to_array<WorkshopExterior>({
         {RoofForm::Shed,false,1.90f,1.f},4.91f,1.27f,2.23f,3,0,"PANEL FITTING"},
     {SootBrick,WeatheredMetal,{.59f,.44f,.38f,1},{.36f,.42f,.40f,1},{.92f,.62f,.35f,1},
         {RoofForm::Sawtooth,false,1.38f,.5f},6.25f,.46f,1.83f,3,2,"METAL FABRICATION"},
-    {CreamBrick,PressedSteel,{.75f,.66f,.51f,1},{.53f,.34f,.28f,1},{.93f,.68f,.46f,1},
+    {HonedConcrete,PressedSteel,{.75f,.66f,.51f,1},{.53f,.34f,.28f,1},{.93f,.68f,.46f,1},
         {RoofForm::Flat},4.72f,.41f,1.26f,2,0,"REPAINT AND REPAIR"},
-    {BlueBrick,MarineSteel,{.58f,.68f,.72f,1},{.36f,.43f,.54f,1},{.84f,.72f,.44f,1},
+    {SilkSpandrel,MarineSteel,{.58f,.68f,.72f,1},{.36f,.43f,.54f,1},{.84f,.72f,.44f,1},
         {RoofForm::Butterfly,true,1.24f,.2f},5.20f,.95f,1.73f,3,1,"HARBOR SERVICE"},
     {RusticatedStone,Timber,{.71f,.62f,.49f,1},{.46f,.34f,.30f,1},{.95f,.77f,.51f,1},
         {RoofForm::Saltbox,false,1.91f,-.22f},4.62f,.44f,1.41f,1,0,"LOCAL REPAIRS"},
@@ -169,7 +169,7 @@ void workshopFrontage(Art& a,const GarageSite& site,const WorkshopExterior& desi
     if (branch==WorkshopBranch::Foundry) {
         for (float side:{-1.f,1.f}) {
             const float x=side*(w-.48f);
-            a.beam(RedBrick,{x,.09f,.07f},{x,h+.19f,.07f},.72f,.39f,design.coat);
+            a.beam(HonedConcrete,{x,.09f,.07f},{x,h+.19f,.07f},.72f,.39f,design.coat);
             a.cube(FoundryStone,{x,h+.20f,.08f},{.81f,.12f,.54f},design.coat);
         }
     } else if (branch==WorkshopBranch::BeaconHill || branch==WorkshopBranch::WestMarsh) {

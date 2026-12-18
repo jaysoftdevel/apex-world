@@ -168,8 +168,10 @@ void followLanes(std::vector<V3>& path,const CityLayout& city,std::span<const Ro
         const auto& road=city.streets()[leg.section];
         const bool forward=leg.end>leg.start;
         const float sign=forward?1.f:-1.f, length=std::abs(leg.end-leg.start);
-        const float cornerIn=city.junctions()[road.junctions[forward?0:1]].radius*.61f;
-        const float cornerOut=city.junctions()[road.junctions[forward?1:0]].radius*.61f;
+        const auto& entry=city.junctions()[road.junctions[forward?0:1]];
+        const auto& exit=city.junctions()[road.junctions[forward?1:0]];
+        const float cornerIn=entry.radius*(entry.islandRadius>0.f?1.09f:.61f);
+        const float cornerOut=exit.radius*(exit.islandRadius>0.f?1.09f:.61f);
         const float trimIn=i>0?cornerIn:origin?9.f:0.f;
         const float trimOut=i+1<legs.size()?cornerOut:destination?9.f:0.f;
         const float start=leg.start+sign*std::min(trimIn,length*.43f);
@@ -179,7 +181,10 @@ void followLanes(std::vector<V3>& path,const CityLayout& city,std::span<const Ro
         const float lane=road.laneCenter(forward,sideConnection?road.lanesPerDirection()-1:0);
         const V3 join=road.at(start,lane);
         const V3 tangent=road.heading(start,forward);
-        if (i>0) bend(path,city,tail,heading,join,tangent);
+        if (i>0 && entry.islandRadius>0.f) {
+            const bool right=rf::dot(rf::cross(heading,V3{0,1,0}),tangent)>.31f;
+            for (const auto p:entry.circulation(tail,join,right?1:-1)) append(path,city,p);
+        } else if (i>0) bend(path,city,tail,heading,join,tangent);
         else if (origin) {
             if (origin->fuel) followForecourt(path,city,*origin->fuel,player,true);
             else straight(path,city,player,origin->mouth);

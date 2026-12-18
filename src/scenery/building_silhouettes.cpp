@@ -77,7 +77,16 @@ void towerCrown(MeshBuilder& mesh,const Mesh& unit,const BuildingDesign& design,
     const float w=crown.width/.75f,d=crown.depth/.75f;
     mesh.box(unit,summit+V3{0,1.35f,0},{w*.37f,2.10f,d*.38f},color);
     if (massing==TowerMassing::RoundedShoulder) return;
-    if (massing==TowerMassing::SplitCrown) {
+    if (sweptRoof(massing)) {
+        const auto points=towerOutline(massing);
+        const auto at=[&](TowerCorner q,float y){return summit+V3{q.x*crown.width*.92f,y,q.z*crown.depth*.92f};};
+        for (std::size_t k=0;k<points.size();++k) {
+            const auto a=points[k],b=points[(k+1)%points.size()];
+            const auto l=at(a,.18f),r=at(b,.18f),p=at(a,roofRise(massing,a)),q=at(b,roofRise(massing,b));
+            mesh.quad(l,r,q,p,color,rf::normalized(rf::cross(r-l,V3{0,1,0})));
+            mesh.triangle(at({},roofRise(massing,{})),p,q,color,{0,1,0});
+        }
+    } else if (massing==TowerMassing::SplitCrown) {
         for (const float side:{-1.f,1.f}) {
             const float rise=side<0.f?7.8f:10.1f;
             mesh.box(unit,summit+V3{side*w*.204f,rise*.5f+.31f,0},{w*.213f,rise,d*.53f},color);
@@ -187,16 +196,32 @@ void addBuildingSilhouette(Art& a,const Parcel& plot,const BuildingDesign& desig
     const bool tower=!wing && design.kind==BuildingKind::Tower;
     const float h=wing?BuildingDesign::base+design.floorHeight*rf::mix(.71f,.91f,random01(seed+4723u)):
         tower?BuildingDesign::base+design.floorHeight*float(towerPodium(design,seed)):design.height();
-    const bool glazed=!wing && (tower || design.kind==BuildingKind::Office);
+    const bool glazed=!wing && design.family==FacadeFamily::Glass;
     const Color coat=colored(appearance.color,glazed?.74f:design.kind==BuildingKind::House?.81f:.72f);
     local.box(a.box,{0,(h-design.foundation)*.5f,0},{w,h+design.foundation,d},coat);
     boxWindows(local.vertices,design,w,d,facadeSeed);
+
+    // Every resident skyline starts with this exact opaque box. Only its
+    // walls may occlude distant streets while the detailed tile is absent.
+    // Leave setbacks, sloping roofs, crowns and tower wings out of the test.
+    const auto basis=objectBasis(plot.center,std::atan2(plot.front.x,plot.front.z));
+    const auto wall=[&](V3 normal,float depth,float width) {
+        const auto outward=rf::transformVector(basis,normal);
+        const auto across=rf::cross(V3{0,1,0},outward)*width;
+        const auto foot=plot.center+outward*(depth*.5f)-V3{0,design.foundation,0};
+        a.art.opaqueFacades.push_back({foot-across*.5f,across,{0,h+design.foundation,0},outward,tile,true});
+    };
+    for (float sign:{-1.f,1.f}) {
+        wall({sign,0,0},w,d);
+        wall({0,0,sign},d,w);
+    }
 
     if (tower) {
         const auto massing=towerMassing(seed);
         const auto outline=towerOutline(massing);
         const auto sections=towerSections(w,d,design,towerPodium(design,seed),seed);
-        const Color glassTint=tint(appearance.color,{.69f,.78f,.87f,1});
+        const Color glassTint=tint(appearance.color,glazed?
+            Color{.33f,.54f,.665f,1}:Color{.55f,.61f,.63f,1});
         for (const auto& section:sections) {
             if (section.floors<=0) continue;
             const float bottom=BuildingDesign::base+float(section.start)*design.floorHeight;
@@ -231,7 +256,7 @@ void addBuildingSilhouette(Art& a,const Parcel& plot,const BuildingDesign& desig
         clearSkylineWindowUvs(std::span(local.vertices).subspan(roofStart));
     }
     auto& batch=a.buildingSilhouette(tile,glazed);
-    batch.add(local.vertices,objectBasis(plot.center,std::atan2(plot.front.x,plot.front.z)));
+    batch.add(local.vertices,basis);
 }
 
 } // namespace relay::scenery

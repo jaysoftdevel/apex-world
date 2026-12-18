@@ -34,6 +34,7 @@ void streetLaneMarkings(Art&,const CityLayout&,const CityStreet&,unsigned id);
 void throughJunctionMarkings(Art&,const CityLayout&,unsigned junction);
 void airportForkMarkings(Art&,const CityLayout&,unsigned junction);
 void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigned id,const StreetLampMeshes& lamps);
+void roundaboutGarden(Art&,const CityLayout&,V3 center,float radius,unsigned seed);
 void junctionMesh(Art& art,const CityLayout& city,unsigned index);
 void junctionStreetLights(Art& art,const CityLayout& city,const StreetLampMeshes& lamps);
 void waterways(Art& art,const CityLayout& city);

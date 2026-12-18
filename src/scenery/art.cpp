@@ -38,9 +38,9 @@ Art::Art(gfx::Renderer& g,Color highlight) : renderer_(g),accent(highlight) {
     pane.receiveShadow=false;
     auto& curtain=finish[CurtainGlass];
     curtain=pane;
-    curtain.albedo={.14f,.24f,.29f,.24f};
+    curtain.albedo={.26f,.39f,.46f,.185f};
     curtain.roughness=.095f;
-    curtain.glassReflectance=.178f;
+    curtain.glassReflectance=.243f;
     material(InteriorPlaster,{.48f,.455f,.415f,1},.93f,false);
     material(InteriorWarm,{.58f,.52f,.42f,1},.87f,false);
     finish[InteriorWarm].emissive={.39f,.245f,.118f,1};
@@ -280,11 +280,11 @@ void Art::finishBuildingLods() {
             hi={std::max(hi.x,high.x),std::max(hi.y,high.y),std::max(hi.z,high.z)};
             auto finish=material;
             if (surface==1u) {
-                finish.roughness=.39f;
-                finish.metallic=.038f;
+                finish.roughness=.285f;
+                finish.metallic=.062f;
                 finish.clearcoat=.32f;
-                finish.clearcoatRoughness=.36f;
-                finish.indirectSpecular=.43f;
+                finish.clearcoatRoughness=.22f;
+                finish.indirectSpecular=.76f;
                 finish.probeReflectionsOnly=true;
             }
             const auto indexed=gfx::indexTriangleSoup(vertices);
@@ -469,6 +469,7 @@ void Art::finishClusterBatch() {
 }
 
 void Art::finishClusters() {
+    finishPalms();
     while (!clusters.empty()) finishClusterBatch();
 }
 

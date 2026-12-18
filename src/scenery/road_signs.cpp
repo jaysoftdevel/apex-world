@@ -240,16 +240,12 @@ void streetTrafficSigns(Art& art,const CityLayout& city) {
     for (unsigned i=0;i<roads.size();++i) {
         const auto& road=roads[i];
         if (road.length<41.f || road.kind==StreetKind::Drag || road.sidewalk<.8f) continue;
-        const unsigned priority=streetApproachPriority(road);
         for (const bool forward:{true,false}) {
             if (road.travelDirection() && forward!=(road.travelDirection()>0)) continue;
             const unsigned end=road.junctions[forward?1u:0u];
             const auto& junction=city.junctions()[end];
             const auto& markings=approachMarkings(city,i,!forward);
-            if (junction.streets.size()<3u || markings.signalled ||
-                std::ranges::none_of(junction.streets,[&](unsigned other) {
-                    return streetApproachPriority(roads[other])>priority;
-                })) continue;
+            if (!markings.giveWay) continue;
             for (float setback:{1.8f,3.8f,6.f}) {
                 const float along=junction.radius+setback;
                 if (along>road.length*.43f) break;

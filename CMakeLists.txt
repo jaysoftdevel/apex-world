@@ -5,6 +5,7 @@ add_library(relay-world STATIC
     src/city/beltway_access.cpp
     src/city/destination_sites.cpp
     src/city/ground.cpp
+    src/city/intersections.cpp
     src/city/layout_math.cpp
     src/city/road_markings.cpp
     src/city/road_rules.cpp
@@ -18,6 +19,7 @@ add_library(relay-world STATIC
     src/highway/barriers.cpp
     src/highway/bridge_supports.cpp
     src/highway/grading.cpp
+    src/highway/guidance.cpp
     src/highway/races.cpp
     src/navigation.cpp
     src/navigation/road_routes.cpp

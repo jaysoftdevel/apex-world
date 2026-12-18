@@ -29,6 +29,11 @@ public:
         SceneryLayer layer;
         unsigned finish, buildingLod;
     };
+    struct PalmCluster {
+        MeshBuilder bark,leaves,farBark,farLeaves;
+    };
+    std::map<std::pair<int,int>,PalmCluster> palms;
+    void finishPalms();
     std::array<MeshBuilder,Count> bucket;
     std::array<gfx::Material,Count> finish;
     WorldArt art;

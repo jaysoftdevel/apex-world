@@ -55,9 +55,11 @@ void CityStreet::sampleCurve() {
     curveStations.push_back(0.f);
     const float step=chord/float(count);
     float previous=0.f;
+    double total=0.;
     for (unsigned i=1;i<=count;++i) {
         const float next=curve(float(i)*step)[0];
-        curveStations.push_back(curveStations.back()+std::hypot(step,next-previous));
+        total+=std::hypot(double(chord)/count,double(next-previous));
+        curveStations.push_back(float(total));
         previous=next;
     }
     length=curveStations.back();

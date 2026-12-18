@@ -21,6 +21,7 @@ void atlasSignFace(Art& a,const SignAtlas& atlas,unsigned cell,CitySignType type
                    float width,float height);
 void ledCabinet(Art& a,const SignAtlas& atlas,unsigned cell,CitySignType type,V3 center,V3 normal,
                 float width,float height,float depth,bool bothSides=false);
+void plazaDisplay(Art& a,V3 center,V3 normal,float width,unsigned campaign,bool station);
 void rooftopAdvertisement(Art& a,float width,float depth,float roof,unsigned campaign);
 
 } // namespace relay::scenery

@@ -34,7 +34,7 @@ void windowBay(Art& a,V3 center,float width,float height,float yaw,unsigned seed
 void cityHotel(Art& a,const CityDestination& site) {
     const bool regent=site.design==0u;
     const Color tone=regent?limestone:Color{.67f,.77f,.78f,1};
-    const Finish wall=regent?CreamBrick:RibbedConcrete;
+    const Finish wall=regent?HonedConcrete:SilkSpandrel;
     const float height=regent?35.f:44.f;
     constexpr float front=hotelFront,back=hotelBack,lobbyTop=4.35f,lobbyBack=front-3.85f;
     const float building=(front+back)*.5f;
@@ -66,12 +66,12 @@ void cityHotel(Art& a,const CityDestination& site) {
         for (int bay=-7;bay<=7;++bay) for (const float face:{-1.f,1.f}) {
             const float x=float(bay)*3.12f,z=face>0.f?front:back;
             const unsigned seed=unsigned(bay+9)*181u+level*37u+unsigned(face>0)*71u;
-            windowBay(a,{x,y,z+face*.12f},regent?1.84f:2.79f,regent?2.12f:2.57f,
+            windowBay(a,{x,y,z+face*.12f},regent?2.57f:2.94f,regent?2.40f:2.81f,
                 face>0.f?0.f:rf::pi,seed,tone);
         }
         for (int bay=-3;bay<=3;++bay) for (const float side:{-1.f,1.f}) {
             const auto seed=unsigned(bay+3)*377u+level*49u;
-            windowBay(a,{side*24.61f,y,building+float(bay)*3.10f},1.87f,2.25f,side*rf::pi*.5f,seed,tone);
+            windowBay(a,{side*24.61f,y,building+float(bay)*3.10f},2.63f,2.58f,side*rf::pi*.5f,seed,tone);
         }
     }
     for (int bay=-6;bay<=6;++bay) {

@@ -119,6 +119,15 @@ void roadTextures(Art& a,const std::filesystem::path& assets) {
 }
 
 void streetFinishes(Art& a,const std::filesystem::path& assets) {
+    a.material(RoundaboutSetts,{.92f,.89f,.85f,1},.92f,false);
+    auto& setts=a.finish[RoundaboutSetts];
+    preparedFinish(a,assets/"materials","roundabout-setts",false,128).surface.bind(setts);
+    setts.projection=gfx::TextureProjection::UV;
+    setts.textureScale=1.f;
+    setts.normalScale=.78f;
+    setts.wetness=.69f;
+    setts.wetnessVariation=.74f;
+    setts.depthBias=.8f;
     a.material(RegattaCanvas,{1.f,.99f,.98f,1},.94f);
     auto& fabric=a.finish[RegattaCanvas];
     preparedFinish(a,assets/"materials","regatta-canvas",false,128).surface.bind(fabric);

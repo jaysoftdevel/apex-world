@@ -45,7 +45,11 @@ enum Finish { Shoulder, Ground, White, Vermilion, Accent, Charcoal, Steel, Cemen
               BacklitSign, SignLightTrim,
               WorkshopBoard, WorkshopBoardAnnex, WorkshopPoster, WorkshopPosterAnnex, WorkshopMarquee,
               ViaductConcrete, CoatedGirder, TidalGranite, StorefrontCeramic, DrainGrating,
-              RegattaCanvas, RunoffChannel, FlutedZinc,
+              RegattaCanvas, RunoffChannel, FlutedZinc, RoundaboutSetts,
+              HonedConcrete, SilkSpandrel, ChampagneAlloy, PlazaTerrazzo,
+              FacadeGlacier, FacadeViridian, FacadePearl, FacadeAurum,
+              FacadeLoft, FacadeGallery, FacadePortico, FacadeModular,
+              FacadeDepot, FacadeLarch, FacadeHeritage, FacadeArcade,
               LetterWhite, LetterCharcoal, LetterCastIron, LetterAmber, LetterWarm, LetterNeutral,
               LetterFuel, LetterSignWhite, LetterSignBlack, LetterSignYellow, LetterBacklitSign, Count };
 inline constexpr std::array letterInks{White,Charcoal,CastIron,AmberLamp,WarmDiffuser,NeutralDiffuser,
@@ -62,7 +66,7 @@ constexpr bool roadFinish(unsigned finish) {
     return finish==CityAsphalt || finish==RoadRepair || finish==RunoffChannel;
 }
 constexpr bool pavingFinish(unsigned finish) {
-    return finish==CityWalk || finish==Shoulder || finish==Paving || finish==CircuitApron || finish==FoundryKerb ||
+    return finish==PlazaTerrazzo || finish==CityWalk || finish==Shoulder || finish==Paving || finish==CircuitApron || finish==FoundryKerb ||
            finish==FoundryPaving || finish==TactilePaving || finish==CastIron || finish==GravelShoulder ||
            finish==Boardwalk || finish==YardPavers || finish==DrainGrating ||
            (finish>=PromenadeFlags && finish<=RibbedTactile);
@@ -71,13 +75,14 @@ constexpr bool facadeAtlas(unsigned finish) {
     return finish==Facade || finish==FacadeBrick || finish==FacadeHome || finish==FacadeIndustrial ||
            (finish>=FacadeCurtainA && finish<=FacadeIndustrialB) ||
            (finish>=FacadeBlueSteel && finish<=FacadePrecastRibbon) ||
-           (finish>=FacadeSmokedMullion && finish<=FacadeInsulatedPanel);
+           (finish>=FacadeSmokedMullion && finish<=FacadeInsulatedPanel) ||
+           (finish>=FacadeGlacier && finish<=FacadeArcade);
 }
 constexpr bool windowLightFinish(unsigned finish,bool includeSimpleWindows) {
     return facadeAtlas(finish) || (finish>=LoungeRoom && finish<=LaundryRoom) ||
         (includeSimpleWindows && (finish==WarmWindow || finish==CoolWindow));
 }
-enum class FacadeGroup { Office, Masonry, Residential, Industrial };
+enum class FacadeGroup { Office, Masonry, Residential, Industrial, District };
 struct FacadeMaterial { Finish finish; const char* texture; Finish cladding; };
 inline constexpr std::array facadeMaterials{
     std::array{FacadeMaterial{Facade,"facade-hd-curtain-0",PaintedCladding},
@@ -128,6 +133,18 @@ inline constexpr std::array facadeMaterials{
         FacadeMaterial{FacadeEnamelTrim,"facade-urban-enamel-trim",PaintedCladding},
         FacadeMaterial{FacadeSplitfaceBlock,"facade-urban-splitface-block",RusticatedStone},
         FacadeMaterial{FacadeInsulatedPanel,"facade-urban-insulated-panel",PressedSteel}},
+    std::array{FacadeMaterial{FacadeGlacier,"facade-core-glacier",SilkSpandrel},
+        FacadeMaterial{FacadeViridian,"facade-core-viridian",SilkSpandrel},
+        FacadeMaterial{FacadePearl,"facade-core-pearl",AnodizedTrim},
+        FacadeMaterial{FacadeAurum,"facade-core-aurum",ChampagneAlloy},
+        FacadeMaterial{FacadeLoft,"facade-core-loft",HonedConcrete},
+        FacadeMaterial{FacadeGallery,"facade-core-gallery",HonedConcrete},
+        FacadeMaterial{FacadePortico,"facade-core-portico",RibbedConcrete},
+        FacadeMaterial{FacadeModular,"facade-core-modular",HonedConcrete},
+        FacadeMaterial{FacadeDepot,"facade-core-depot",PressedSteel},
+        FacadeMaterial{FacadeLarch,"facade-core-larch",BattenCladding},
+        FacadeMaterial{FacadeHeritage,"facade-core-heritage",RedBrick},
+        FacadeMaterial{FacadeArcade,"facade-core-arcade",ChampagneAlloy}},
 };
 static_assert([] {
     std::array<bool,Count> assigned{};
@@ -141,7 +158,7 @@ static_assert([] {
 }());
 
 constexpr int facadeColumns(unsigned finish) { return finish>=FacadeBlueSteel?8:12; }
-constexpr int facadeRows(unsigned finish) { return finish>=FacadeBlueSteel?12:18; }
+constexpr int facadeRows(unsigned finish) { return finish>=FacadeGlacier?8:finish>=FacadeBlueSteel?12:18; }
 
 struct FacadeUV {
     int columns,rows;

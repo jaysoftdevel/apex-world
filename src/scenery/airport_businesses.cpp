@@ -22,11 +22,11 @@ FrontageStyle styleFor(const airport::BusinessSite& site) {
             3.64f,4.7f,30.f,2950.f};
         return {RibbedConcrete,AnodizedTrim,{.67f,.77f,.81f,1},{.36f,.55f,.61f,1},
             3.40f,4.25f,22.f,3450.f};
-    case Business::Motel: return {CreamBrick,StandingSeamRoof,{.73f,.52f,.40f,1},{.39f,.50f,.51f,1},
+    case Business::Motel: return {HonedConcrete,StandingSeamRoof,{.73f,.52f,.40f,1},{.39f,.50f,.51f,1},
         3.27f,5.15f,10.f,3350.f};
     case Business::Rental: return {PressedSteel,AnodizedTrim,{.63f,.73f,.75f,1},{.26f,.62f,.60f,1},
         5.35f,8.f,24.f,4200.f};
-    case Business::Shops: return {RedBrick,MarineSteel,{.83f,.66f,.49f,1},{.40f,.54f,.56f,1},
+    case Business::Shops: return {ChampagneAlloy,MarineSteel,{.83f,.66f,.49f,1},{.40f,.54f,.56f,1},
         4.77f,8.5f,19.f,3650.f};
     }
     return {};

@@ -20,6 +20,20 @@ struct CityJunction {
     float radius{}, sidewalk{};
     std::vector<unsigned> streets;
     bool motorwayFork{};
+    float islandRadius{}; // Raised kerb. The flush block apron is outside this radius.
+    float ringDivider() const {
+        // Keep 3.9 m per running lane beyond the block apron and its yellow edge.
+        const float inner=islandRadius+1.20f;
+        return islandRadius>0.f && radius-inner>=7.8f?(radius+inner)*.5f:0.f;
+    }
+    float circulatingRadius(int lane=0) const {
+        const float split=ringDivider();
+        if (split>0.f && lane) return split+float(lane)*(radius-split)*.5f;
+        return (radius+islandRadius+.30f)*.5f;
+    }
+    // A racing line uses the full width. Public traffic follows an inner
+    // (-1) or outer (+1) lane when there is a marked divider.
+    std::vector<V3> circulation(V3 entry,V3 exit,int lane=0) const;
 };
 
 struct StreetProjection { float along{}, offset{}; };
@@ -289,6 +303,7 @@ public:
     std::optional<float> waterCrossing(float x,float z) const;
     float landElevation(float x,float z) const;
     float roadClearance(V3 position) const;
+    float islandClearance(V3 position) const;
     float sidewalkClearance(V3 position) const;
     CityPaving paving(float x,float z) const;
     RoadPoint nearestRoad(V3 position,bool publicOnly=false) const;
@@ -331,6 +346,7 @@ private:
     unsigned addRuralRoads();
     void addAirportRoads(unsigned ashFord);
     void addAirportTurnarounds();
+    void planIntersections();
     void addAirportInterchange();
     void addBeltwayInterchanges();
     void buildRiver();

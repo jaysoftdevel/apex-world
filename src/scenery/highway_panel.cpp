@@ -20,7 +20,7 @@ std::array<unsigned char,3> sheeting(Finish finish) {
 
 HighwayPanel::HighwayPanel(Art& art,V3 center,V3 normal,float width,float height,Finish color,Finish border)
     : art_(art),face_{center+normal*.065f,normal,rf::cross(V3{0,1,0},normal),width,height},
-      width_(width>2.f?256:128),height_(height>.7f?64:32),image_(std::size_t(width_)*height_*4u,255u) {
+      width_(width>5.f?512:width>2.f?256:128),height_(height>1.3f?128:height>.7f?64:32),image_(std::size_t(width_)*height_*4u,255u) {
     const float yaw=std::atan2(normal.x,normal.z);
     art_.rounded(Galvanized,center,{width+.04f,height+.04f,.092f},{.70f,.76f,.79f,1},yaw);
     rectangle(color,0.f,0.f,width,height);

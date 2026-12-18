@@ -924,6 +924,23 @@ def civic_paving(t):
     return color, relief, .77 + .13 * (1 - joint) + .09 * aggregate - .13 * worn, .70 + .29 * joint, 0, .51 + .37 * worn
 
 
+def roundabout_setts(t):
+    # U wraps by an integral number of repeats around the island. Three
+    # staggered rows span the mountable apron. The outside course is polished.
+    x, y, stone = t.course(8, 3, .50)
+    grit = .48*t.fine + .52*t.noise(167, 107)
+    chip, edge, mica = t.mineral_chips(117, 61)
+    d = np.minimum(np.minimum(x, 1-x), 1.07*np.minimum(y, 1-y))
+    face = ramp(d + .028*(grit-.5), .021, .056)
+    bevel = ramp(d, .036, .153)
+    polish = face*ramp(t.v, .42, .94)*(.52+.48*t.noise(11, 6))
+    coarse = ramp(edge,.016,.097)*(1-ramp(chip,.23,.47))
+    shade = .62+.18*stone+.16*grit+.18*coarse*(mica-.5)-.08*polish
+    tint = rgb(face*shade,(1.,.72,.59))+rgb((1-face)*(.32+.15*grit),(.83,.82,.78))
+    relief = .32*face+.21*bevel+.082*grit+.047*coarse-.105*polish
+    return tint, relief, .91-.14*face-.23*polish+.07*grit, .55+.44*face, 0, .51+.33*(1-face)+.12*polish
+
+
 def regatta_canvas(t):
     # Three wakes and a sun disc on woven polyester. The reverse side uses the same fabric.
     u, v = t.u, t.v
@@ -963,6 +980,141 @@ def fluted_zinc(t):
     pigment = rgb(shade,(.71,.834,.94)) + rgb(.16*oxide,(.14,.91,.77))
     return (pigment,.16+.49*rib-.10*seam+.03*t.fine,.28+.36*oxide+.05*t.fine,
             .72+.27*rib-.18*seam,.86-.45*oxide,.20+.25*seam+.14*(1-rib))
+
+
+# Each cell is one storey by one bay, and each variant carries its own
+# metallization, profiles, recessed fittings and glazing coverage. Colours are
+# sRGB. Window light and the material response are linear.
+CORE_SKINS = (
+    # name, wall tint, IGU tint, clear width, sill, head, vertical divisions
+    ("glacier",  (.56, .71, .78), (.36, .55, .66), .957, .086, .977, 2),
+    ("viridian", (.27, .49, .49), (.28, .52, .55), .935, .139, .958, 3),
+    ("pearl",    (.87, .89, .88), (.52, .65, .71), .936, .055, .900, 2),
+    ("aurum",    (.82, .71, .53), (.49, .54, .58), .918, .134, .984, 2),
+    ("loft",     (.83, .83, .81), (.32, .47, .54), .803, .166, .869, 2),
+    ("gallery",  (.85, .824, .76),(.40, .52, .59), .962, .207, .812, 3),
+    ("portico",  (.78, .81, .81), (.28, .44, .51), .740, .074, .925, 1),
+    ("modular",  (.74, .75, .76), (.34, .50, .59), .850, .128, .872, 2),
+    ("depot",    (.48, .55, .59), (.30, .40, .43), .891, .333, .845, 4),
+    ("larch",    (.86, .73, .55), (.36, .50, .58), .716, .194, .855, 2),
+    ("heritage", (.69, .41, .30), (.30, .36, .41), .574, .198, .852, 2),
+    ("arcade",   (.83, .80, .73), (.36, .51, .58), .884, .129, .923, 2),
+)
+
+
+def core_elevation(t, recipe):
+    name, wall, glass, width, sill, head, divisions = recipe
+    x, y, dye = t.course(8, 8)
+    row = (t.v * 8).astype(int)
+    col = (t.u * 8).astype(int)
+    def unit():
+        return t.rng.random((8, 8), dtype=np.float32)[row, col]
+
+    # Recessed render, cast tie holes and quartz. Bronze and steel edges have
+    # a softer grain and a continuous reflected highlight down the extrusion.
+    cast = name in ("loft", "gallery", "portico", "modular")
+    curtain = name in ("glacier", "viridian", "pearl", "aurum")
+    left = (1 - width) * .5
+    if name == "modular":
+        left += np.where((row // 2 + col) % 2, .041, -.041)
+    centre = left + .5 * width
+    if name == "heritage":
+        head -= .077 * ((x - centre) / (.5 * width)) ** 2
+    distance = np.minimum(np.minimum(x - left, left + width - x), np.minimum(y - sill, head - y))
+    edge = np.minimum(np.minimum(x, 1-x), np.minimum(y, 1-y))
+    seam = 1 - ramp(edge, .002, .015)
+    grain = t.fine - .5
+    dust = t.noise(65, 16) - .5
+    stain = .055 * dust + .038 * grain
+    exposed = .98 + .056*(dye - .5) + stain
+    pigment = rgb(exposed, wall)
+    relief = .59 + .032*grain - .114*seam
+    metal = .04 if cast else .63 if curtain else .05
+    rough = .76 if cast else .31 if curtain else .71
+    if cast:
+        drill = np.hypot(np.minimum(x, 1-x) - .053, np.minimum(y, 1-y) - .06)
+        tie = 1 - ramp(drill, .010, .022)
+        rib = (np.cos(2 * PI * 19 * x) + 1) * .5 if name == "portico" else 0
+        pigment *= (1 - .30*tie - .15*rib - .07*(t.fine < .065))[..., None]
+        relief += .044*grain - .127*tie - .11*rib
+    if name in ("depot", "larch"):
+        batten = np.cos(2 * PI * x * (13 if name == "depot" else 9))
+        relief += .066*batten
+        pigment *= (.90 + .10*batten)[..., None]
+        metal = .69 if name == "depot" else 0
+    if name == "heritage":
+        pigment, relief, rough, _, metal, _ = wall_masonry(t, wall, "staggered", 79, 181, .29)
+        metal = 0
+        sill_tile = rectangle(x, y, left-.08, left+width+.08, sill-.065, sill-.018)
+        pigment = blend(pigment, np.array([.78, .71, .60]), sill_tile[..., None])
+        relief += .17*sill_tile
+    rebate = ramp(distance, -.046, -.012)
+    gasket = ramp(distance, -.013, .005)
+    open_area = ramp(distance, .008, .024)
+    across = (x-left)/width
+    mullion = np.abs((across*divisions + .5) % 1 - .5)/divisions
+    bars = 1 - ramp(mullion, .006, .021)
+    if name in ("viridian", "loft", "depot", "heritage", "arcade"):
+        bars = np.maximum(bars, 1 - ramp(np.abs(y - (sill + (head-sill)*.692)), .007, .019))
+    if name == "pearl":
+        bars = np.maximum(bars, 1 - ramp(np.abs(y - .27), .007, .023))
+    frame = np.maximum(bars * open_area, np.maximum(0, gasket-open_area))
+    mask = open_area * (1-bars)
+
+    # Suite by suite variation. Roller blinds, foil lights and desk silhouettes
+    # survive low mips. Never bake sky or neighbours into the pane colour.
+    light = unit()
+    blind = ramp(y-(1.14-.68*unit()), -.006, .006)
+    slat = .64 + .36*np.cos(2*PI*y*17)
+    drop = .13 + .10*unit()
+    desk = rectangle(x, y, .06+.21*unit(), .57+.37*unit(), sill, sill+drop)
+    monitor = rectangle(x, y, .27, .49, sill+drop-.008, sill+drop+.101) * (unit()>.4)
+    room = np.maximum(desk, monitor)
+    jamb_shadow = ramp(distance, .01, .11)
+    value = (.83+.22*light+.11*y-.105*room+.16*blind*slat)*(.78+.22*jamb_shadow)
+    panel = rgb(value, glass)
+    pigment *= ((1-.28*seam)*(1-.39*rebate))[..., None]
+    pigment = blend(pigment, panel, mask[..., None])
+    trim = (.78,.65,.46) if name in ("aurum","arcade") else (.27,.32,.35) if cast else (.57,.62,.65)
+    pigment = blend(pigment, rgb(.70+.27*ramp(x-centre, -.24, .12), trim), frame[..., None])
+    relief = blend(relief, .315, rebate) + .17*frame
+    # Gentle convex warp within each sealed unit changes reflected direction.
+    bow = (np.sin(PI*across*divisions) * np.sin(PI*(y-sill)/(head-sill)))**2
+    relief += mask*(.12*bow+.05*light)
+    roughness = blend(rough + .04*grain, .276, frame)
+    roughness = blend(roughness, .097 + .038*dye + .031*(1-jamb_shadow), mask)
+    occlusion = .98 - .20*seam - .21*rebate*(1-jamb_shadow)
+    metallic = blend(blend(metal, .84, frame), 0, mask)
+    wash = rectangle(x, y, .19, .81, head-.137, head-.110, .006)
+    night = (.21+.39*y+.38*wash)*(1-.88*room)*(1-.32*blind*slat)
+    warmth = unit()
+    temperature = blend(np.array([1.,.61,.34]), np.array([.65,.86,1.]), warmth[...,None])
+    emission = temperature * (night * mask * (.61 + .37*light))[...,None]
+    # The fourth ORM channel is coating coverage on facade atlases.
+    return pigment, relief, roughness, occlusion, metallic, mask, emission
+
+
+def architectural_finish(t, kind):
+    x, y, panel = t.course(3, 2 if kind == "terrazzo" else 1)
+    seam = 1-ramp(np.minimum(np.minimum(x, 1-x), np.minimum(y, 1-y)), .003, .014)
+    grain = t.fine-.5
+    if kind == "concrete":
+        pores = ramp(t.noise(207, 204), .74, .84)
+        fleck = .08*grain+.05*(t.noise(36, 36)-.5)-.082*pores
+        bore = 1-ramp(np.hypot((np.minimum(x,1-x)-.12)/3, np.minimum(y,1-y)-.084), .006,.009)
+        value = .83+.045*panel+fleck-.27*seam-.25*bore
+        return rgb(value,(1.,.993,.969)), .61+fleck-.21*seam-.19*bore, .71+.09*grain, .99-.25*seam-.27*bore, 0, .5
+    if kind == "terrazzo":
+        _, edge, chip = t.mineral_chips(116, 95)
+        chips = ramp(edge,.26,.45)
+        tone = .64 + .085*panel+.087*grain+chips*(chip-.6)*.51-.25*seam
+        return rgb(tone,(.96,.97,1)), .63+.037*chips+.036*grain-.13*seam, .48-.13*chips, .97-.24*seam, 0, .67
+    if kind == "alloy":
+        brush = t.noise(16, 368)-.5
+        tint = .91+.093*brush+.048*grain-.23*seam
+        return rgb(tint,(1.,.83,.624)), .5-.16*seam+.024*brush, .27+.074*grain, .99-.21*seam, .85, .18
+    bow = np.sin(PI*x)**2*np.sin(PI*y)**2
+    return rgb(.76+.08*panel-.31*seam,(.53,.73,.81)), .47+.12*bow-.17*seam, .17+.04*panel, .99-.27*seam, .21, .22
 
 
 def asphalt_inlay(t):
@@ -1223,10 +1375,17 @@ def bake(target, only=None):
         ("storefront-ceramic", 512, storefront_ceramic),
         ("civic-paving", 1024, civic_paving),
         ("drainage-grating", 256, drainage_grating),
+        ("roundabout-setts", 512, roundabout_setts),
         ("regatta-canvas", 512, regatta_canvas),
         ("channel-silt", 512, channel_silt),
         ("fluted-zinc", 512, fluted_zinc),
         ("asphalt-inlay", 512, asphalt_inlay),
+        ("honed-concrete", 512, architectural_finish, "concrete"),
+        ("plaza-terrazzo", 512, architectural_finish, "terrazzo"),
+        ("silk-spandrel", 512, architectural_finish, "spandrel"),
+        ("champagne-alloy", 512, architectural_finish, "alloy"),
+        *((f"facade-core-{recipe[0]}", 1024 if recipe[0] in ("glacier","loft") else 512,
+           core_elevation, recipe) for recipe in CORE_SKINS),
     ]
     recipes.extend(
         (f"facade-hd-{style}-{revision}", 1024, facade_array, style, revision)

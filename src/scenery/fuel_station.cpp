@@ -13,7 +13,7 @@ void fuelStation(Art& a,const CityLayout& city,const FuelSite& site) {
     const auto brand=brands[site.name.starts_with("Westbank")?0:site.name.starts_with("Foundry")?1:
         site.name.starts_with("Eastbank")?2:3];
     const unsigned frontageSeed=site.approach.street*19241u+unsigned(site.approach.along*4.f)*829u;
-    constexpr std::array shopWalls{CreamBrick,BlueBrick,RedBrick,BoardConcrete,LimeRender,BattenCladding};
+    constexpr std::array shopWalls{HonedConcrete,SilkSpandrel,ChampagneAlloy,BoardConcrete,LimeRender,BattenCladding};
     const auto shopWall=shopWalls[unsigned(random01(frontageSeed)*float(shopWalls.size()))%shopWalls.size()];
     const Color shopTint{rf::mix(paleTile.r,brand.r,.26f),rf::mix(paleTile.g,brand.g,.26f),
         rf::mix(paleTile.b,brand.b,.26f),1.f};
@@ -80,7 +80,7 @@ void fuelStation(Art& a,const CityLayout& city,const FuelSite& site) {
             for (int column=0;column<3;++column)
                 a.cube(PaintedCladding,{x-.22f+float(column)*.22f,1.135f,face+side*.052f},{.16f,.071f,.039f},
                     column==0?brand:column==1?safety:whiteTrim);
-            a.cube(CreamBrick,{x,.66f,face},{.73f,.43f,.045f},whiteTrim);
+            a.cube(HonedConcrete,{x,.66f,face},{.73f,.43f,.045f},whiteTrim);
             a.cube(AnodizedTrim,{x+.447f,1.285f,face},{.11f,.29f,.096f},alloy);
             a.cube(PaintedCladding,{x+.488f,1.24f,face+side*.022f},{.087f,.25f,.097f},brand);
             const std::array<V3,6> hose{{{x+.46f,1.50f,z},{x+.57f,1.22f,z},{x+.62f,.68f,z},

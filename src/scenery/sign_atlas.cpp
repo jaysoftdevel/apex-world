@@ -85,6 +85,31 @@ void ledCabinet(Art& a,const SignAtlas& atlas,unsigned cell,CitySignType type,V3
     }
 }
 
+void plazaDisplay(Art& a,V3 center,V3 normal,float width,unsigned campaign,bool station) {
+    // Suspended lightboxes in the station, two readable faces in the square.
+    const V3 up{0,1,0};
+    const auto right=rf::cross(up,normal);
+    const float yaw=std::atan2(normal.x,normal.z),height=width*.50f;
+    const Color metal{.64f,.67f,.65f,1};
+    a.cube(SignHousing,center,{width+.16f,height+.16f,.24f},metal,yaw);
+    atlasSignFace(a,billboardAtlas,campaign,CitySignType::Shelter,center+normal*.176f,normal,width,height);
+    if (!station) atlasSignFace(a,billboardAtlas,campaign,CitySignType::Shelter,center-normal*.176f,normal*-1.f,width,height);
+    for (float side:{-1.f,1.f}) {
+        const auto post=center+right*(side*(width*.5f+.09f));
+        a.cube(ChampagneAlloy,post,{.075f,height+.23f,.27f},metal,yaw);
+        if (!station) a.cube(BridgeSteel,post-up*(height*.5f+.58f),{.13f,1.3f,.21f},metal,yaw);
+    }
+    const auto strip=center-up*(height*.5f+.11f);
+    a.cube(CoolDiffuser,strip,{width*.91f,.062f,.13f},{},yaw);
+    if (!station) a.obstacle(center-up*.57f,{width+.28f,height+1.23f,.32f},yaw);
+    auto spill=gfx::spotLightLumens(strip-up*.07f,rf::normalized(normal*.36f-up),station?510.f:240.f,
+        station?9.f:5.f,.51f,1.08f,gfx::lightColorTemperature(5000.f));
+    spill.stableDirectLighting=true;
+    a.art.plazaLights.push_back(unsigned(a.art.lights.size()));
+    a.art.lights.push_back(spill);
+    a.art.plazaScreens.push_back({center,normal,station});
+}
+
 void rooftopAdvertisement(Art& a,float width,float depth,float roof,unsigned campaign) {
     const float w=std::clamp(width*.68f,5.8f,9.25f),h=w*.5f;
     const float z=depth*.50f-.48f,y=roof+.71f+h*.50f;

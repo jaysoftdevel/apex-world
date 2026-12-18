@@ -7,6 +7,7 @@
 #include <limits>
 #include <stdexcept>
 #include "city/layout_math.hpp"
+#include "city/forecourt.hpp"
 
 namespace relay {
 
@@ -178,6 +179,16 @@ CityLayout::GroundLocation CityLayout::locate(float x,float z,bool includeSidewa
     return best;
 }
 
+float CityLayout::islandClearance(V3 p) const {
+    float clear=100.f;
+    if (const auto* cell=serviceCell(p)) for (auto id:cell->junctions) {
+        const auto& node=junctions_[id];
+        if (node.islandRadius>0.f)
+            clear=std::min(clear,rf::flatDistance(p,node.position)-node.islandRadius-.12f);
+    }
+    return clear;
+}
+
 float CityLayout::roadClearance(V3 position) const {
     return locate(position.x,position.z).edge;
 }
@@ -338,6 +349,8 @@ SurfaceContact CityLayout::contact(const GroundLocation& g,float x,float z) cons
     grass.roughness=.78f;
     grass.compaction=.40f;
     const float sidewalk=g.sidewalk();
+    if (g.edge>=sidewalk && city_detail::forecourtEdge(*this,position,g.edge-sidewalk)<=0.f)
+        return baseContact(Surface::Concrete);
     if (g.edge>sidewalk+.83f) return grass;
     const float circuit=g.street?g.street->circuitWeight(g.along):0.f;
     if (circuit>0.f) {
@@ -390,7 +403,7 @@ std::pair<V3,V3> CityLayout::recoveryPoint(V3 position,V3 preferredHeading) cons
             hasHeading?facing>=0.f:projection.offset>=0.f;
         auto p=road.at(s,road.laneCenter(forward,0));
         const float distance=rf::flatDistance(position,road.at(s))+(hasHeading?4.5f*(1.f-std::abs(facing)):0.f);
-        if (distance>=best) continue;
+        if (distance>=best || islandClearance(p)<2.7f) continue;
         best=distance;
         p.y=elevation(p.x,p.z);
         destination=p;
@@ -413,7 +426,7 @@ std::pair<V3,V3> CityLayout::closestStreetRecovery(V3 position,V3 preferredHeadi
             for (unsigned lane=0;lane<road.lanesPerDirection();++lane) {
                 const auto p=road.at(s,road.laneCenter(forward,lane));
                 const float gap=rf::flatDistance(position,p)+.002f*(1.f-rf::dot(heading,preferred));
-                if (gap>=best) continue;
+                if (gap>=best || islandClearance(p)<2.7f) continue;
                 const float height=elevation(p.x,p.z);
                 if (height<=waterLevel+.48f && waterAt(p.x,p.z)) continue;
                 best=gap;

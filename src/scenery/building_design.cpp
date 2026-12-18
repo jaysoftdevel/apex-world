@@ -8,7 +8,38 @@ bool modernFacade(BuildingKind kind,unsigned seed) {
     return unsigned(random01(seed+18879u)*100.f)<variation[unsigned(kind)];
 }
 
+void ElevationPlan::assign(BuildingDesign& design,unsigned seed,bool urban,bool protectedRow) {
+    using Kind=BuildingKind;
+    using Skin=FacadeFamily;
+    const auto kind=design.kind;
+    const bool office=kind==Kind::Office,tower=kind==Kind::Tower;
+    const auto identity=seed^(design.facadeOrdinal*2654435761u);
+    const bool major=tower || office || (design.floors>=6 && (kind==Kind::Apartments || kind==Kind::Shop));
+    design.innerCityMajor=urban && major && !protectedRow;
+    if (tower || office || design.innerCityMajor) {
+        auto& ledger=balance[tower?0u:office?1u:2u];
+        // Pick a lead finish per pair. Reserve uninterrupted curtain walls for
+        // skyline landmarks, then balance them on lower sites of the same type.
+        const bool glass=design.height()>=200.f || !urban || ledger<0 ||
+                         (ledger==0 && random01(identity+221u)<.5f);
+        design.family=glass?Skin::Glass:Skin::Concrete;
+        if (design.innerCityMajor) ledger+=glass?1:-1;
+    } else if (protectedRow) design.family=Skin::Historic;
+    else if (kind==Kind::Workshop) design.family=Skin::Industrial;
+    else if (kind==Kind::House) design.family=Skin::Residential;
+    else {
+        const bool periodRoof=design.roof.form==RoofForm::Mansard;
+        const float chance=design.character==BuildingCharacter::Foundry?.44f:
+            design.character==BuildingCharacter::Terrace?.23f:urban?.075f:.20f;
+        const bool old=periodRoof || (design.roof.form!=RoofForm::Butterfly &&
+            random01(identity+413u)<chance);
+        design.family=old?Skin::Historic:Skin::Modern;
+    }
+}
+
 bool modernFacade(const BuildingDesign& design,unsigned seed) {
+    if (design.family==FacadeFamily::Historic) return false;
+    if (design.largeWindows() || design.family==FacadeFamily::Modern) return true;
     switch (design.roof.form) {
     case RoofForm::Butterfly: return true;
     case RoofForm::Saltbox:
@@ -29,19 +60,35 @@ BuildingFacadeAppearance buildingFacadeAppearance(const BuildingDesign& design,u
     key=(key^(key>>16u))*0x7feb352du;
     key=(key^(key>>15u))*0x846ca68bu;
     key^=key>>16u;
-    const auto kind=design.kind;
-    const auto group=kind==BuildingKind::House?FacadeGroup::Residential:
-        kind==BuildingKind::Workshop?FacadeGroup::Industrial:
-        kind==BuildingKind::Office || (kind==BuildingKind::Tower && layoutSeed%5u!=0u) ||
-        (kind!=BuildingKind::Tower && modernFacade(design,layoutSeed) && key%5u<2u)?
-            FacadeGroup::Office:FacadeGroup::Masonry;
-    const auto& styles=facadeMaterials[unsigned(group)];
-    const unsigned character=unsigned(design.character);
-    // Keep a recognisable family on each street while occasional buildings
-    // use a finish from a different era within the same material group.
-    const unsigned variant=character!=0u && key%5u!=0u?
-        character*5u+(key>>16u)%4u:(key>>16u);
-    const auto& finish=styles[variant%styles.size()];
+    using Skin=FacadeFamily;
+    const auto family=design.family;
+    const unsigned district=unsigned(design.character);
+    const unsigned variant=((key>>12u)+district*5u)%12u;
+    const auto choice=[&]() -> FacadeMaterial {
+        const auto& core=facadeMaterials[unsigned(FacadeGroup::District)];
+        const auto& home=facadeMaterials[unsigned(FacadeGroup::Residential)];
+        switch (family) {
+        case Skin::Glass: return core[variant%4u];
+        case Skin::Concrete: return core[4u+variant%4u];
+        case Skin::Historic:
+            return key%3u==0u?core[10]:facadeMaterials[unsigned(FacadeGroup::Masonry)][variant];
+        case Skin::Industrial:
+            return key%4u==0u?core[8]:facadeMaterials[unsigned(FacadeGroup::Industrial)][variant];
+        case Skin::Residential:
+            // The brick-arch asset belongs to period buildings only.
+            return variant==9u || key%4u==0u?core[9]:home[variant];
+        case Skin::Modern:
+            if (design.kind==BuildingKind::Rowhouse) return key%3u?core[9]:home[7];
+            if (key%5u<2u) return core[11];
+            if (key%5u==2u) return core[4u+variant%4u];
+            return facadeMaterials[unsigned(FacadeGroup::Office)][variant];
+        case Skin::Unassigned:
+            // Special buildings outside the parcel planner still get a safe finish.
+            return core[design.kind==BuildingKind::Workshop?8u:variant%4u];
+        }
+        return core[0];
+    };
+    const auto finish=choice();
     constexpr std::array mineral{
         Color{.87f,.82f,.72f,1},Color{.75f,.63f,.52f,1},Color{.62f,.70f,.69f,1},Color{.61f,.61f,.60f,1},
         Color{.86f,.76f,.67f,1},Color{.78f,.80f,.76f,1},Color{.67f,.66f,.59f,1},Color{.83f,.85f,.86f,1}
@@ -54,9 +101,15 @@ BuildingFacadeAppearance buildingFacadeAppearance(const BuildingDesign& design,u
         Color{.78f,.84f,.88f,1},Color{.66f,.73f,.80f,1},Color{.77f,.76f,.65f,1},Color{.56f,.67f,.70f,1},
         Color{.83f,.82f,.79f,1},Color{.67f,.77f,.76f,1},Color{.74f,.79f,.84f,1},Color{.81f,.76f,.71f,1}
     };
-    const auto& palette=group==FacadeGroup::Residential?paint:group==FacadeGroup::Masonry?mineral:metal;
+    const auto& palette=family==Skin::Residential?paint:family==Skin::Historic?mineral:metal;
     const auto tone=palette[(key>>8u)%palette.size()];
-    const float weight=group==FacadeGroup::Office?.24f:.36f;
+    if (design.largeWindows()) {
+        const float cool=family==Skin::Glass?.036f:.012f;
+        const float brightness=.92f+.113f*float(key&255u)/255.f;
+        const auto mix=[&](float v){return brightness*rf::mix(1.f,v,.29f);};
+        return {finish.finish,finish.cladding,{mix(tone.r)-cool,mix(tone.g),mix(tone.b)+cool,1},key};
+    }
+    const float weight=family==Skin::Modern?.51f:.36f;
     const float grade=rf::mix(.83f,1.10f,float(key&255u)/255.f);
     const auto& color=design.color;
     return {finish.finish,finish.cladding,{
@@ -102,19 +155,20 @@ bool slopedRoof(const RoofPlan& plan) {
 }
 
 int towerPodium(const BuildingDesign& design,unsigned seed) {
-    return std::clamp(design.floors/6+int(seed%4u),3,9);
+    return std::clamp(3+int(seed/997u%3u)+(design.floors>44?1:0),3,6);
 }
 
 std::array<TowerSection,3> towerSections(float w,float d,const BuildingDesign& design,int podium,unsigned seed) {
     const int height=design.floors-podium;
     const auto massing=towerMassing(seed);
-    const bool asymmetric=massing==TowerMassing::Prow || massing==TowerMassing::ChamferedSlab;
-    const bool stepped=asymmetric || massing==TowerMassing::Terrace || massing==TowerMassing::Wedge || (seed/31u)%3u!=0u;
-    const int crown=std::max(3,int(float(height)*rf::mix(.13f,.23f,random01(seed+5017u))));
-    const int middle=stepped?std::max(4,int(float(height-crown)*rf::mix(.24f,.45f,random01(seed+731u)))):0;
-    const float width=w*rf::mix(massing==TowerMassing::Blade?.78f:.70f,.84f,random01(seed+2711u));
-    const float depth=d*rf::mix(massing==TowerMassing::Blade?.52f:.69f,
-        massing==TowerMassing::Blade?.67f:.83f,random01(seed+1871u));
+    const bool blade=massing==TowerMassing::Blade || massing==TowerMassing::ChamferedSlab;
+    const bool curve=curvedTower(massing);
+    const bool shoulder=design.family==FacadeFamily::Concrete || massing==TowerMassing::Terrace;
+    const bool stepped=shoulder || seed/31u%4u!=0u;
+    const int crown=std::max(3,int(float(height)*rf::mix(.14f,.29f,random01(seed+5017u))));
+    const int middle=stepped?std::max(3,int(float(height-crown)*rf::mix(.31f,.64f,random01(seed+731u)))):0;
+    const float width=w*rf::mix(curve?.89f:.79f,.954f,random01(seed+2711u));
+    const float depth=d*rf::mix(blade?.59f:.76f,blade?.78f:.93f,random01(seed+1871u));
     const V3 first{(w-width)*(random01(seed+3719u)-.5f)*.60f,0,
         (d-depth)*(random01(seed+1070u)-.5f)*.68f};
     std::array<TowerSection,3> result{{
@@ -122,26 +176,18 @@ std::array<TowerSection,3> towerSections(float w,float d,const BuildingDesign& d
         {width,depth,podium+height-middle-crown,middle,first},
         {width,depth,podium+height-crown,crown,first}
     }};
-    const auto setBack=[&](TowerSection& section,const TowerSection& lower,unsigned key,float minWidth,float minDepth) {
-        if (asymmetric) {
-            // Contract about an interior point. Each upper footprint stays
-            // inside its supporting floor even at the angled prow.
-            const float ratio=rf::mix(.69f,.87f,random01(key+3389u));
-            const float x=massing==TowerMassing::Prow?-.06f:(seed%2u?.23f:-.23f);
-            const float z=massing==TowerMassing::Prow?-.26f:.11f;
-            section.width=lower.width*ratio;
-            section.depth=lower.depth*ratio;
-            section.offset=lower.offset+V3{x*lower.width,0.f,z*lower.depth}*(1.f-ratio);
-            return;
-        }
-        section.width=lower.width*rf::mix(minWidth,.89f,random01(key+3389u));
-        section.depth=lower.depth*rf::mix(minDepth,.91f,random01(key+5351u));
-        section.offset=lower.offset+V3{(lower.width-section.width)*(random01(key+931u)-.5f)*.81f,0,
-            (lower.depth-section.depth)*(random01(key+5917u)-.5f)*.81f};
+    const auto setBack=[&](TowerSection& section,const TowerSection& lower,unsigned key,bool cap) {
+        const float narrow=shoulder?(cap?.74f:.80f):curve?.90f:.866f;
+        const float ratio=rf::mix(narrow,shoulder?.90f:.977f,random01(key+3389u));
+        const float shift=seed%2u?.26f:-.26f;
+        const float x=massing==TowerMassing::Prow?-.04f:shift*(cap && blade?-1.f:1.f);
+        const float z=massing==TowerMassing::Prow?-.245f:.094f;
+        section.width=lower.width*ratio;
+        section.depth=lower.depth*ratio;
+        section.offset=lower.offset+V3{x*lower.width,0.f,z*lower.depth}*(1.f-ratio);
     };
-    if (stepped) setBack(result[1],result[0],seed+8921u,massing==TowerMassing::Wedge?.61f:.74f,.72f);
-    setBack(result[2],result[1],seed+3089u,massing==TowerMassing::Wedge?.51f:.65f,
-        massing==TowerMassing::Terrace?.55f:.62f);
+    if (stepped) setBack(result[1],result[0],seed+8921u,false);
+    setBack(result[2],result[1],seed+3089u,true);
     return result;
 }
 

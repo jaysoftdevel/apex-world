@@ -27,6 +27,9 @@ struct BuildingDesign {
     unsigned facadeOrdinal{};
     BuildingCharacter character=BuildingCharacter::Existing;
 
+    FacadeFamily family=FacadeFamily::Unassigned;
+    bool innerCityMajor{};
+    bool largeWindows() const { return family==FacadeFamily::Glass || family==FacadeFamily::Concrete; }
     float height() const { return base+floorHeight*float(floors); }
 };
 struct BuildingFacadeAppearance {
@@ -38,6 +41,11 @@ struct TowerSection {
     float width,depth;
     int start,floors;
     V3 offset;
+};
+// Group major buildings by use before balancing glazing and exposed concrete.
+struct ElevationPlan {
+    std::array<int,3> balance{};
+    void assign(BuildingDesign& design,unsigned seed,bool urban,bool protectedRow=false);
 };
 bool modernFacade(BuildingKind kind,unsigned seed);
 bool modernFacade(const BuildingDesign& design,unsigned seed);

@@ -215,6 +215,17 @@ CityLayout::CityLayout() : cells_(columns*rows) {
             if (clear || !road.curved()) break;
         }
     }
+    // These surveyed links bypass junctions 88, 106 and 150 without a
+    // connection. Sweep the entire pavement clear of the neighbouring circles
+    // before indexing and placing parcels, driveways and drainage.
+    const auto bypass=[&](unsigned from,unsigned to,float offset) {
+        auto& road=streets_[std::size_t(&streetBetween(from,to)-streets_.data())];
+        const V3 slope=road.side*(offset/(.3125f*road.chord));
+        road.align(road.direction+slope,road.direction-slope);
+    };
+    bypass(103,106,25.f);
+    bypass(88,89,31.f);
+    bypass(143,178,-20.f);
     for (unsigned id=0;id<streets_.size();++id) indexStreet(id);
     const auto setZone=[](Zone& zone,std::span<const survey::Point> area) {
         zone.bounds.lo=zone.bounds.hi=survey::worldPosition(area.front());
@@ -292,6 +303,7 @@ CityLayout::CityLayout() : cells_(columns*rows) {
     addAirportRoads(ashFord);
     addAirportTurnarounds();
     placeOuterFuelStops();
+    planIntersections();
     roadMarkings_=buildApproachMarkings(*this);
     for (const auto& section:highway_.sections()) {
         for (const auto& station:section.stations) {

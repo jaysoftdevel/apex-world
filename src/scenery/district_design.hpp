@@ -36,7 +36,7 @@ inline DistrictDesign districtDesign(const CityLayout& city,V3 position,bool ave
     }
     if (river<66.f)
         return {Character::Waterfront,{.70f,.80f,.82f,1},1.f,1.04f,3.6f};
-    if (core>.69f && (district==District::Civic || district==District::Eastbank))
+    if (core>.58f && (district==District::Civic || district==District::Eastbank || avenue))
         return {Character::Civic,{.81f,.83f,.80f,1},1.04f,1.06f,2.4f};
     if (avenue)
         return {Character::HighStreet,{.87f,.74f,.62f,1},.96f,1.05f,1.55f};
@@ -47,18 +47,20 @@ inline BuildingKind districtBuilding(BuildingCharacter character,float pick,floa
     using Kind=BuildingKind;
     switch (character) {
     case BuildingCharacter::Civic:
-        if (avenue && primary && pick<.15f*density) return Kind::Tower;
-        if (pick<.32f) return Kind::Office;
+        if (avenue && primary && pick<.215f*density) return Kind::Tower;
+        if (pick<.41f) return Kind::Office;
         if (pick<(avenue?.60f:.49f)) return Kind::Shop;
         return Kind::Apartments;
     case BuildingCharacter::HighStreet:
-        return pick<.47f?Kind::Shop:pick<.75f?Kind::Apartments:Kind::Rowhouse;
+        if (density>.46f && pick<.21f) return Kind::Office;
+        return pick<.44f?Kind::Shop:pick<.84f?Kind::Apartments:Kind::Rowhouse;
     case BuildingCharacter::Foundry:
         return pick<.35f?Kind::Workshop:pick<.54f?Kind::Shop:pick<.80f?Kind::Rowhouse:Kind::Apartments;
     case BuildingCharacter::Waterfront:
         return pick<.20f?Kind::Shop:pick<.34f?Kind::Office:pick<.83f?Kind::Apartments:Kind::Rowhouse;
     case BuildingCharacter::Terrace:
-        return pick<.56f?Kind::Rowhouse:pick<.91f?Kind::Apartments:Kind::Shop;
+        if (density>.60f && pick<.19f) return Kind::Office;
+        return pick<.39f?Kind::Rowhouse:pick<.88f?Kind::Apartments:Kind::Shop;
     default:
         return Kind::House;
     }

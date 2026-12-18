@@ -59,6 +59,7 @@ private:
 
 enum class SignalAspect { Red, Amber, Green, Dark };
 SignalAspect signalAspect(double seconds,unsigned junction,bool alternate);
+SignalAspect signalAspect(double seconds,unsigned junction,unsigned stage,unsigned stages);
 bool signalFlashes(const WeatherFrame&,bool overnightFlash);
 SignalAspect signalAspect(const WeatherFrame&,unsigned junction,bool alternate,bool overnightFlash);
 

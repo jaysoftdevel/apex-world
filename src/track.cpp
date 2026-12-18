@@ -121,7 +121,7 @@ void Track::buildStreetCourse() {
     const auto& city=cityLayout();
     const auto route=city.route(venue);
     const std::size_t n=route.size();
-    struct Corner { V3 entry, center, exit; float trim; };
+    struct Corner { V3 entry, center, exit; float trim; const CityJunction* circle{}; };
     std::vector<Corner> corners;
     corners.reserve(n);
     const auto onStreet=[](const CityStreet& road,unsigned from,float distance) {
@@ -139,8 +139,9 @@ void Track::buildStreetCourse() {
         halfWidth_=std::min(halfWidth_,outgoing.halfWidth);
         const auto& node=city.junctions()[id];
         const V3 p=node.position;
-        const float r=std::min(node.radius*.95f,std::min(incoming.length,outgoing.length)*.27f);
-        corners.push_back({onStreet(incoming,id,r),p,onStreet(outgoing,id,r),r});
+        const float r=node.islandRadius>0.f?std::min(node.radius*1.08f,std::min(incoming.length,outgoing.length)*.46f):
+            std::min(node.radius*.95f,std::min(incoming.length,outgoing.length)*.27f);
+        corners.push_back({onStreet(incoming,id,r),p,onStreet(outgoing,id,r),r,node.islandRadius>0.f?&node:nullptr});
     }
     const auto push=[&](V3 p) {
         p.y=city.elevation(p.x,p.z);
@@ -157,6 +158,10 @@ void Track::buildStreetCourse() {
             push(onStreet(road,from,rf::mix(start,end,float(i)/float(steps))));
     };
     const auto curve=[&](const Corner& turn) {
+        if (turn.circle) {
+            for (const auto p:turn.circle->circulation(turn.entry,turn.exit)) push(p);
+            return;
+        }
         for (int i=1;i<=9;++i) {
             const float t=float(i)/9.f;
             push(rf::mix(rf::mix(turn.entry,turn.center,t),rf::mix(turn.center,turn.exit,t),t));
@@ -335,7 +340,24 @@ V3 Track::lane(float s,float offset,float raise) const {
     if (motorway_) {
         const auto deck=cityLayout().highway().contact(position+V3{0,.23f,0},.20f);
         position.y=(deck && (mixedCourse() || deck->section==*motorway_)?deck->height:point.position.y)+raise;
-    } else position.y=elevation(position.x,position.z)+raise;
+    } else {
+        const auto& city=cityLayout();
+        // An island pinches the usable width. Limit a requested lateral lane
+        // locally, retaining the full width and passing room on the straights.
+        if (std::abs(offset)>.05f && city.islandClearance(point.position)<16.f) {
+            const auto open=[&](V3 p){return city.islandClearance(p)>.37f && city.roadClearance(p)<-.38f;};
+            if (!open(position)) {
+                float low=0.f,high=1.f;
+                for (int i=0;i<8;++i) {
+                    const float t=(low+high)*.5f;
+                    if (open(point.position+point.side*(offset*t))) low=t;
+                    else high=t;
+                }
+                position=point.position+point.side*(offset*low);
+            }
+        }
+        position.y=elevation(position.x,position.z)+raise;
+    }
     return position;
 }
 Projection Track::project(V3 position) const {

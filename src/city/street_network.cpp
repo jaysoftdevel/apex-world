@@ -658,7 +658,21 @@ void CityLayout::addFrontageStreets() {
                     streets_[i].circuit==CircuitSection::None;
             });
     };
+    // Give each new street a viable block on either side. Reject sliver
+    // parcels caused by a second, nearly parallel approach at the same node.
+    const auto opening=[&](unsigned end,V3 path) {
+        float nearest=-1.f;
+        const auto axis=rf::normalized(V3{path.x,0.f,path.z});
+        if (end!=noJunction) for (auto i:junctions_[end].streets) {
+            const auto& road=streets_[i];
+            const bool first=road.junctions[0]==end;
+            const auto arm=road.heading(first?0.f:road.length,first);
+            nearest=std::max(nearest,rf::dot(arm,axis));
+        }
+        return nearest;
+    };
     const auto clearAlignment=[&](V3 from,V3 to,bool outskirts,unsigned start,unsigned end) {
+        if (!outskirts && std::max(opening(start,to-from),opening(end,from-to))>.585f) return false;
         const float span=rf::flatDistance(from,to);
         if (span<45.f || span>280.f || std::abs(from.y-to.y)>span*.075f) return false;
         const unsigned samples=unsigned(std::ceil(span/5.f));
@@ -682,6 +696,13 @@ void CityLayout::addFrontageStreets() {
         for (float station:{.23f,.40f,.60f,.77f}) for (float sign:{-1.f,1.f}) {
             const auto p=rf::mix(from,to,station)+side*(sign*(outskirts?20.f:22.f));
             const auto use=landUse(p);
+            if (!outskirts) {
+                // Both far corners of a 14 by 16 metre lot must be buildable.
+                const V3 end=rf::normalized(v)*7.f;
+                const auto back=p+side*(sign*8.f);
+                if (sidewalkClearance(back-end)<2.2f || sidewalkClearance(back+end)<2.2f ||
+                    occupiesService(back,8.f) || highway_.reserves(back,8.f)) continue;
+            }
             if (insideBeltway(p)!=outskirts && use!=LandUse::Civic && use!=LandUse::Orchard && sidewalkClearance(p)>10.f &&
                 waterDistance(p.x,p.z)>13.f && !highway_.reserves(p,12.f) && !occupiesService(p,6.f))
                 ++usable;
@@ -712,7 +733,8 @@ void CityLayout::addFrontageStreets() {
             if (length<54.f || length>(outskirts?275.f:190.f) || sidewalkClearance(center)<19.f) continue;
             const unsigned rooms=usableFrontage(from,to,outskirts);
             if (rooms>=4u)
-                links.push_back({start,end,districtFor(center,outskirts),float(rooms)+length*.014f});
+                links.push_back({start,end,districtFor(center,outskirts),float(rooms)+length*.014f-
+                    (outskirts?0.f:std::max(opening(start,to-from),opening(end,from-to))*1.65f)});
         }
     }
     std::stable_sort(links.begin(),links.end(),[](const Link& a,const Link& b) { return a.score>b.score; });

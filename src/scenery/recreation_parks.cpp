@@ -1,6 +1,7 @@
 #include "parcels.hpp"
 #include "district_design.hpp"
 #include "props.hpp"
+#include "sign_atlas.hpp"
 #include "vegetation.hpp"
 
 namespace relay::scenery {
@@ -66,7 +67,7 @@ void recreationPark(Art& a,const CityLayout& city,const Parcel& plot,unsigned se
     const Color green{.71f,.88f,.66f,1},gravel{.81f,.79f,.70f,1};
     const Color stone{.79f,.80f,.76f,1};
     if (visuals) {
-        surface(plaza?PromenadeFlags:Lawn,-halfWidth,halfWidth,-halfDepth,halfDepth,plaza?stone:green);
+        surface(plaza?PlazaTerrazzo:Lawn,-halfWidth,halfWidth,-halfDepth,halfDepth,plaza?stone:green);
         const auto path=waterfront?Boardwalk:plaza?PromenadeSetts:ParkGravel;
         surface(path,-.95f,.95f,commonDepth*.57f,halfDepth+.09f,gravel,.049f);
         surface(path,-commonWidth,commonWidth,
@@ -132,6 +133,12 @@ void recreationPark(Art& a,const CityLayout& city,const Parcel& plot,unsigned se
                 } else pavementBench(a,{},0.f,wood);
             });
         }
+    }
+    if (physics && plaza) {
+        const float width=std::min(5.1f,halfWidth-3.1f);
+        const auto point=ground(-.57f*halfWidth,halfDepth-1.6f,1.21f+width*.25f);
+        plazaDisplay(a,point,plot.front,width,seed/4u,false);
+        a.flush(SceneryLayer::PublicSpace);
     }
     if (physics && !pocket && halfWidth>5.6f) {
         const float offset=std::max(commonWidth+.9f,halfWidth-2.4f);

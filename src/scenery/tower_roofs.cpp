@@ -113,7 +113,7 @@ void buildSlopedRoof(Art& a,float w,float d,float h,Finish wall,Color coat,unsig
     a.beam(tile,at(ridge,peak,-spine),at(ridge,peak,spine),.20f,.124f,slate);
     const float chimneyX=std::copysign(half*.45f,plan.offset);
     const V3 chimney=at(chimneyX,peak*.65f,-spine*.36f);
-    a.cube(Brick,chimney+V3{0,.47f,0},{.69f,1.85f,.74f},colored(coat,.93f));
+    a.cube(wall==SootBrick || wall==CreamBrick || wall==RedBrick?Brick:AnodizedTrim,chimney+V3{0,.47f,0},{.69f,1.85f,.74f},colored(coat,.93f));
     a.cube(FoundryStone,chimney+V3{0,1.41f,0},{.84f,.13f,.87f});
 }
 
@@ -160,14 +160,14 @@ void towerShaft(Art& a,float w,float d,const BuildingDesign& design,int podium,u
     const float floor=design.floorHeight;
     const auto massing=towerMassing(seed);
     const auto outline=towerOutline(massing);
-    const bool stone=seed%5u==0u;
+    const bool stone=design.family==FacadeFamily::Concrete;
     const auto appearance=buildingFacadeAppearance(design,seed);
-    const auto frame=stone?FoundryStone:TowerBand;
+    const auto frame=stone?HonedConcrete:appearance.atlas==FacadeAurum?ChampagneAlloy:TowerBand;
     // Glazing grades retain a light tint. The sun and environment provide the dominant color.
     const auto palette=std::array<Color,5>{{{.70f,.76f,.82f,1},{.69f,.76f,.75f,1},
         {.73f,.76f,.79f,1},{.78f,.74f,.68f,1},{.62f,.68f,.75f,1}}};
     const auto glaze=palette[seed/37u%palette.size()];
-    const float tint=stone?.63f:.91f;
+    const float tint=stone?.11f:.17f;
     const Color coat{rf::mix(appearance.color.r,glaze.r,tint),rf::mix(appearance.color.g,glaze.g,tint),
         rf::mix(appearance.color.b,glaze.b,tint),1.f};
     const Color metal=stone?Color{.83f,.81f,.76f,1}:Color{.64f,.69f,.72f,1};
@@ -192,7 +192,7 @@ void towerShaft(Art& a,float w,float d,const BuildingDesign& design,int podium,u
             };
             const V3 face=left+edge*.5f-V3{0,bottom,0};
             const bool major=span>=std::min(width,depth)*.45f;
-            const int bays=std::max(1,int(std::round(span/(stone?3.08f:2.91f))));
+            const int bays=std::max(1,int(std::round(span/(stone?4.12f:3.34f))));
             const auto atlas=appearance.atlas;
             const unsigned faceSeed=appearance.seed+unsigned(side)*43117u;
             const FacadeUV uv(atlas,faceSeed,unsigned(first));
@@ -326,7 +326,25 @@ void towerShaft(Art& a,float w,float d,const BuildingDesign& design,int podium,u
         a.pipe(WeatheredMetal,std::array{duct+V3{.16f,0,-depth*.15f},duct+V3{0,.03f,-depth*.12f},
             duct+V3{0,.03f,depth*.105f},duct+V3{.17f,.27f,depth*.15f}},.174f,zinc);
     }
-    if (massing==TowerMassing::SplitCrown) {
+    if (sweptRoof(massing)) {
+        const auto at=[&](TowerCorner p,float y){return summit+V3{p.x*crown.width*.92f,h+y,p.z*crown.depth*.92f};};
+        for (std::size_t k=0;k<outline.size();++k) {
+            const auto start=outline[k],end=outline[(k+1u)%outline.size()];
+            const auto l=at(start,.18f),r=at(end,.18f);
+            const auto p=at(start,roofRise(massing,start)),q=at(end,roofRise(massing,end));
+            const auto normal=rf::normalized(rf::cross(r-l,{0,1,0}));
+            a.bucket[SilkSpandrel].quad(l,r,q,p,glaze,normal);
+            a.bucket[OxidizedZinc].triangle(at({},roofRise(massing,{})),p,q,metal,{0,1,0});
+            const auto strips=unsigned(std::ceil(rf::flatDistance(l,r)/2.1f));
+            for (unsigned strip=0;strip<strips;++strip) {
+                const float t=float(strip)/float(strips);
+                a.beam(ChampagneAlloy,rf::mix(l,r,t),rf::mix(p,q,t),.14f,.17f,metal);
+            }
+            a.beam(AnodizedTrim,p,q,.23f,.24f,metal);
+            const V3 offset=normal*.096f-V3{0,.31f,0};
+            a.beam(stone?WarmDiffuser:CoolDiffuser,p+offset,q+offset,.098f,.12f,{.9f,.96f,1,1});
+        }
+    } else if (massing==TowerMassing::SplitCrown) {
         for (float side:{-1.f,1.f}) {
             const float rise=side<0.f?7.8f:10.1f;
             const V3 core=summit+V3{side*width*.204f,h+rise*.5f+.31f,0};

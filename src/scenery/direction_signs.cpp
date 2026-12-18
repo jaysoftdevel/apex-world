@@ -5,6 +5,7 @@
 
 #include <cstdio>
 #include <queue>
+#include <map>
 #include <limits>
 
 namespace relay::scenery {
@@ -175,6 +176,39 @@ void advanceDirectionSigns(Art& art,const CityLayout& city) {
     for (const auto& landmark:city.destinationSites())
         if (outerLandmark(landmark.kind)) add(landmark.name,landmark.approach,false,true);
     constexpr float width=3.12f;
+    // Index tall roadside objects just once. A vacant spot for the feet of
+    // a board can still put a palm trunk in front of its lettering.
+    constexpr float cellSize=32.f;
+    struct Screen { V3 position; float radius,halfHeight; };
+    std::map<std::pair<int,int>,std::vector<Screen>> screens;
+    const auto cell=[](float x){ return int(std::floor(x/cellSize)); };
+    for (const auto& item:art.art.obstacles) {
+        const auto half=item.halfExtent;
+        if (half.y<.71f || std::max(half.x,half.z)>2.6f) continue;
+        screens[{cell(item.position.x),cell(item.position.z)}].push_back(
+            {item.position,std::hypot(half.x,half.z),half.y});
+    }
+    const auto visible=[&](V3 foot,V3 normal,V3 right,V3 driver) {
+        const auto d=driver-foot;
+        const float reach=rf::dot(d,normal);
+        if (reach<5.f) return false;
+        const float side=rf::dot(d,right);
+        for (int x=cell(foot.x)-1;x<=cell(foot.x)+1;++x)
+            for (int z=cell(foot.z)-1;z<=cell(foot.z)+1;++z) {
+                const auto group=screens.find({x,z});
+                if (group==screens.end()) continue;
+                for (const auto& hazard:group->second) {
+                    const auto delta=hazard.position-foot;
+                    const float t=rf::dot(delta,normal)/reach;
+                    if (t<=0.f || t>=1.f) continue;
+                    if (std::abs(rf::dot(delta,right)-t*side)>hazard.radius+width*.50f*(1.f-t)+.18f) continue;
+                    if (delta.y+hazard.halfHeight<rf::mix(2.40f,d.y+1.23f,t) ||
+                        delta.y-hazard.halfHeight>rf::mix(4.20f,d.y+2.10f,t)) continue;
+                    return false;
+                }
+            }
+        return true;
+    };
     struct Direction {
         float rank;
         unsigned branch;
@@ -198,9 +232,10 @@ void advanceDirectionSigns(Art& art,const CityLayout& city) {
             const bool avenue=approach.kind==StreetKind::Avenue;
             const bool forward=approach.junctions[1]==junction;
             const auto& entrance=entranceDirections[street][forward];
-            const float guideRange=avenue || approach.kind==StreetKind::Bridge?1250.f:780.f;
+            const float guideRange=avenue || approach.kind==StreetKind::Bridge?1600.f:1000.f;
             const bool nearbyEntrance=entrance && entrance->distance<=guideRange;
-            if (approach.rampDirection || approach.kind==StreetKind::Drag ||
+            if ((approach.travelDirection() && forward!=(approach.travelDirection()>0)) ||
+                approach.rampDirection || approach.kind==StreetKind::Drag ||
                 (!avenue && !interchange && !suburban && !nearbyService && !(nearbyEntrance && approach.length>=90.f))) continue;
             const auto from=approach.junctions[forward?0u:1u];
             const float available=approach.length-junctions[from].radius-13.f;
@@ -217,7 +252,8 @@ void advanceDirectionSigns(Art& art,const CityLayout& city) {
                 if (journey<1.6f || journey>(place.service?32.f:suburban?142.f:105.f)) continue;
                 for (const auto branch:node.streets) {
                     const auto& road=roads[branch];
-                    if (branch==street || road.rampDirection || road.kind==StreetKind::Drag) continue;
+                    if (branch==street || road.rampDirection || road.kind==StreetKind::Drag ||
+                        (road.travelDirection() && (road.junctions[0]==junction)!=(road.travelDirection()>0))) continue;
                     const bool departs=road.junctions[0]==junction;
                     const auto other=road.junctions[departs?1u:0u];
                     float travel=road.length/guideSpeed(road.kind)+place.travel[other];
@@ -229,7 +265,8 @@ void advanceDirectionSigns(Art& art,const CityLayout& city) {
             }
             if (suburban || nearbyService) for (const auto branch:node.streets) {
                 const auto& road=roads[branch];
-                if (branch==street || road.rampDirection || road.kind==StreetKind::Drag || road.name.empty()) continue;
+                if (branch==street || road.rampDirection || road.kind==StreetKind::Drag || road.name.empty() ||
+                    (road.travelDirection() && (road.junctions[0]==junction)!=(road.travelDirection()>0))) continue;
                 if (road.name==approach.name && road.kind!=StreetKind::Avenue) continue;
                 options.push_back({200.f-road.length*.035f,branch,road.name});
             }
@@ -252,6 +289,10 @@ void advanceDirectionSigns(Art& art,const CityLayout& city) {
                 const auto normal=approach.heading(station,forward)*-1.f;
                 const auto right=rf::cross(V3{0,1,0},normal);
                 const float verge=approach.vergeWidth(station,side);
+                const auto eye=[&](float range) {
+                    const auto s=std::clamp(station-side*range,0.f,approach.length);
+                    return approach.at(s,approach.laneCenter(forward,approach.lanesPerDirection()-1u));
+                };
                 bool installed=false;
                 for (const float setback:{.45f,1.30f,2.50f,3.65f}) {
                     auto foot=approach.at(station,side*(approach.halfWidth+std::max(3.1f,verge+setback)));
@@ -263,10 +304,12 @@ void advanceDirectionSigns(Art& art,const CityLayout& city) {
                         const auto point=foot+right*x;
                         return !city.highway().reserves(point,.65f) && streetFixtureFits(art,city,point,.38f);
                     };
+                    if (nearbyEntrance && (!visible(foot,normal,right,eye(14.f)) ||
+                        !visible(foot,normal,right,eye(26.f)))) continue;
                     if (!clear(-width*.54f) || !clear(0.f) || !clear(width*.54f)) continue;
                     foot.y=city.elevation(foot.x,foot.z);
                     const V3 up{0,1,0};
-                    const float height=directions==2u?1.40f:1.04f;
+                    const float height=(directions==2u?1.40f:1.04f)+(nearbyEntrance?.36f:0.f);
                     const auto center=foot+up*(2.45f+height*.50f);
                     art.flush();
                     float bottom=foot.y;
@@ -298,8 +341,11 @@ void advanceDirectionSigns(Art& art,const CityLayout& city) {
                         advertisesService|=service;
                     }
                     const auto distance=metricSignDistance(advance);
-                    const auto footer=selected[0].entrance!=~0u?"MOTORWAY  "+distance:distance;
-                    signText(art,panel,footer,0.f,-height*.35f,.129f,SignBlack);
+                    if (nearbyEntrance) {
+                        const auto remaining=metricSignDistance(advance+entrance->distance);
+                        signRectangle(art,panel,RouteBlue,0.f,-height*.343f,width-.25f,.365f);
+                        signText(art,panel,"MOTORWAY  "+remaining,0.f,-height*.343f,.185f,SignWhite);
+                    } else signText(art,panel,distance,0.f,-height*.35f,.129f,SignBlack);
                     art.art.advanceSigns.push_back({foot,normal,advance,street,junction,
                         {selected[0].branch,selected[1].branch},directions,advertisesService,selected[0].entrance});
                     ++art.art.streetSigns;
