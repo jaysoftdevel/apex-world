@@ -138,56 +138,6 @@ void curbInlet(Art& a,const CityLayout& city,const CityStreet& street,float stat
     }
 }
 
-void utilityCovers(Art& art,const CityLayout& city) {
-    const V3 up{0,1,0};
-    for (unsigned id=0;id<city.streets().size();++id) {
-        const auto& road=city.streets()[id];
-        const bool avenue=road.kind==StreetKind::Avenue;
-        if ((!avenue && road.kind!=StreetKind::Local) || road.rampDirection || road.length<52.f ||
-            id%(avenue?2u:5u)!=0u) continue;
-        const float first=city.junctions()[road.junctions[0]].radius+11.f;
-        const float last=road.length-city.junctions()[road.junctions[1]].radius-11.f;
-        if (last-first<12.f) continue;
-        const unsigned seed=id*11491u+9u;
-        const float station=rf::mix(first,last,rf::mix(.27f,.73f,random01(seed)));
-        const float side=seed%2u?1.f:-1.f;
-        const float lateral=road.laneCenter(side>0.f,0)+side*.36f;
-        if (!markingAreaFits(city,id,station-.67f,station+.67f,lateral-.68f,lateral+.68f)) continue;
-        const auto center=road.at(station,lateral);
-        if (city.landUse(center)!=LandUse::City || city.highway().reserves(center,.72f)) continue;
-        const auto direction=road.heading(station,true),right=road.lateral(station);
-        const auto surface=[&](V3 p,float lift) {
-            p.y=art.pavingGrid.elevation(city,p)+lift;
-            return p;
-        };
-        const auto point=[&](float angle,float radius,float lift) {
-            return surface(center+direction*(std::cos(angle)*radius)+right*(std::sin(angle)*radius),lift);
-        };
-        constexpr unsigned sides=16;
-        const Color iron{.66f,.66f,.62f,1},rim{.87f,.82f,.72f,1},seal{.48f,.44f,.38f,1};
-        const float profile=random01(seed+71u)*rf::pi;
-        const V3 hub=surface(center,.036f);
-        for (unsigned i=0;i<sides;++i) {
-            const auto angle=[&](unsigned edge) { return profile+2.f*rf::pi*float(edge%sides)/float(sides); };
-            const float a=angle(i),b=angle(i+1u);
-            const float outer=.48f+.062f*random01(seed+i*113u);
-            const float next=.48f+.062f*random01(seed+((i+1u)%sides)*113u);
-            art.bucket[Tar].quad(point(a,outer,.020f),point(b,next,.020f),point(b,.375f,.025f),point(a,.375f,.025f),seal,up);
-            art.bucket[CastIron].quad(point(a,.375f,.025f),point(b,.375f,.025f),point(b,.328f,.036f),point(a,.328f,.036f),
-                colored(rim,.80f+.21f*random01(seed+i*163u)),up);
-            art.bucket[CastIron].triangle(hub,point(a,.328f,.036f),point(b,.328f,.036f),
-                colored(iron,.97f+.06f*random01(seed+i*19u)),up);
-        }
-        for (const float end:{-.229f,.229f}) {
-            const auto hole=surface(center+direction*end,.038f);
-            art.bucket[Charcoal].quad(hole-right*.046f-direction*.012f,hole+right*.046f-direction*.012f,
-                hole+right*.046f+direction*.012f,hole-right*.046f+direction*.012f,{.52f,.49f,.43f,1},up);
-        }
-        ++art.art.utilityCovers;
-        art.flush(SceneryLayer::SurfaceDetail);
-    }
-}
-
 void bridgeJoint(Art& a,const CityLayout& city,const CityStreet& street,float station) {
     const auto at=[&](float across,float offset,float lift) {
         auto p=street.at(station+offset,across);

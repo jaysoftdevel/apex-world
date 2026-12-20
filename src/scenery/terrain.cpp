@@ -12,9 +12,9 @@
 namespace relay::scenery {
 
 void uploadTerrainSurface(Art& art,TerrainSurface& surface) {
-    const bool repair=surface.finish==RoadRepair;
+    const bool repair=surface.finish==RoadRepair || surface.finish==StreetInlay;
     art.upload(surface.vertices,surface.finish,repair?SceneryLayer::SurfaceDetail:SceneryLayer::Main,
-        surface.low,surface.high,!repair,~0u,&surface.indexed);
+        surface.low,surface.high,surface.finish!=RoadRepair,~0u,&surface.indexed);
     if (surface.fineVertices.empty()) return;
 
     auto& batch=art.art.batches.back();
@@ -52,7 +52,7 @@ void terrain(Art& art,const CityLayout& city) {
         float road,verge,kerb;
         float polished{},rural{},bridgeEdge{};
         const CityStreet* bridge{};
-        float shelter{},forecourt{};
+        float shelter{},forecourt{},surfaceAge{};
     };
     struct CachedSample { Sample point; bool ready{}; };
     constexpr int sideSamples=cells*finest+1;
@@ -71,6 +71,7 @@ void terrain(Art& art,const CityLayout& city) {
         return std::clamp(int(std::floor((p-origin)/span)),0,count-1);
     };
     for (const auto& repair:planAsphaltRepairs(city)) {
+        if (repair.manhole()) ++art.art.utilityCovers;
         const int west=tileAt(repair.low.x,x0,cells*dx,tilesX),east=tileAt(repair.high.x,x0,cells*dx,tilesX);
         const int south=tileAt(repair.low.z,z0,cells*dz,tilesZ),north=tileAt(repair.high.z,z0,cells*dz,tilesZ);
         for (int z=south;z<=north;++z) for (int x=west;x<=east;++x)
@@ -173,6 +174,14 @@ void terrain(Art& art,const CityLayout& city) {
                     const float runningLane=smooth((laneSpace-std::abs(offset))/.85f);
                     const float laneOffset=road.rampDirection?offset:std::abs(offset)-width*.5f;
                     result.polished=join*runningLane*asphaltTireWear(laneOffset,width);
+                    // The same street gets the same mix on both sides of a streaming
+                    // boundary. Blend back to the common surface at junction mouths.
+                    const auto seed=road.junctions[0]*2654435761u ^ road.junctions[1]*2246822519u;
+                    const bool fresh=road.airportExpress || road.rampDirection ||
+                        road.circuit!=CircuitSection::None || road.kind==StreetKind::Drag;
+                    const float age=fresh?-.10f:road.kind==StreetKind::Orchard?.09f:
+                        road.kind==StreetKind::Avenue?-.035f:.015f;
+                    result.surfaceAge=join*(age+.13f*(random01(seed)-.5f));
                 }
             }
             return result;
@@ -189,7 +198,8 @@ void terrain(Art& art,const CityLayout& city) {
             return Sample{rf::mix(a.p,b.p,t),rf::normalized(rf::mix(a.normal,b.normal,t)),
                 rf::mix(a.road,b.road,t),rf::mix(a.verge,b.verge,t),rf::mix(a.kerb,b.kerb,t),
                 rf::mix(a.polished,b.polished,t),rf::mix(a.rural,b.rural,t),
-                rf::mix(a.bridgeEdge,b.bridgeEdge,t),bridge,rf::mix(a.shelter,b.shelter,t),rf::mix(a.forecourt,b.forecourt,t)};
+                rf::mix(a.bridgeEdge,b.bridgeEdge,t),bridge,rf::mix(a.shelter,b.shelter,t),rf::mix(a.forecourt,b.forecourt,t),
+                rf::mix(a.surfaceAge,b.surfaceAge,t)};
         };
         struct Polygon {
             std::array<Sample,10> points{};
@@ -245,7 +255,7 @@ void terrain(Art& art,const CityLayout& city) {
                 const auto uv=asphaltUV(s.p);
                 const float shoulder=1.f-smooth(-s.road/2.6f);
                 const float drainage=(1.f-smooth(-s.road/.95f))*smooth(-s.kerb/.36f)*(1.f-.92f*s.rural);
-                auto road=asphaltFinish(s.p,s.polished,shoulder,s.rural,drainage);
+                auto road=asphaltFinish(s.p,s.polished,shoulder,s.rural,drainage,s.surfaceAge);
                 // Keep low-angle side light and suppress wet collection in the rain shadow.
                 road.r*=1.f-.61f*s.shelter;
                 road.g*=1.f-.54f*s.shelter;
@@ -308,7 +318,7 @@ void terrain(Art& art,const CityLayout& city) {
             (use==LandUse::Meadow || use==LandUse::Airport)?MeadowSoil:Ground;
         const bool urban=use==LandUse::City || use==LandUse::Civic;
         const bool terrainLod=full && (shore<78.f || (urban && city.sidewalkClearance(mid)<72.f));
-        const auto triangle=[&](const Sample& a,const Sample& b,const Sample& c,bool canRefine) {
+        const auto cutTriangle=[&](const Sample& a,const Sample& b,const Sample& c,bool canRefine) {
             const auto mid=(a.p+b.p+c.p)/3.f;
             const auto emit=[&](Finish finish,const Polygon& poly,bool refine=false,const CityPaving* curbFrame=nullptr) {
                 if (poly.count<3) return;
@@ -412,6 +422,44 @@ void terrain(Art& art,const CityLayout& city) {
             }
             classify(Polygon{{a,b,c},3});
         };
+        // A straight cut through a long terrain triangle can turn a rounded
+        // junction into a series of chords. Split only edges where the actual
+        // pavement differs from the chord. The decision depends solely on the
+        // two endpoints, including where two independently loaded tiles meet.
+        const auto triangle=[&](const Sample& a,const Sample& b,const Sample& c,bool canRefine) {
+            const auto bend=[&](const Sample& p,const Sample& q) {
+                if (p.bridge || q.bridge || std::min(p.road,q.road)>.96f ||
+                    std::max(p.road,q.road)<-.46f) return false;
+                const auto delta=p.p-q.p;
+                if (delta.x*delta.x+delta.z*delta.z>20.f) return false;
+                const auto mid=(p.p+q.p)*.5f;
+                const auto actual=city.paving(mid.x,mid.z);
+                return std::abs(actual.road-.5f*(p.road+q.road))>.048f &&
+                    actual.road>-1.6f && actual.road<1.6f;
+            };
+            const bool ab=bend(a,b),bc=bend(b,c),ca=bend(c,a);
+            if (!(ab||bc||ca)) {
+                cutTriangle(a,b,c,canRefine);
+                return;
+            }
+            const auto split=[&](const Sample& p,const Sample& q,const Sample& apex) {
+                const auto point=(p.p+q.p)*.5f;
+                const auto half=sample(point.x,point.z);
+                cutTriangle(p,half,apex,false);
+                cutTriangle(half,q,apex,false);
+            };
+            if (int(ab)+int(bc)+int(ca)==1) {
+                if (ab) split(a,b,c);
+                else if (bc) split(b,c,a);
+                else split(c,a,b);
+                return;
+            }
+            const auto center=(a.p+b.p+c.p)/3.f;
+            const auto hub=sample(center.x,center.z);
+            if (ab) split(a,b,hub); else cutTriangle(a,b,hub,false);
+            if (bc) split(b,c,hub); else cutTriangle(b,c,hub,false);
+            if (ca) split(c,a,hub); else cutTriangle(c,a,hub,false);
+        };
         const auto cellIndex=[](int column,int row) {
             return std::size_t(row*(finest+1)+column);
         };
@@ -463,8 +511,11 @@ void terrain(Art& art,const CityLayout& city) {
         }
         if (!emitGeometry) return tile;
 
-        for (const auto& repair:samples->repairs[tile.tile])
-            projectAsphaltRepair(surfaces[RoadRepair],surfaces[CityAsphalt],repair);
+        for (const auto& repair:samples->repairs[tile.tile]) {
+            // The distant fallback needs no second copy of near-only geometry.
+            if (repair.inlay() && !full) continue;
+            projectAsphaltRepair(surfaces[repair.inlay()?StreetInlay:RoadRepair],surfaces[CityAsphalt],repair);
+        }
         const auto build=[&](Finish finish) {
             auto& mesh=surfaces[finish];
             if (mesh.empty()) return;

@@ -85,7 +85,7 @@ void ringArrow(Art& art,const Vertex& vertex,float angle,float radius) {
 }
 } // namespace
 
-void roundaboutGarden(Art& art,const CityLayout& city,V3 center,float radius,unsigned seed) {
+void roundaboutGarden(Art& art,const CityLayout& city,const IslandPlants& plants,V3 center,float radius,unsigned seed) {
     const unsigned blocks=std::max(32u,8u*unsigned(std::ceil(radius*1.25f)));
     const float apron=std::clamp(radius*.22f,.62f,.96f);
     const float repeats=std::round(2.f*rf::pi*(radius+apron*.5f)/(apron*2.6f));
@@ -96,27 +96,39 @@ void roundaboutGarden(Art& art,const CityLayout& city,V3 center,float radius,uns
     const auto spoke=[](float angle) {return V3{std::cos(angle),0,std::sin(angle)};};
     const auto point=[&](float angle,float r,float y){return ground(center+spoke(angle)*r,y);};
     const Color lawn=seed%2u?Color{.55f,.78f,.42f,1}:Color{.72f,.81f,.46f,1};
-    const auto crown=ground(center,.28f);
+    // A drive-over apron with a low, gently crowned planting bed.
+    const auto crown=ground(center,.086f);
+    const float rotation=6.2831853f*random01(seed*2819u);
+    const auto bed=[&](float a) {
+        return .72f+.085f*std::cos(a*3.f+rotation)+.055f*std::sin(a*5.f-rotation);
+    };
     for (unsigned i=0;i<blocks;++i) {
         const float a=2.f*rf::pi*float(i)/float(blocks),b=2.f*rf::pi*float(i+1u)/float(blocks);
-        const auto kerb=point(a,radius,.12f),next=point(b,radius,.12f);
-        const auto side=next-kerb;
-        // The beds are set into the raised turf. Follow the height of the
-        // surveyed ground, including on sloped and crowned approaches.
         const auto turf=[&](float angle,float fraction,Color shade) {
-            return surfaceVertex(point(angle,radius*fraction,.28f-.16f*fraction),shade);
+            return surfaceVertex(point(angle,radius*fraction,.086f-.05f*fraction*fraction),shade);
         };
-        const float inner=.23f,outer=.53f;
-        const Color mulch{.84f,.72f,.60f,1};
-        art.bucket[Lawn].triangle(crown,turf(b,inner,lawn).p,turf(a,inner,lawn).p,lawn,skyward);
-        art.bucket[YardMulch].smoothQuad(turf(a,inner,mulch),turf(b,inner,mulch),turf(b,outer,mulch),turf(a,outer,mulch));
-        art.bucket[Lawn].smoothQuad(turf(a,outer,lawn),turf(b,outer,lawn),turf(b,1.f,lawn),turf(a,1.f,lawn));
-        const auto color=i%4u==0u?Color{.84f,.82f,.71f,1}:Color{.65f,.67f,.64f,1};
-        art.beam(BoardConcrete,kerb,next,.23f,.22f,color);
-        art.obstacle((kerb+next)*.5f,{.22f,.26f,rf::length(side)+.012f},std::atan2(side.x,side.z),
-            -std::atan2(side.y,std::hypot(side.x,side.z)));
+        const Color mulch{.73f,.62f,.49f,1};
+        // Match the graded pavement across a large or cambered island.
+        // Long triangles from crown to edge can dip under the road mesh.
+        const float ba=bed(a),bb=bed(b);
+        const auto rings=unsigned(std::ceil(radius*.83f));
+        const auto at=[&](unsigned j) { return float(j)/float(rings); };
+        art.bucket[YardMulch].triangle(crown,turf(b,bb*at(1),mulch).p,turf(a,ba*at(1),mulch).p,mulch,skyward);
+        for (unsigned j=1;j<rings;++j)
+            art.bucket[YardMulch].smoothQuad(turf(a,ba*at(j),mulch),turf(b,bb*at(j),mulch),
+                turf(b,bb*at(j+1),mulch),turf(a,ba*at(j+1),mulch));
+        const auto rows=std::max(1u,rings/2u);
+        for (unsigned j=0;j<rows;++j) {
+            const float lo=float(j)/float(rows),hi=float(j+1u)/float(rows);
+            art.bucket[Lawn].smoothQuad(turf(a,rf::mix(ba,1.f,lo),lawn),turf(b,rf::mix(bb,1.f,lo),lawn),
+                turf(b,rf::mix(bb,1.f,hi),lawn),turf(a,rf::mix(ba,1.f,hi),lawn));
+        }
+        const float tone=.84f+.13f*random01(seed*31u+i);
+        const auto stone=colored({.72f,.71f,.64f,1},tone);
+        // Visual edging only. The tyre contact surface stays continuous.
+        art.beam(BoardConcrete,point(a,radius,.034f),point(b,radius,.034f),.16f,.064f,stone);
         const auto vertex=[&](float angle,float v) {
-            const auto p=point(angle,radius+apron*v,.078f-.046f*v);
+            const auto p=point(angle,radius+apron*v,.039f-.025f*v);
             return gfx::Vertex{p,skyward,{},angle*repeats/(2.f*rf::pi),v};
         };
         art.bucket[RoundaboutSetts].smoothQuad(vertex(a,0),vertex(b,0),vertex(b,1),vertex(a,1));
@@ -131,32 +143,79 @@ void roundaboutGarden(Art& art,const CityLayout& city,V3 center,float radius,uns
         ringArrow(art,[&](float a,float r) {
             return roadPaintVertex(point(a,r,paintLift),skyward,whitePaint,.25f);
         },angle,radius+apron+2.01f);
-        const auto root=point(angle,radius*.68f,.18f);
-        const auto tangent=spoke(angle-rf::pi*.5f);
-        const float yaw=std::atan2(tangent.x,tangent.z);
-        art.repeatedBevel(HedgeLeaves,root+skyward*.15f,{.54f,.41f,radius*.72f},{.49f,.69f,.37f,1},yaw);
-        // Shielded, illuminated chevrons face approaching traffic.
-        const auto light=point(angle,radius*.90f,.54f);
-        art.beam(Galvanized,light-skyward*.4f,light+skyward*.34f,.074f,.074f);
-        const auto plate=light+skyward*.27f;
-        art.cube(Charcoal,plate,{.92f,.50f,.085f},{},std::atan2(std::cos(angle),std::sin(angle)));
-        const auto face=plate+spoke(angle)*.055f;
-        for (float x:{-.26f,.11f}) for (float y:{-.16f,.16f})
-            art.beam(BacklitSign,face+tangent*x+skyward*y,face+tangent*(x+.17f),.065f,.067f,{1.f,.82f,.25f,1});
     }
     art.flush();
-    const unsigned beds=std::clamp(unsigned(std::ceil(radius*1.35f)),4u,9u);
-    for (unsigned i=0;i<beds;++i) {
-        const float angle=2.f*rf::pi*(float(i)+.33f)/float(beds);
-        const auto position=point(angle,radius*.38f,.217f);
-        const auto tangent=spoke(angle+rf::pi*.5f);
-        // Keep a low, continuous underplanting visible at driving distance.
-        const float length=2.2f*radius/float(beds);
-        art.repeatedBevel(HedgeLeaves,position+skyward*.056f,{radius*.19f,.17f,length},
-            i%2u?Color{.75f,.91f,.38f,1}:Color{.55f,.81f,.47f,1},std::atan2(tangent.x,tangent.z));
-        plantedFlowers(art,position+skyward*.115f,tangent,length,.16f*radius,seed*2017u+i*101u,5u);
+    // Overlapping groups follow curved sweeps in the bed. The outer
+    // grasses and flowers stay below the approach signs.
+    const float area=radius*radius;
+    const unsigned patches=std::clamp(unsigned(3.f+radius*.53f),4u,9u);
+    const unsigned stems=std::clamp(unsigned(area*.91f),12u,76u);
+    const float scale=std::min(1.48f,radius*.285f);
+    constexpr std::array foliage{Color{.55f,.81f,.46f,1},Color{.82f,.91f,.38f,1},
+        Color{.51f,.72f,.67f,1},Color{.96f,.53f,.36f,1}};
+    const auto sample=[&](unsigned i,unsigned key,float edge) {
+        const unsigned group=i%patches;
+        const unsigned patch=seed*3127u+group*173u;
+        const float u=random01(key)-.5f;
+        const float dir=rotation+6.2831853f*(float(group)+random01(patch)*.35f)/float(patches);
+        const float angle=dir+u*(1.09f+.76f*random01(patch+1u));
+        const float band=.29f+.43f*random01(patch+7u)+u*.52f;
+        const float t=bed(angle)*std::clamp(band+.48f*(random01(key+3u)-.5f)+edge,.035f,.99f);
+        return std::pair{angle,t};
+    };
+    for (unsigned i=0;i<stems;++i) {
+        const auto key=seed*37273u+i*1439u;
+        const auto [a,t]=sample(i,key,0.f);
+        const auto root=point(a,radius*t,.074f-.05f*t*t);
+        const float size=scale*(.78f+.52f*random01(key+2u))*(1.f-t*.77f);
+        const Color tint=colored(foliage[((i%patches)+seed)%foliage.size()],.76f+.41f*random01(key+37u));
+        lowShrub(art,root+skyward*(size*.20f),size,key,tint);
     }
-    art.flush(SceneryLayer::VegetationDetail);
+    art.flush();
+    const unsigned swaths=std::clamp(unsigned(area*.81f),11u,52u);
+    for (unsigned i=0;i<swaths;++i) {
+        const auto key=seed*78901u+i*101u;
+        const auto [a,t]=sample(i,key,.22f);
+        const auto root=point(a,radius*t,.075f-.05f*t*t);
+        const float height=(.54f+.36f*random01(key+1u))*(1.f-.54f*t);
+        // One planting palette per island keeps neighbouring instances in
+        // three mesh batches. Other islands use the remaining palettes.
+        const unsigned style=seed%3u+3u*((key/13u)%3u);
+        ornamentalGrasses(art,plants,root,-a,height,style);
+    }
+    // Each chevron has a separate flexible mount and a single breakaway owner.
+    const auto marker=[&](V3 faceDir) {
+        const float angle=std::atan2(faceDir.z,faceDir.x);
+        const auto foot=point(angle,radius*.865f,.042f);
+        const float yaw=std::atan2(faceDir.x,faceDir.z);
+        const auto tangent=spoke(angle-rf::pi*.5f);
+        const auto plate=foot+skyward*.63f;
+        const unsigned owner=art.roadsideProp(foot+skyward*.435f,{.88f,.87f,.095f},yaw,RoadsideKind::Chevron);
+        art.beam(Galvanized,foot,plate,.057f,.057f);
+        art.cube(Charcoal,plate,{.90f,.46f,.058f},{},yaw);
+        const auto face=plate+spoke(angle)*.037f;
+        for (float x:{-.26f,.11f}) for (float y:{-.15f,.15f})
+            art.beam(BacklitSign,face+tangent*x+skyward*y,face+tangent*(x+.17f),.064f,.046f,{1.f,.82f,.25f,1});
+        art.flushRoadside(owner);
+    };
+    for (unsigned junction=0;junction<city.junctions().size();++junction) {
+        const auto& node=city.junctions()[junction];
+        if (!node.islandRadius || rf::flatDistance(center,node.position)>.01f) continue;
+        for (auto id:node.streets) {
+            const auto& road=city.streets()[id];
+            const bool start=road.junctions[0]==junction;
+            if (road.travelDirection() && (road.travelDirection()>0)==start) continue;
+            marker(road.heading(start?0.f:road.length,start));
+        }
+        return;
+    }
+    // The airport loop has quarter-circle links around its centre. Only the
+    // public entrance has a joining road outside the circle.
+    for (const auto& road:city.streets()) {
+        if (road.circleRadius<=0.f || rf::flatDistance(center,road.circle)>.01f) continue;
+        const auto& node=city.junctions()[road.junctions[0]];
+        if (node.streets.size()>=3u) marker(rf::normalized(node.position-center));
+    }
 }
 
 void junctionMesh(Art& art,const CityLayout& city,unsigned index) {
@@ -306,8 +365,14 @@ void junctionMesh(Art& art,const CityLayout& city,unsigned index) {
         }
         if (!marks.signalled) continue;
         auto base=relative(marks.signalStation,marks.signalOffset,0.f);
-        auto mast=base+V3{0,marks.signalHeight,0};
-        const auto head=mast-side*marks.signalArm-V3{0,.33f,0};
+        // The traffic graph and the hanging heads share the same lane centers.
+        const float boomHeight=std::max(5.62f,marks.signalHeight);
+        const auto laneHead=[&](unsigned lane) {
+            const float lateral=facing*road.laneCenter(!fromStart,lane);
+            return relative(marks.signalStation,lateral,boomHeight-.33f);
+        };
+        const auto head=laneHead(0);
+        auto mast=V3{base.x,head.y+.33f,base.z};
         if (marks.suspended) {
             // Search both shoulders, then the corner beyond the overlapping
             // road mouths. Only a span crosses the pavement, never its post.
@@ -334,17 +399,21 @@ void junctionMesh(Art& art,const CityLayout& city,unsigned index) {
         const auto first=art.art.batches.size();
         art.repeatedBevel(Cement,base+V3{0,.14f,0},{.46f,.29f,.45f},{.72f,.74f,.67f,1},yaw);
         art.beam(WeatheredMetal,base,mast,.13f,.13f,{.61f,.66f,.64f,1});
-        if (marks.signalArm>0.f) art.beam(WeatheredMetal,mast,head+V3{0,.33f,0},.101f,.118f);
-        const auto housing=[&](V3 location) {
+        auto last=mast;
+        const bool reverse=rf::dot(base-head,side)<0.f;
+        for (unsigned j=0;j<lanes;++j) {
+            const auto next=laneHead(reverse?j:lanes-j-1)+skyward*.33f;
+            if (rf::length(last-next)>.05f) art.beam(WeatheredMetal,last,next,.101f,.118f);
+            last=next;
+        }
+        const auto housing=[&](V3 location,unsigned lane) {
             art.repeatedBevel(Charcoal,location,{.46f,1.04f,.236f},{.70f,.73f,.65f,1},yaw);
             for (float y:{-.29f,0.f,.29f})
                 art.cube(Charcoal,location+forward*.158f+V3{0,y+.12f,0},{.31f,.068f,.242f},{.60f,.62f,.55f,1},yaw);
             art.art.signalHeads.push_back({location+forward*.147f,yaw,index,marks.alternate,appearance,
-                marks.overnightFlash,marks.stage,marks.stageCount});
+                marks.overnightFlash,marks.stage,marks.stageCount,id,lane});
         };
-        housing(head);
-        if (!marks.suspended && lanes>1 && marks.signalArm>3.9f && node.streets.size()>=4u)
-            housing(head+side*(marks.signalArm*.62f));
+        for (unsigned lane=0;lane<lanes;++lane) housing(laneHead(lane),lane);
         if (!marks.suspended && (arm==0 || (node.streets.size()>=5 && arm==2))) {
             auto name=std::string(road.name);
             for (auto& ch:name) ch=char(std::toupper(static_cast<unsigned char>(ch)));

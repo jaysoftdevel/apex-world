@@ -202,7 +202,7 @@ std::vector<std::array<ApproachMarkings,2>> buildApproachMarkings(const CityLayo
             auto& mark=markings[street][first?0:1];
             mark=buildApproach(city,street,first,main.direction);
             if (!incoming(road,first)) continue;
-            if (mandatory && !mark.signalled) spanSignal(road,node,mark);
+            if (requestLights && !mark.signalled) spanSignal(road,node,mark);
             if (!mark.signalled) complete=false;
             if (node.islandRadius>0.f && !mark.stop) {
                 mark.stop=std::min(node.radius+1.5f,road.length*.67f);

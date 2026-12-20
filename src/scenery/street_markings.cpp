@@ -1,3 +1,4 @@
+#include "city/parkway.hpp"
 #include "roads.hpp"
 #include "city_queue.hpp"
 #include "road_surface.hpp"
@@ -129,7 +130,8 @@ void streetLaneMarkings(Art& art,const CityLayout& city,const CityStreet& street
     if (last-first<.25f) return;
     const auto stripes=stripesFor(street);
     const auto& median=city.airportMedianOpening();
-    const bool fork=city.junctions()[street.junctions[0]].motorwayFork && street.airportExpress;
+    const auto& source=city.junctions()[street.junctions[0]];
+    const bool fork=street.airportExpress && source.motorwayFork && !airport::throughParkway(city,source);
     const auto forkShoulder=[&](float station) {
         return rf::mix(street.laneWidth()+.10f,3.f*street.laneWidth()+.10f,smooth((station-first)/140.f));
     };
@@ -207,15 +209,18 @@ void airportForkMarkings(Art& art,const CityLayout& city,unsigned junction) {
     if (main==legs.end()) return;
     const auto& parkway=roads[*main];
     const float s=approachMarkings(city,*main,true).start;
+    const bool through=airport::throughParkway(city,city.junctions()[junction]);
     for (const unsigned index:legs) {
         const auto& slip=roads[index];
         if (!slip.rampDirection || slip.junctions[0]!=junction) continue;
         const float side=slip.rampDirection>0?-1.f:1.f;
         const float from=approachMarkings(city,index,true).start;
         const auto arrival=slip.heading(from,false),departure=parkway.heading(s,true);
-        const float arm=rf::flatDistance(slip.at(from),parkway.at(s))*.41f;
+        const auto join=parkway.at(s,parkway.laneCenter(slip.rampDirection<0,0u));
+        const float arm=airport::forkControl(rf::flatDistance(slip.at(from),join),arrival,departure);
         for (const bool outer:{false,true}) {
-            const auto ink=outer?whitePaint:yellowPaint;
+            // Broken guides across live lanes. Solid edges remain at the Y fork.
+            const auto ink=through || outer?whitePaint:yellowPaint;
             const float edge=Highway::rampLaneWidth*.5f-.085f;
             const float begin=side*(outer?-edge:edge);
             const float end=side*(outer?parkway.laneWidth()+.10f:.1375f);
@@ -229,6 +234,7 @@ void airportForkMarkings(Art& art,const CityLayout& city,unsigned junction) {
                 return roadPaintVertex(result,up,ink,.26f);
             };
             for (unsigned i=0;i<36u;++i) {
+                if (through && (i/3u)%2u) continue;
                 const float u=float(i)/36.f,v=float(i+1u)/36.f;
                 art.bucket[RoadPaint].smoothQuad(vertex(-1.f,u),vertex(-1.f,v),vertex(1.f,v),vertex(1.f,u));
             }

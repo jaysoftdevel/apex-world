@@ -37,10 +37,12 @@ void bicycle(Art& a,V3 base,V3 forward,Color paint) {
 }
 
 bool streetFixtureFits(const Art& a,const CityLayout& city,V3 center,float radius) {
+    return !city.occupiesService(center,radius+.85f) && clearFixtureFootprint(a,city,center,radius);
+}
+
+bool clearFixtureFootprint(const Art& a,const CityLayout& city,V3 center,float radius) {
     return city.roadClearance(center)>1.25f && city.waterDistance(center.x,center.z)>3.4f &&
-        !city.highway().reserves(center,radius) &&
-        !city.occupiesService(center,radius+.85f) &&
-        a.clearOfStreetWalks(center,radius) &&
+        !city.highway().reserves(center,radius) && a.clearOfStreetWalks(center,radius) &&
         std::none_of(a.art.obstacles.begin(),a.art.obstacles.end(),[&](const WorldObstacle& obstacle) {
             const V3 delta=center-obstacle.position;
             const float extent=radius+std::max(obstacle.halfExtent.x,obstacle.halfExtent.z)*1.42f;

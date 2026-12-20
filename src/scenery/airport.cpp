@@ -1,3 +1,4 @@
+#include "city/parkway.hpp"
 #include "airport_art.hpp"
 #include "airport/air_traffic.hpp"
 #include "mesh_lettering.hpp"
@@ -198,17 +199,16 @@ void parkwayFurniture(Art& a,const CityLayout& city) {
             p.y=a.pavingGrid.elevation(city,p)+lift;
             return p;
         };
-        const auto merges=[&](unsigned end) {
-            const auto& roads=city.junctions()[road.junctions[end]].streets;
-            return std::ranges::count_if(roads,[&](unsigned street) {
-                return city.streets()[street].airportExpress;
-            })==2;
-        };
-        const bool fork=city.junctions()[road.junctions[0]].motorwayFork && !merges(0u);
-        const float start=fork?4.8f:merges(0u)?0.f:25.f,finish=road.length-(merges(1u)?0.f:25.f);
+        const auto& from=city.junctions()[road.junctions[0]];
+        const auto& to=city.junctions()[road.junctions[1]];
+        const float start=airport::medianSetback(city,from);
+        const float finish=road.length-airport::medianSetback(city,to);
         const auto section=[&](float station) {
-            const float width=fork?rf::mix(.07f,.165f,smooth((station-start)/7.5f)):.165f;
-            const float height=fork?rf::mix(.12f,.80f,smooth((station-start)/9.f)):.80f;
+            float taper=10.f;
+            if (from.motorwayFork) taper=std::min(taper,station-start);
+            if (to.motorwayFork) taper=std::min(taper,finish-station);
+            const float width=rf::mix(.07f,.165f,smooth(taper/7.5f));
+            const float height=rf::mix(.12f,.80f,smooth(taper/9.f));
             return std::array{at(station,-width,-.04f),at(station,-width,height),
                 at(station,width,height),at(station,width,-.04f)};
         };
@@ -239,15 +239,15 @@ void parkwayFurniture(Art& a,const CityLayout& city) {
             }
         };
         if (index==gap.section) {
-            wall(start,gap.start,!merges(0u),true);
-            wall(gap.end,finish,true,!merges(1u));
+            wall(start,gap.start,start>0.f,true);
+            wall(gap.end,finish,true,finish<road.length);
             for (float station:{gap.start-.30f,gap.end+.30f}) {
                 const auto forward=road.heading(station,true);
                 const float yaw=std::atan2(forward.x,forward.z);
                 a.cube(SignYellow,at(station,0.f,.85f),{.27f,.10f,.45f},yellow,yaw);
             }
         } else {
-            wall(start,finish,!merges(0u),!merges(1u));
+            wall(start,finish,start>0.f,finish<road.length);
         }
         a.flush(SceneryLayer::Infrastructure);
     }

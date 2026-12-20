@@ -9,7 +9,7 @@ struct WorldEvent {
     Venue venue;
     V3 position, forward;
 };
-enum class RoadsideKind { Sign, TrashBin, Bench, BusShelter, TrafficLight, StreetLight };
+enum class RoadsideKind { Sign, TrashBin, Bench, BusShelter, TrafficLight, StreetLight, Chevron };
 struct WorldObstacle {
     V3 position, halfExtent;
     float yaw{};

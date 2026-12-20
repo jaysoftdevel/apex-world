@@ -328,7 +328,7 @@ void Art::upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool i
         layer==SceneryLayer::PublicSpace?235.f:
         layer==SceneryLayer::VegetationDetail?(i==FineBark || i==FineCanopy?122.f:52.f):
         i==ArchitecturalGlass || i==CurtainGlass || i==SatinGlass || i==SpandrelGlass?179.f:
-        i==Fence?84.f:i==RoadRepair?78.f:type==SceneryLayer::SurfaceDetail?118.f:
+        i==Fence?84.f:i==StreetInlay?58.f:i==RoadRepair?78.f:type==SceneryLayer::SurfaceDetail?118.f:
         i==StandingWater?153.f:layer==SceneryLayer::ArchitectureDetail?145.f:0.f;
     const auto reflection=i==StandingWater?ReflectiveSurface::Pools:i==HarborWater?ReflectiveSurface::Waterway:
         roadFinish(i)?ReflectiveSurface::Asphalt:pavingFinish(i)?ReflectiveSurface::StreetFilm:ReflectiveSurface::None;
@@ -353,7 +353,7 @@ void Art::upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool i
     const bool distantStructure=deferred && structural && hasFallback && !indexTerrain &&
         i!=CityAsphalt && fromStart>235.f;
     // Keep navigation-critical pavement paint resident with the road surface.
-    const bool stream=(clusterBatches || i==RoadRepair) && (distantStructure || !structural) &&
+    const bool stream=(clusterBatches || i==RoadRepair || i==StreetInlay) && (distantStructure || !structural) &&
         materialFinish!=RoadPaint && i!=StandingWater && i!=HarborWater;
     if (stream && vertices.size()>stagedVertices) {
         for (std::size_t offset=0;offset<vertices.size();offset+=stagedVertices) {

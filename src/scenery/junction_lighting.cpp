@@ -1,3 +1,4 @@
+#include "junction_lighting.hpp"
 #include "roads.hpp"
 #include "furniture.hpp"
 #include "signs.hpp"
@@ -5,11 +6,103 @@
 namespace relay::scenery {
 namespace {
 constexpr V3 up{0,1,0};
-constexpr float poleHeight=10.35f;
 constexpr float armReach=1.87f*1.28f;
 
+void addJunctionLight(Art& art,const CityJunction& node,unsigned junction,V3 foot,V3 head,
+                      V3 direction,V3 span,unsigned owner,bool shadow) {
+    const float size=rf::clamp((node.radius-7.f)/11.f);
+    static const auto tint=gfx::lightColorTemperature(4900.f);
+    // Cross-light the far approaches from each verge. Use short, wide pools
+    // on local streets, reserving the longer throw for wide carriageways.
+    const float flux=rf::mix(9550.f,24200.f,size);
+    const float reach=rf::mix(36.f,64.f,size);
+    auto lamp=stripLight(head,rf::normalized(direction),span,.14f,flux,reach,.84f,1.28f,tint);
+    lamp.castShadow=shadow;
+    lamp.fogScattering=.42f;
+    lamp.shadowId=junctionLampBase+art.art.lights.size();
+    lamp.shadowBlendFrames=10;
+    art.art.intersectionLamps.push_back({junction,foot,unsigned(art.art.lights.size())});
+    art.roadsideLight(lamp,owner,true);
+}
+
+bool junctionPoleFits(const Art& art,const CityLayout& city,V3 foot) {
+    // The airport reserves the whole precinct from ordinary street furniture.
+    // Permit its own road lighting only on clear land-side verges.
+    const bool precinct=airport::contains(foot,1.33f);
+    if (!precinct && !airport::reservesParkway(foot,1.33f)) return streetFixtureFits(art,city,foot,.48f);
+    if (precinct && (airport::toLocal(foot).z>=airport::airsideFenceZ || !airport::vehicleAccess(foot,true) ||
+        airport::parkingDriveWeight(foot)>.001f)) return false;
+    return !city.railway().reserves(foot,1.33f) && !city.occupiesGarage(foot,1.33f) &&
+        std::ranges::none_of(city.fuelSites(),[&](const FuelSite& site){ return site.occupies(foot,1.33f); }) &&
+        clearFixtureFootprint(art,city,foot,.48f);
+}
+
+void overheadLight(Art& art,const CityLayout& city,unsigned index,V3 center,bool solo) {
+    const auto& node=city.junctions()[index];
+    const float coverage=node.radius+4.f;
+    const float height=std::max(10.f,coverage*.79f);
+    const auto deck=city.highway().contact(center+up*(height+Highway::deckThickness),0.f);
+    const float ceiling=deck?deck->height-Highway::deckThickness-center.y:0.f;
+    static const auto tint=gfx::lightColorTemperature(4900.f);
+    if (deck && ceiling>4.7f && ceiling<height+.28f) {
+        // A low central downlight leaves the outer lanes in the dark. Spread
+        // four fixtures along the actual underside, following grade and bank.
+        const auto& road=city.highway().sections()[deck->section];
+        const float spacing=node.radius*.48f;
+        const auto before=art.art.intersectionLamps.size();
+        for (const float along:{-spacing,spacing}) {
+            const auto station=road.atRouteDistance(deck->distance+along);
+            const float left=road.edge(station,-1.f)+1.f,right=road.edge(station,1.f)-1.f;
+            const float span=std::min(spacing,(right-left)*.49f);
+            if (span<.6f) continue;
+            const float mid=rf::clamp(deck->offset,left+span,right-span);
+            for (const float side:{-span,span}) {
+                const auto top=station.at(mid+side)-up*Highway::deckThickness;
+                auto foot=top;
+                foot.y=art.pavingGrid.elevation(city,foot);
+                const float clearance=top.y-foot.y-.24f;
+                if (clearance<4.4f) continue;
+                art.cube(Charcoal,top-up*.09f,{1.14f,.18f,.54f},{.28f,.32f,.35f,1});
+                art.cube(NeutralDiffuser,top-up*.196f,{1.f,.04f,.42f},{.94f,.97f,1,1});
+                const auto out=rf::normalized(deck->direction*along+station.right*side);
+                auto lamp=stripLight(top-up*.24f,rf::normalized(out*.10f-up),{.46f,0,0},
+                    .17f,1.f,2.1f*coverage+clearance,1.22f,1.51f,tint);
+                // Four beams overlap heavily on high, narrow spans. Limit
+                // their combined center intensity using the inverse square
+                // law and the cosine of incidence at the road surface.
+                const float h2=clearance*clearance;
+                const float distance2=h2+spacing*spacing+span*span;
+                const float centerLimit=(solo?9.f:6.f)*distance2*std::sqrt(distance2)/clearance;
+                lamp.intensity=std::min((solo?58.f:38.f)*h2,centerLimit);
+                lamp.fogScattering=.18f;
+                lamp.shadowId=junctionLampBase+art.art.lights.size();
+                art.art.intersectionLamps.push_back({index,foot,unsigned(art.art.lights.size())});
+                art.roadsideLight(lamp,~0u,true);
+            }
+        }
+        const auto placed=art.art.intersectionLamps.size()-before;
+        if (placed) art.flush(SceneryLayer::Infrastructure);
+        if (placed==4u) return;
+    }
+    const float spread=std::atan2(coverage,height);
+    const float inner=std::min(1.34f,spread+.035f);
+    const float outer=std::min(1.51f,inner+.31f);
+    const auto head=center+up*height;
+    // Without a safe mounting point, approximate the combined light from
+    // the surrounding approaches. No luminous object or collision in mid-air.
+    const float strength=solo?.65f:.40f;
+    const float candela=strength*std::min(93.f*height*height,
+        14.f*std::pow(height*height+coverage*coverage,1.5f)/height);
+    auto lamp=stripLight(head,up*-1.f,{.46f,0,0},.17f,1.f,2.1f*coverage+height,inner,outer,tint);
+    lamp.intensity=candela;
+    lamp.fogScattering=0.f;
+    lamp.shadowId=junctionFillBase+art.art.lights.size();
+    art.art.intersectionLamps.push_back({index,center,unsigned(art.art.lights.size())});
+    art.roadsideLight(lamp,~0u,true);
+}
+
 void intersectionLamp(Art& art,const CityJunction& node,unsigned junction,V3 foot,float height,
-                      const std::vector<StaticBatch>& model) {
+                      const std::vector<StaticBatch>& model,bool shadow) {
     const auto offset=node.position-foot;
     const auto inward=rf::normalized(V3{offset.x,0.f,offset.z});
     const auto tangent=rf::cross(inward,up);
@@ -30,64 +123,68 @@ void intersectionLamp(Art& art,const CityJunction& node,unsigned junction,V3 foo
         part.roadsideSign=owner;
         art.art.batches.push_back(std::move(part));
     }
-    static const auto tint=gfx::lightColorTemperature(4430.f);
-    auto lamp=stripLight(head-up*.16f,inward*.48f-up,tangent*.44f,.14f,5700.f,56.f,.59f,1.12f,tint);
-    lamp.castShadow=true;
-    lamp.shadowId=5200000u+art.art.lights.size();
-    lamp.shadowBlendFrames=10;
-    art.art.intersectionLamps.push_back({junction,foot,unsigned(art.art.lights.size())});
-    art.roadsideLight(lamp,owner,true);
+    const float aim=rf::clamp(.85f*rf::flatDistance(head,node.position)/height,.78f,1.32f);
+    addJunctionLight(art,node,junction,foot,head-up*.16f,inward*aim-up,tangent*.44f,owner,shadow);
 }
 }
 
 void junctionStreetLights(Art& art,const CityLayout& city,const StreetLampMeshes& lamps) {
     for (unsigned index=0;index<city.junctions().size();++index) {
         const auto& node=city.junctions()[index];
-        if (node.streets.size()<3u || !city.insideBeltway(node.position)) continue;
-        const auto place=[&](V3 foot,float height) {
-            if (!streetFixtureFits(art,city,foot,.48f)) return false;
-            const auto offset=node.position-foot;
-            const auto arm=rf::normalized(V3{offset.x,0.f,offset.z})*armReach;
+        if (node.streets.size()<3u && node.islandRadius<=0.f) continue;
+        const float height=std::clamp(7.5f+.46f*node.radius,10.6f,15.8f);
+        auto center=node.position;
+        center.y=art.pavingGrid.elevation(city,center);
+        V3 first{};
+        unsigned count=0;
+        const auto place=[&](V3 foot) {
+            const auto offset=center-foot;
+            const auto inward=rf::normalized(V3{offset.x,0.f,offset.z});
+            if (count && rf::dot(inward,first)>-.60f) return false;
+            if (rf::flatDistance(foot,center)>node.radius+10.f || std::abs(foot.y-center.y)>3.f) return false;
+            const auto arm=inward*armReach;
             for (float t:{0.f,.5f,1.f})
                 if (!clearAboveRoad(city.highway(),foot+arm*t,height+.30f,~0u)) return false;
-            intersectionLamp(art,node,index,foot,height,lamps[3]);
+            if (!junctionPoleFits(art,city,foot)) return false;
+            intersectionLamp(art,node,index,foot,height,lamps[3],count==0u);
+            first=inward;
+            ++count;
             return true;
         };
-        bool placed=false;
-        const auto alongStreet=[&](float advance) {
+        // Prefer diagonal pairs just behind the crossing. A verge is also
+        // valid on rural roads without footways. Never place a post on asphalt.
+        for (const float advance:{1.65f,3.8f,6.6f}) {
+            if (count>=2u) break;
             for (const auto street:node.streets) {
+                if (count>=2u) break;
                 const auto& road=city.streets()[street];
-                const bool first=road.junctions[0]==index;
-                const auto& far=city.junctions()[road.junctions[first?1u:0u]];
+                const bool start=road.junctions[0]==index;
+                const auto& far=city.junctions()[road.junctions[start?1u:0u]];
                 const float along=node.radius+advance;
-                if (road.rampDirection || along>road.length-far.radius-1.6f || road.sidewalk<1.6f) continue;
-                const auto& mark=approachMarkings(city,street,first);
+                if (road.rampDirection || along>road.length-far.radius-1.6f) continue;
+                const auto& mark=approachMarkings(city,street,start);
                 if (mark.crossing>0.f && along>=mark.crossing-.65f && along<=mark.crossing+mark.depth+.65f) continue;
-                const float station=first?along:road.length-along;
+                const float station=start?along:road.length-along;
                 for (float side:{1.f,-1.f}) {
-                    const float offset=side*(road.halfWidth+std::clamp(road.sidewalk*.58f,1.49f,2.18f));
+                    const float offset=side*(road.halfWidth+std::clamp(road.sidewalk*.58f,1.55f,2.18f));
                     auto foot=road.at(station,offset);
-                    foot=road.kind==StreetKind::Bridge?bridgeWalkwayPoint(art,city,road,station,offset):foot;
-                    if (road.kind!=StreetKind::Bridge) foot.y=art.pavingGrid.elevation(city,foot);
-                    if (place(foot,poleHeight)) return true;
+                    if (road.kind==StreetKind::Bridge) foot=bridgeWalkwayPoint(art,city,road,station,offset);
+                    else foot.y=art.pavingGrid.elevation(city,foot);
+                    if (place(foot)) break;
                 }
             }
-            return false;
-        };
-        for (const float advance:{3.6f,6.8f,9.1f,12.6f,16.3f,20.5f,25.f,31.f}) {
-            if (alongStreet(advance)) { placed=true; break; }
         }
-        if (placed) continue;
-        // Bent approaches can share their pavement corners. Look for an adjacent verge instead.
-        for (float distance=node.radius+2.f;!placed && distance<=node.radius+37.f;distance+=2.9f) {
-            for (unsigned bearing=0;bearing<32u;++bearing) {
-                const float angle=2.f*rf::pi*float(bearing)/32.f;
-                auto foot=node.position+V3{std::sin(angle)*distance,0.f,std::cos(angle)*distance};
-                if (city.sidewalkClearance(foot)>.35f) continue;
+        // Search the corners of skewed junctions, starting opposite the first lamp.
+        for (float distance=node.radius+1.9f;count<2u && distance<node.radius+10.f;distance+=2.5f) {
+            const float bearing=count?std::atan2(first.x,first.z):0.f;
+            for (int step=0;step<32 && count<2u;++step) {
+                const float angle=bearing+rf::pi/16.f*float(step%2?-(step+1)/2:step/2);
+                auto foot=center+V3{std::sin(angle)*distance,0.f,std::cos(angle)*distance};
                 foot.y=art.pavingGrid.elevation(city,foot);
-                if (place(foot,poleHeight)) { placed=true; break; }
+                place(foot);
             }
         }
+        if (count<2u) overheadLight(art,city,index,center,count==0u);
     }
 }
 }

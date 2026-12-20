@@ -201,9 +201,13 @@ bool signalFlashes(const WeatherFrame& weather,bool overnightFlash) {
 }
 
 SignalAspect signalAspect(const WeatherFrame& weather,unsigned junction,bool alternate,bool overnightFlash) {
+    return signalAspect(weather,junction,unsigned(alternate),2u,overnightFlash);
+}
+
+SignalAspect signalAspect(const WeatherFrame& weather,unsigned junction,unsigned stage,unsigned stages,bool overnightFlash) {
     if (signalFlashes(weather,overnightFlash))
         return std::fmod(weather.seconds,1.)<.5?SignalAspect::Amber:SignalAspect::Dark;
-    return signalAspect(weather.seconds,junction,alternate);
+    return signalAspect(weather.seconds,junction,stage,stages);
 }
 
 WeatherSurface::WeatherSurface(const Track& track,const OpenWorld* openWorld)

@@ -77,6 +77,7 @@ add_library(relay-world STATIC
     src/scenery/recreation_parks.cpp
     src/scenery/residential_yards.cpp
     src/scenery/road_signs.cpp
+    src/scenery/paving_material.cpp
     src/scenery/road_surface.cpp
     src/scenery/safehouse.cpp
     src/scenery/showcase.cpp

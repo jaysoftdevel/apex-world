@@ -84,9 +84,10 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
         junctionMesh(a,city,i);
         if (a.deferred && i%32u==31u) a.finishClusters();
     }
+    const IslandPlants islandPlants(a);
     unsigned garden=0;
     for (const auto& [center,radius]:city.roundabouts()) {
-        roundaboutGarden(a,city,center,radius,++garden);
+        roundaboutGarden(a,city,islandPlants,center,radius,++garden);
         if (a.deferred && garden%24u==0u) a.finishClusters();
     }
     highwayNetwork(a,city);
@@ -98,7 +99,6 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
     const auto lots=cityBlocks(a,city);
     buildCityDestinations(a,city);
     a.indexStreetWalks();
-    junctionStreetLights(a,city,lamps);
     neighborhoodStorefronts(a,city);
     a.finishClusters();
     a.finishBuildingLods();
@@ -109,6 +109,9 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
     orchardCircuit(a,city,world.track(Venue::Orchard));
     setStage("Building Glassport International Airport",.78f);
     buildAirport(a,city);
+    // Airport buildings, signs and parking entrances must participate in
+    // the same clearance checks as the rest of the city.
+    junctionStreetLights(a,city,lamps);
     setStage("Building the Glassport Metro",.81f);
     buildMetro(a,city);
     buildingEntries(a,city);
@@ -136,7 +139,6 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
     cityAdvertising(a,city,lots);
     prepareNightReflectionBoxes(a,city);
     bakeNightIrradiance(a,city);
-    utilityCovers(a,city);
     releaseClusterSource();
     landscapeDetails(a,city,assets);
     sidewalkWalks(a,city);

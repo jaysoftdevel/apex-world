@@ -53,7 +53,7 @@ struct BuildingLod {
     bool detailed{};
     float detailHoldSeconds{};
 };
-struct SignalHead { V3 position; float yaw; unsigned junction; bool alternate; unsigned roadsideSign=~0u; bool overnightFlash{}; unsigned stage{},stageCount{2}; };
+struct SignalHead { V3 position; float yaw; unsigned junction; bool alternate; unsigned roadsideSign=~0u; bool overnightFlash{}; unsigned stage{},stageCount{2},street=~0u,lane{}; };
 struct IntersectionLamp { unsigned junction; V3 foot; unsigned light; };
 struct ParkingBay {
     V3 position,forward;
@@ -104,6 +104,7 @@ struct StaticNode {
     V3 center, halfExtent;
     unsigned begin, end, left{}, right{};
     bool casts{}, reflects{}, hasBuildings{};
+    std::uint8_t distantMask{}; // One bit per batch in each eight-entry leaf.
 };
 struct MapBuildingWing {
     V3 center;

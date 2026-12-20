@@ -157,30 +157,6 @@ void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigne
         }
         art.flush();
     }
-    for (float s=first+8.4f;!orchard && s<last-5.f;s+=28.f) {
-        const unsigned seed=id*51371u+unsigned(s*179.f);
-        const float side=seed%2u?-1.f:1.f;
-        const float at=s+1.14f, offset=side*(width-.97f);
-        if (seed%3u==1u && markingAreaFits(city,id,at-.35f,at+.35f,offset-.35f,offset+.35f)) {
-            static const Mesh cover=gfx::makeCylinder(24);
-            const auto lid=paved(at,offset,.034f);
-            art.bucket[CastIron].add(cover,rf::compose(lid,{},{.69f,.019f,.69f}),{.91f,.84f,.75f,1});
-            art.bucket[CastIron].add(cover,rf::compose(lid+V3{0,.011f,0},{},{.568f,.004f,.568f}),{.68f,.69f,.69f,1});
-            const V3 along=street.heading(at,true),across=rf::cross({0,1,0},along);
-            const auto top=[&](float x,float z) { return lid+along*z+across*x+V3{0,.015f,0}; };
-            for (float z:{-.194f,-.138f,.138f,.194f}) {
-                const float reach=.16f-(std::abs(z)-.138f)*.74f;
-                for (float x:{-reach*.54f,reach*.54f})
-                    art.bucket[CastIron].quad(top(x-.046f,z-.018f),top(x+.046f,z+.015f),
-                        top(x+.046f,z+.035f),top(x-.046f,z+.002f),{1.12f,1.07f,1.01f,1},{0,1,0});
-            }
-            for (float x:{-.21f,.21f})
-                art.bucket[CastIron].quad(top(x-.022f,-.040f),top(x+.022f,-.040f),
-                    top(x+.022f,.040f),top(x-.022f,.040f),{.24f,.25f,.25f,1},{0,1,0});
-            lettering(art,CastIron,seed%2u?"GP":"WATER",top(0,0),across,along,.0086f,{1.18f,1.11f,1.06f,1});
-            art.flush(SceneryLayer::CloseDetail);
-        }
-    }
     if (promenade && last-first>11.f) {
         // Restrict the channel to the parking shoulder and clear each driveway.
         for (float side:{-1.f,1.f}) {

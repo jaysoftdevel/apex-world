@@ -33,9 +33,9 @@ float asphaltTireWear(float laneOffset,float laneWidth) {
     return .24f+.68f*tracks+.08f*laneMiddle;
 }
 
-Color asphaltFinish(V3 p,float wear,float shoulder,float rural,float drainage) {
+Color asphaltFinish(V3 p,float wear,float shoulder,float rural,float drainage,float surfaceAge) {
     // Broad age gradients, small resurfacings and lane wear are fixed in the world,
-    // so the scanned aggregate can repeat independently of visible repairs.
+    // independent of the fine stone texture and its current mip level.
     const float age=asphaltWeather((p.x+.28f*p.z)*.009f,(p.z-.13f*p.x)*.012f,33547u);
     const float binder=asphaltWeather((p.x-.51f*p.z)*.053f,(p.z+.27f*p.x)*.044f,61231u);
     const float repairs=asphaltWeather((p.x+.32f*p.z)*.031f,(p.z-.21f*p.x)*.068f,51791u);
@@ -47,14 +47,14 @@ Color asphaltFinish(V3 p,float wear,float shoulder,float rural,float drainage) {
     const float fade=(age-.5f)*.186f+(binder-.5f)*.055f+(aggregate-.5f)*.071f;
     const float tar=.026f*seam*(.4f+.6f*aggregate);
     const float runoff=drainage*(.56f+.44f*binder);
-    const float lightness=1.f+fade-.208f*patch-tar-.19f*polished-.027f*shoulder-.17f*runoff;
+    const float lightness=1.f+surfaceAge+fade-.208f*patch-tar-.19f*polished-.027f*shoulder-.17f*runoff;
     // Opaque asphalt uses vertex alpha for large-scale water collection. A value
     // of one stays neutral for old meshes and opaque materials without a field.
     const float catchment=std::clamp(.42f+.23f*aggregate+.14f*binder+.27f*seam+
-        .22f*polished+.31f*runoff-.21f*patch,.12f,.97f);
-    return {lightness+.080f*dust+.013f*runoff,
+        .22f*polished+.31f*runoff-.21f*patch-.30f*surfaceAge,.12f,.97f);
+    return {lightness+.17f*surfaceAge+.080f*dust+.013f*runoff,
             lightness*(.996f+.007f*patch)+.041f*dust+.006f*runoff,
-            lightness*(.990f+.012f*patch)-.020f*dust-.013f*runoff,catchment};
+            lightness*(.990f+.012f*patch)-.020f*dust-.013f*runoff-.13f*surfaceAge,catchment};
 }
 
 gfx::Vertex roadPaintVertex(V3 point,V3 normal,Color paint,float abrasion) {
@@ -101,6 +101,60 @@ std::vector<AsphaltRepair> planAsphaltRepairs(const CityLayout& city) {
             result.push_back({corners,low,high,rf::mix(.84f,.94f,random01(key+373u))});
         }
     }
+    // Plan in street coordinates only. The motorway deck and its ramps are
+    // separate meshes. Also exclude their reserved footprints at street level.
+    for (unsigned id=0;id<streets.size();++id) {
+        const auto& road=streets[id];
+        if ((road.kind!=StreetKind::Avenue && road.kind!=StreetKind::Local) ||
+            road.rampDirection || road.airportAccess || road.airportExpress || road.circleRadius>0.f) continue;
+        const float first=city.junctions()[road.junctions[0]].radius+10.f;
+        const float last=road.length-city.junctions()[road.junctions[1]].radius-10.f;
+        if (last-first<8.f) continue;
+        const auto start=result.size();
+        const unsigned base=id*0x9e3779b9u+0x129d21u;
+        const auto add=[&](unsigned key,float station,bool cover) {
+            const unsigned lane=(key>>9u)%road.lanesPerDirection();
+            const auto across=road.laneCenter(random01(key+41u)>.5f,lane)+
+                (random01(key+73u)-.5f)*road.laneWidth()*(cover?.19f:.63f);
+            const auto center=road.at(station,across);
+            const float length=cover?manholeSpan*(1.f-2.f*inlayMargin):rf::mix(2.4f,4.90f,random01(key+155u));
+            const float width=cover?length:length*rf::mix(.54f,1.0f,random01(key+212u));
+            const float radius=.5f*std::hypot(length,width);
+            // Sparse wear on quieter roads. Service lids are city-only.
+            if ((road.outskirts || city.landUse(center)!=LandUse::City) &&
+                (cover || random01(key+100u)>.22f)) return;
+            if (city.highway().reserves(center,radius+.15f)) return;
+            if (cover && (city.occupiesService(center,1.f) || city.nearestRoad(center).street!=id)) return;
+            if (!markingAreaFits(city,id,station-radius,station+radius,across-radius,across+radius)) return;
+            for (auto k=start;k<result.size();++k) {
+                const auto& other=result[k];
+                if (rf::flatDistance(center,(other.low+other.high)*.5f)<radius+1.25f) return;
+            }
+            const float angle=random01(key+311u)*2.f*rf::pi;
+            const auto u=V3{std::cos(angle),0,std::sin(angle)}*(width*.5f);
+            const auto v=V3{-std::sin(angle),0,std::cos(angle)}*(length*.5f);
+            const V3 bounds{std::abs(u.x)+std::abs(v.x),0,std::abs(u.z)+std::abs(v.z)};
+            const unsigned variant=static_cast<unsigned>(random01(key+743u)*(cover?4.f:12.f));
+            result.push_back({{center-u-v,center+u-v,center+u+v,center-u+v},center-bounds,center+bounds,
+                rf::mix(.84f,1.12f,random01(key+18u)),cover?variant:4u+variant});
+        };
+        // One run of utilities per block. Jittered gaps avoid regular lines of
+        // repeated covers, with most lids between the two wheel tracks.
+        if (random01(base+31u)<(road.kind==StreetKind::Avenue?.92f:.72f)) {
+            const auto count=1u+unsigned((last-first)/96.f);
+            for (unsigned i=0;i<count;++i) {
+                const auto key=base+12547u*i;
+                add(key,rf::mix(first,last,(float(i)+.19f+.62f*random01(key))/float(count)),true);
+            }
+        }
+        const float gap=rf::mix(25.f,48.f,random01(base+538u));
+        for (unsigned i=0;;++i) {
+            const auto key=base+79291u*i+3223u;
+            const float station=first+(float(i)+.17f+.63f*random01(key))*gap;
+            if (station>=last) break;
+            add(key,station,false);
+        }
+    }
     return result;
 }
 
@@ -143,6 +197,21 @@ void projectAsphaltRepair(Mesh& out,std::span<const gfx::Vertex> pavement,const 
         }
         for (unsigned i=0;i<count;++i) {
             auto& v=shape[i];
+            if (repair.inlay()) {
+                const auto axis=[&](unsigned corner) {
+                    const auto span=repair.corners[corner]-repair.corners[0];
+                    const float t=rf::clamp(rf::dot(v.p-repair.corners[0],span)/rf::dot(span,span));
+                    return rf::mix(inlayMargin,1.f-inlayMargin,t);
+                };
+                // Project after clipping, so a detail crossing two tiles shares
+                // the same UV and follows both coarse and fine pavement slopes.
+                v.u=(float(repair.atlasTile%4u)+axis(1))*.25f;
+                v.v=(float(repair.atlasTile/4u)+axis(3))*.25f;
+                v.p.y+=repair.manhole()?.009f:.007f;
+                const float value=repair.shade*(.66f+.34f*v.c.g);
+                v.c={value,value,value,1.f};
+                continue;
+            }
             v.p.y+=.004f;
             v.c=colored(v.c,repair.shade);
             v.c.a*=.72f;

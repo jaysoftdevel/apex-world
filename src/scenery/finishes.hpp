@@ -50,6 +50,7 @@ enum Finish { Shoulder, Ground, White, Vermilion, Accent, Charcoal, Steel, Cemen
               FacadeGlacier, FacadeViridian, FacadePearl, FacadeAurum,
               FacadeLoft, FacadeGallery, FacadePortico, FacadeModular,
               FacadeDepot, FacadeLarch, FacadeHeritage, FacadeArcade,
+              HighwayCast, StreetInlay,
               LetterWhite, LetterCharcoal, LetterCastIron, LetterAmber, LetterWarm, LetterNeutral,
               LetterFuel, LetterSignWhite, LetterSignBlack, LetterSignYellow, LetterBacklitSign, Count };
 inline constexpr std::array letterInks{White,Charcoal,CastIron,AmberLamp,WarmDiffuser,NeutralDiffuser,
@@ -67,7 +68,7 @@ constexpr bool roadFinish(unsigned finish) {
 }
 constexpr bool pavingFinish(unsigned finish) {
     return finish==PlazaTerrazzo || finish==CityWalk || finish==Shoulder || finish==Paving || finish==CircuitApron || finish==FoundryKerb ||
-           finish==FoundryPaving || finish==TactilePaving || finish==CastIron || finish==GravelShoulder ||
+           finish==FoundryPaving || finish==TactilePaving || finish==StreetInlay || finish==CastIron || finish==GravelShoulder ||
            finish==Boardwalk || finish==YardPavers || finish==DrainGrating ||
            (finish>=PromenadeFlags && finish<=RibbedTactile);
 }

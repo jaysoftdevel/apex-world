@@ -1,5 +1,6 @@
 #include "night_irradiance.hpp"
 #include "art.hpp"
+#include "deck_irradiance.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -118,20 +119,27 @@ void bakeNightIrradiance(Art& art,const CityLayout& city) {
         const V3 tint=cool?V3{.48f,.76f,.99f}:V3{.99f,.64f,.41f};
         inject(sign.center+sign.normal*7.f,tint*std::min(.037f,sign.width*.0033f),78.f,53.f);
     }
-    std::vector<unsigned char> data(field.size()*4u,255u);
+    // Planes side by side, then a 4 m sky-aperture map. A single resident
+    // image avoids a new texture unit and works with the GL 3.3 sampler budget.
+    constexpr int maskSize=2304;
+    static_assert(width*height<=maskSize && width==depth && (width-1)*step.x==maskSize*4.f);
+    std::vector<unsigned char> data(std::size_t(maskSize)*(maskSize+depth)*4u,0u);
+    bakeDeckMask(std::span(data).subspan(maskSize*depth*4u),maskSize,origin,4.f,height*step.y,city.highway());
     for (std::size_t i=0;i<field.size();++i) {
         const auto rgb=field[i];
         const float soften=1.f/(1.f+1.55f*std::max({rgb.x,rgb.y,rgb.z}));
         const auto byte=[=](float value) { return static_cast<unsigned char>(std::lround(255.f*rf::clamp(value*soften))); };
-        data[i*4u]=byte(rgb.x);
-        data[i*4u+1u]=byte(rgb.y);
-        data[i*4u+2u]=byte(rgb.z);
+        const auto texel=((i/width)%depth*maskSize+(i/(width*depth))*width+i%width)*4u;
+        data[texel]=byte(rgb.x);
+        data[texel+1u]=byte(rgb.y);
+        data[texel+2u]=byte(rgb.z);
+        data[texel+3u]=255u;
     }
     const auto texture=art.uploadToRenderer([&](auto& renderer) {
-        return renderer.createTexture(width,depth*height,data,false);
+        return renderer.createTexture(maskSize,maskSize+depth,data,false);
     });
     art.art.preparedTextures.push_back(texture);
-    art.art.environment.diffuseIrradiance={texture,origin,step,{width,height,depth},1.f};
+    art.art.environment.diffuseIrradiance={texture,origin,step,{width,height,depth},1.f,maskSize};
 }
 
 } // namespace relay::scenery

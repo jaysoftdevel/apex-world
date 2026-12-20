@@ -33,20 +33,22 @@ void flushBolts(Art& art,MeshBuilder& bolts) {
 }
 
 void concreteBlock(Art& art,const Mesh& unit,V3 center,V3 size,Color cement,float yaw) {
-    auto& batch=art.bucket[BoardConcrete];
+    auto& batch=art.bucket[HighwayCast];
     const auto first=batch.vertices.size();
     batch.box(unit,center,size,cement,yaw);
     const V3 right{std::cos(yaw),0.f,-std::sin(yaw)},front{std::sin(yaw),0.f,std::cos(yaw)};
-    const float textureUnit=1.f/art.finish[BoardConcrete].textureScale;
     const float phase=concreteWeatherField(center,.08f,2117u);
+    const CastCoordinates cap(std::max(size.x,size.z),phase);
     for (auto& vertex:std::span(batch.vertices).subspan(first)) {
         const auto d=vertex.p-center;
         const float localX=rf::dot(d,right),localZ=rf::dot(d,front);
         const float across=std::abs(rf::dot(vertex.n,right)),along=std::abs(rf::dot(vertex.n,front));
         const bool horizontal=std::abs(vertex.n.y)>std::max(across,along);
-        vertex.u=textureUnit*(phase+(across>along?localZ:localX)/4.3f);
-        vertex.v=textureUnit*(phase*.57f+(horizontal?localZ/3.2f:d.y/1.7f));
-        vertex.c=highwayConcreteColor(vertex.p,cement,horizontal?.11f:.32f);
+        const auto uv=cap(horizontal || across<=along?localX:localZ,horizontal?localZ:d.y);
+        vertex.u=uv.u;
+        vertex.v=uv.v;
+        const float underside=rf::clamp(.5f-d.y/size.y);
+        vertex.c=highwayConcreteColor(vertex.p,cement,.13f+.45f*underside);
     }
 }
 
@@ -148,11 +150,25 @@ void bridgeServiceSpan(Art& art,const CityLayout& city,const CityStreet& bridge,
 }
 
 void highwaySupports(Art& art,const CityLayout& city,const Highway& highway,const HighwayBridgePlan& plan,Color concrete) {
-    constexpr std::array corners{
-        std::array{-1.f,-.78f},std::array{-.78f,-1.f},std::array{.78f,-1.f},std::array{1.f,-.78f},
-        std::array{1.f,.78f},std::array{.78f,1.f},std::array{-.78f,1.f},std::array{-1.f,.78f}
-    };
-    const float textureUnit=1.f/art.finish[BoardConcrete].textureScale;
+    // A tangent-continuous rounded square preserves the column footprint.
+    // Share its perimeter between plinth, splash band and shaft UVs.
+    constexpr float flat=.74f;
+    static const auto corners=[] {
+        std::array<std::array<float,2>,16> points{};
+        for (unsigned face=0;face<4;++face) {
+            for (unsigned step=0;step<4;++step) {
+                const float angle=float(step)*rf::pi/6.f;
+                float x=-flat-(1.f-flat)*std::cos(angle),z=-flat-(1.f-flat)*std::sin(angle);
+                for (unsigned turn=0;turn<face;++turn) {
+                    const float prior=x;
+                    x=-z;
+                    z=prior;
+                }
+                points[face*4+step]={x,z};
+            }
+        }
+        return points;
+    }();
     std::array<float,corners.size()+1u> circumference{};
     for (unsigned i=0;i<corners.size();++i) {
         const auto& a=corners[i];
@@ -229,19 +245,24 @@ void highwaySupports(Art& art,const CityLayout& city,const Highway& highway,cons
             const float plinthDepth=foot.foundationDepth+.36f;
             const auto plinthCenter=position(foot.ground,plinthTop-plinthDepth*.5f);
             const V3 plinthSize{footing,plinthDepth,footing};
-            concreteBlock(art,art.box,plinthCenter,plinthSize,colored(concrete,.78f),yaw);
+            concreteBlock(art,art.bevel,plinthCenter,plinthSize,colored(concrete,.78f),yaw);
             art.obstacle(plinthCenter,plinthSize,yaw);
             const auto point=[&](unsigned corner,float y,float halfWidth) {
                 const auto& [x,z]=corners[corner];
                 return position(foot.ground,y)+(station.right*x+forward*z)*halfWidth;
             };
-            const float cycles=std::max(1.f,std::round(circumference.back()*support.columnWidth*.5f/3.4f));
-            const float phase=concreteWeatherField(foot.ground,.114f,7457u);
-            const float bottom=textureUnit*phase*.46f;
-            const float top=bottom+textureUnit*(capBottom-plinthTop)/1.9f;
-            const auto uAt=[&](unsigned corner) {
-                return textureUnit*(phase+cycles*circumference[corner]/circumference.back());
+            const auto cornerNormal=[&](unsigned i) {
+                const auto [x,z]=corners[i];
+                const auto tangent=[&](float v) { return v-std::clamp(v,-flat,flat); };
+                return rf::normalized(station.right*tangent(x)+forward*tangent(z));
             };
+            const float phase=concreteWeatherField(foot.ground,.114f,7457u);
+            const float height=capBottom-plinthTop;
+            const float radius=support.columnWidth*.465f;
+            const CastCoordinates shaft(circumference.back()*radius,phase,true);
+            // The dark splash zone ends close to the plinth. The rest of the
+            // pier picks up a softer shadow where it meets the crosshead.
+            const float band=std::min(.34f*height,foot.inWater?1.18f:.79f);
             for (unsigned corner=0;corner<corners.size();++corner) {
                 const unsigned next=(corner+1u)%corners.size();
                 const auto a=point(corner,plinthTop,support.columnWidth*.50f);
@@ -249,12 +270,29 @@ void highwaySupports(Art& art,const CityLayout& city,const Highway& highway,cons
                 const auto c=point(next,capBottom,support.columnWidth*.43f);
                 const auto d=point(corner,capBottom,support.columnWidth*.43f);
                 const auto outward=(a+b)*.5f-position(foot.ground,plinthTop);
-                const float u=uAt(corner),v=uAt(corner+1u);
-                const float baseDamp=foot.inWater?.86f:.54f;
-                highwayConcreteQuad(art.bucket[BoardConcrete],{a,b,c,d},outward,concrete,
-                    {{{u,bottom},{v,bottom},{v,top},{u,top}}},{baseDamp,baseDamp,.06f,.06f});
-                if (support.capHeight==0.f)
-                    art.bucket[BoardConcrete].triangle(position(foot.ground,capBottom),c,d,concrete,{0,1,0});
+                const float left=circumference[corner]*radius,right=circumference[corner+1u]*radius;
+                const auto n0=cornerNormal(corner),n1=cornerNormal(next);
+                const std::array normals{n0,n1,n1,n0};
+                const float baseDamp=foot.inWater?.96f:.76f;
+                auto& mesh=art.bucket[HighwayCast];
+                if (height>1.3f) {
+                    const V3 e=rf::mix(a,d,band/height),f=rf::mix(b,c,band/height);
+                    highwayConcreteQuad(mesh,{a,b,f,e},outward,concrete,
+                        {shaft(left,0),shaft(right,0),shaft(right,band),shaft(left,band)},
+                        {baseDamp,baseDamp,.06f,.06f},normals);
+                    highwayConcreteQuad(mesh,{e,f,c,d},outward,concrete,
+                        {shaft(left,band),shaft(right,band),shaft(right,height),shaft(left,height)},
+                        {.06f,.06f,.26f,.26f},normals);
+                } else {
+                    highwayConcreteQuad(mesh,{a,b,c,d},outward,concrete,
+                        {shaft(left,0),shaft(right,0),shaft(right,height),shaft(left,height)},
+                        {baseDamp,baseDamp,.21f,.21f},normals);
+                }
+                if (support.capHeight==0.f) {
+                    const auto top=position(foot.ground,capBottom);
+                    const auto uv=[&](V3 p){ return shaft(rf::dot(p-top,station.right),rf::dot(p-top,forward)); };
+                    mesh.triangle(top,c,d,concrete,{0,1,0},uv(top),uv(c),uv(d));
+                }
             }
             art.obstacle(position(foot.ground,(capBottom+plinthTop)*.5f),
                 {support.columnWidth,capBottom-plinthTop,support.columnWidth},yaw);
@@ -269,7 +307,6 @@ void highwaySupports(Art& art,const CityLayout& city,const Highway& highway,cons
 
 void highwayBridgeGirders(Art& art,const Highway& highway,const HighwayBridgePlan& plan,Color concrete) {
     constexpr Color steel{.63f,.68f,.70f,1}, gusset{.78f,.81f,.82f,1};
-    const float textureUnit=1.f/art.finish[BoardConcrete].textureScale;
     const auto underDeck=[](const HighwayBridgeSpan& span) { return span.trussHeight<=0.f && span.underDeckDepth>.15f; };
     for (std::size_t index=0;index<plan.spans.size();++index) {
         const auto& span=plan.spans[index];
@@ -368,18 +405,21 @@ void highwayBridgeGirders(Art& art,const Highway& highway,const HighwayBridgePla
                 const float depthA=depthAt(alongA),depthB=depthAt(alongB);
                 const auto [aTopL,aTopR,aBotL,aBotR]=points(a,depthA);
                 const auto [bTopL,bTopR,bBotL,bBotR]=points(b,depthB);
-                auto& mesh=art.bucket[BoardConcrete];
-                const float phase=offset*.081f+random01(104729u*span.section+317u);
-                const float u=textureUnit*highwayConcreteU(alongA,road.length(),phase,road.ring());
-                const float v=textureUnit*highwayConcreteU(alongB,road.length(),phase,road.ring());
-                const float fromDepth=depthA*textureUnit/1.7f,toDepth=depthB*textureUnit/1.7f;
-                const float width=beamWidth*.5f*textureUnit/1.7f;
+                auto& mesh=art.bucket[HighwayCast];
+                const float phase=random01(104729u*span.section+317u+uint32_t(1000.f+offset*20.f));
+                const CastCoordinates girder(road.length(),phase,road.ring());
+                const float width=beamWidth*.5f;
+                // Unfold both return faces round the bottom flange.
+                const auto lt=girder(alongA,depthA),rt=girder(alongB,depthB);
+                const auto lb=girder(alongA,0),rb=girder(alongB,0);
+                const auto le=girder(alongA,-width),re=girder(alongB,-width);
                 highwayConcreteQuad(mesh,{aTopL,bTopL,bBotL,aBotL},rf::normalized((a.right+b.right)*-.80f-up*.30f),
-                    concrete,{{{u,0},{v,0},{v,-toDepth},{u,-fromDepth}}},{.11f,.11f,.54f,.54f});
+                    concrete,{lt,rt,rb,lb},{.11f,.11f,.54f,.54f});
                 highwayConcreteQuad(mesh,{aBotR,bBotR,bTopR,aTopR},rf::normalized((a.right+b.right)*.80f-up*.30f),
-                    concrete,{{{u,-fromDepth-width},{v,-toDepth-width},{v,-width},{u,-width}}},{.54f,.54f,.11f,.11f});
+                    concrete,{le,re,girder(alongB,-width-depthB),girder(alongA,-width-depthA)},
+                    {.54f,.54f,.11f,.11f});
                 highwayConcreteQuad(mesh,{aBotL,bBotL,bBotR,aBotR},up*-1.f,colored(concrete,.85f),
-                    {{{u,-fromDepth},{v,-toDepth},{v,-toDepth-width},{u,-fromDepth-width}}},{.42f,.42f,.42f,.42f});
+                    {lb,rb,re,le},{.42f,.42f,.42f,.42f});
             };
             for (unsigned panel=1;panel<=panels;++panel) {
                 const float alongA=panel==1u?span.start:rf::mix(span.start,span.end,float(panel-1u)/float(panels));

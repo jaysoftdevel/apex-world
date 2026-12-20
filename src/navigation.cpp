@@ -1,3 +1,4 @@
+#include "city/parkway.hpp"
 #include <algorithm>
 #include "navigation.hpp"
 #include "navigation/road_routes.hpp"
@@ -32,10 +33,11 @@ void straight(std::vector<V3>& path,const CityLayout& city,V3 a,V3 b) {
     for (int i=0;i<=count;++i) append(path,city,rf::mix(a,b,float(i)/float(count)));
 }
 
-void bend(std::vector<V3>& path,const CityLayout& city,V3 start,V3 incoming,V3 end,V3 outgoing) {
+void bend(std::vector<V3>& path,const CityLayout& city,V3 start,V3 incoming,V3 end,V3 outgoing,bool fork=false) {
     const float gap=rf::flatDistance(start,end);
-    const int count=std::max(2,int(std::ceil(gap/(sampleSpacing*.74f))));
-    const V3 a=start+incoming*(gap*.36f), b=end-outgoing*(gap*.36f);
+    const int count=std::max(2,int(std::ceil(gap/(fork?.68f:sampleSpacing*.74f))));
+    const float control=fork?airport::forkControl(gap,incoming,outgoing):gap*.36f;
+    const V3 a=start+incoming*control,b=end-outgoing*control;
     for (int i=0;i<=count;++i) {
         const float t=float(i)/float(count),o=1.f-t;
         append(path,city,start*(o*o*o)+a*(3.f*o*o*t)+b*(3.f*o*t*t)+end*(t*t*t));
@@ -170,8 +172,8 @@ void followLanes(std::vector<V3>& path,const CityLayout& city,std::span<const Ro
         const float sign=forward?1.f:-1.f, length=std::abs(leg.end-leg.start);
         const auto& entry=city.junctions()[road.junctions[forward?0:1]];
         const auto& exit=city.junctions()[road.junctions[forward?1:0]];
-        const float cornerIn=entry.radius*(entry.islandRadius>0.f?1.09f:.61f);
-        const float cornerOut=exit.radius*(exit.islandRadius>0.f?1.09f:.61f);
+        const float cornerIn=entry.motorwayFork?airport::forkTrim(entry):entry.radius*(entry.islandRadius>0.f?1.09f:.61f);
+        const float cornerOut=exit.motorwayFork?airport::forkTrim(exit):exit.radius*(exit.islandRadius>0.f?1.09f:.61f);
         const float trimIn=i>0?cornerIn:origin?9.f:0.f;
         const float trimOut=i+1<legs.size()?cornerOut:destination?9.f:0.f;
         const float start=leg.start+sign*std::min(trimIn,length*.43f);
@@ -184,7 +186,7 @@ void followLanes(std::vector<V3>& path,const CityLayout& city,std::span<const Ro
         if (i>0 && entry.islandRadius>0.f) {
             const bool right=rf::dot(rf::cross(heading,V3{0,1,0}),tangent)>.31f;
             for (const auto p:entry.circulation(tail,join,right?1:-1)) append(path,city,p);
-        } else if (i>0) bend(path,city,tail,heading,join,tangent);
+        } else if (i>0) bend(path,city,tail,heading,join,tangent,entry.motorwayFork);
         else if (origin) {
             if (origin->fuel) followForecourt(path,city,*origin->fuel,player,true);
             else straight(path,city,player,origin->mouth);

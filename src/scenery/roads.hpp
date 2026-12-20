@@ -27,14 +27,14 @@ inline V3 bridgeWalkwayPoint(const Art& art,const CityLayout& city,const CityStr
 }
 
 using StreetLampMeshes=std::array<std::vector<StaticBatch>,4>;
-void utilityCovers(Art& art,const CityLayout& city);
 void sidewalkFixture(Art& art,const CityLayout& city,const CityStreet& street,float station,float side,unsigned type);
 StreetLampMeshes streetLampMeshes(Art& art);
 void streetLaneMarkings(Art&,const CityLayout&,const CityStreet&,unsigned id);
 void throughJunctionMarkings(Art&,const CityLayout&,unsigned junction);
 void airportForkMarkings(Art&,const CityLayout&,unsigned junction);
 void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigned id,const StreetLampMeshes& lamps);
-void roundaboutGarden(Art&,const CityLayout&,V3 center,float radius,unsigned seed);
+struct IslandPlants;
+void roundaboutGarden(Art&,const CityLayout&,const IslandPlants&,V3 center,float radius,unsigned seed);
 void junctionMesh(Art& art,const CityLayout& city,unsigned index);
 void junctionStreetLights(Art& art,const CityLayout& city,const StreetLampMeshes& lamps);
 void waterways(Art& art,const CityLayout& city);

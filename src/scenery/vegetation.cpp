@@ -141,6 +141,29 @@ void blossom(Art& art,V3 root,float height,unsigned seed,Color petals) {
     }
 }
 
+static void islandGrass(Art& a,V3 foot,float height,unsigned seed) {
+    const Color green=seed%3u?Color{.63f,.85f,.38f,1}:Color{.81f,.73f,.37f,1};
+    grassTuft(a,foot,height,seed,green);
+    vergeGrasses(a,foot,height*.90f,seed+43u);
+    // Flat blades with forked, golden seed heads survive at road speed.
+    auto& blades=a.bucket[FineGrass];
+    for (unsigned i=0;i<13;++i) {
+        const auto key=seed+517u*i;
+        const float angle=2.399963f*i+random01(key);
+        const V3 side{std::cos(angle),0,std::sin(angle)},across{-side.z,0,side.x};
+        const auto h=height*(.73f+.59f*random01(key+1u));
+        const auto root=foot+side*(.14f*h);
+        const auto mid=root+V3{0,.74f*h,0}+side*(.21f*h);
+        const auto tip=mid+V3{0,.24f*h,0}+side*(.29f*h);
+        const auto w=across*(.047f*h);
+        const auto normal=rf::normalized(V3{0,.79f,0}-side);
+        const Color straw=i%4u?green:Color{.99f,.79f,.39f,1};
+        blades.triangle(root-w,root+w,mid+w*.58f,colored(green,.69f),normal);
+        blades.triangle(root-w,mid+w*.58f,mid-w*.58f,green,normal);
+        blades.triangle(mid-w*.58f,mid+w*.58f,tip,straw,normal);
+    }
+}
+
 void plantedFlowers(Art& art,V3 center,V3 along,float length,float width,unsigned seed,unsigned count) {
     constexpr std::array palettes{
         std::array{Color{.99f,.94f,.81f,1},Color{.91f,.65f,.24f,1},Color{.91f,.87f,.73f,1}},
@@ -153,6 +176,92 @@ void plantedFlowers(Art& art,V3 center,V3 along,float length,float width,unsigne
         const V3 root=center+along*((random01(key)-.5f)*length)+across*((random01(key+7u)-.5f)*width);
         const auto& palette=palettes[seed%palettes.size()];
         blossom(art,root,rf::mix(.18f,.47f,random01(key+8u)),key,palette[(key/7u)%palette.size()]);
+    }
+}
+
+static StaticBatch plantMesh(Art& a,Finish finish,SceneryLayer layer) {
+    auto& vertices=a.bucket[finish].vertices;
+    const auto [low,high]=Art::limits(vertices);
+    a.upload(vertices,finish,layer,low,high);
+    auto batch=std::move(a.art.batches.back());
+    a.art.batches.pop_back();
+    a.art.preparedMeshes.push_back(batch.mesh);
+    return batch;
+}
+
+static void plant(Art& a,StaticBatch batch,V3 root,float yaw,float size,Color tint={}) {
+    const auto model=objectBasis(root,yaw)*rf::compose({},{},{size,size,size});
+    const auto bounds=batch.halfExtent*size;
+    const float cosine=std::abs(std::cos(yaw)),sine=std::abs(std::sin(yaw));
+    batch.center=rf::transformPoint(model,batch.center);
+    batch.halfExtent={bounds.x*cosine+bounds.z*sine,bounds.y,bounds.x*sine+bounds.z*cosine};
+    batch.material.albedo={batch.material.albedo.r*tint.r,batch.material.albedo.g*tint.g,
+        batch.material.albedo.b*tint.b,batch.material.albedo.a};
+    batch.model=model;
+    a.art.batches.push_back(std::move(batch));
+}
+
+// Store each combination of blades and flowers just once. The island
+// layout supplies distinct positions, rotations, sizes and colour groups.
+IslandPlants::IslandPlants(Art& a) {
+    for (unsigned i=0;i<swaths.size();++i) {
+        const unsigned key=i*317u+242u;
+        for (unsigned j=0;j<4;++j) {
+            const float theta=2.399963f*j+random01(key+j);
+            const float radius=j==0?0.f:.58f+.23f*random01(key+6u+j);
+            islandGrass(a,{std::sin(theta)*radius,0,std::cos(theta)*radius*.56f},
+                .62f+.48f*random01(key+14u+j),key+771u*j);
+        }
+        plantedFlowers(a,{},{1,0,0},1.42f,.77f,key-key%3u+i%3u,7u);
+        // All three components here are untextured, two-sided leaf geometry.
+        auto& dst=a.bucket[FineGrass].vertices;
+        for (auto part:{MeadowGrass,FlowerPetals}) {
+            auto& src=a.bucket[part].vertices;
+            dst.insert(dst.end(),src.begin(),src.end());
+            src.clear();
+        }
+        swaths[i]=plantMesh(a,FineGrass,SceneryLayer::VegetationDetail);
+    }
+}
+
+void ornamentalGrasses(Art& a,const IslandPlants& plants,V3 root,float yaw,float size,unsigned style) {
+    plant(a,plants.swaths[style],root,yaw,size);
+}
+
+void lowShrub(Art& a,V3 center,float size,unsigned key,Color tint) {
+    // Uneven crowns, dark lower branches and lighter growth on the sun-facing tips.
+    // Use a compact mesh for the silhouette and folded leaf pairs only up close.
+    static const Mesh form=[] {
+        auto mesh=gfx::makeSphere(7,4);
+        for (auto& vertex:mesh) {
+            const auto v=vertex.p;
+            const float wobble=std::sin(15.f*v.z+11.f*v.y)*std::sin(13.f*v.x-7.f*v.z);
+            vertex.p=v*(1.f+.17f*wobble);
+            vertex.c=colored({1,1,1,1},.87f+.46f*v.y+.17f*wobble);
+        }
+        return mesh;
+    }();
+    for (unsigned i=0;i<3u;++i) {
+        const unsigned seed=key+i*653u;
+        const float angle=6.283185f*random01(seed);
+        const V3 side{std::cos(angle),0,std::sin(angle)};
+        const auto p=center+side*(i?.33f*size:0.f)+V3{0,i?0.f:.12f*size,0};
+        const auto extent=V3{1.05f,.52f+.28f*random01(seed+1u),.83f}*size;
+        const auto pose=objectBasis(p,angle)*rf::compose({}, {},extent);
+        a.bucket[Foliage].add(form,pose,colored(tint,.84f+.32f*random01(seed+3u)));
+        for (unsigned j=0;j<15u;++j) {
+            const float yaw=angle+2.39996f*j;
+            const V3 radial{std::cos(yaw),0,std::sin(yaw)},across{-radial.z,0,radial.x};
+            const float r=.12f+.34f*random01(seed+j*197u);
+            const V3 foot=rf::transformPoint(pose,{r*radial.x,std::sqrt(.25f-r*r)-.065f,r*radial.z});
+            const V3 tip=foot+(radial*.112f+V3{0,.137f,0})*size;
+            const V3 ridge=rf::mix(foot,tip,.6f)+V3{0,.02f*size,0};
+            const V3 spread=across*(.051f*size);
+            const auto color=colored(tint,.37f+.44f*random01(seed+j*11u));
+            auto& leaves=a.bucket[FineGrass];
+            leaves.triangle(foot,ridge-spread,tip,color,rf::normalized(V3{0,1,0}-radial-across*.3f));
+            leaves.triangle(foot,tip,ridge+spread,colored(color,.73f),rf::normalized(V3{0,1,0}-radial+across*.3f));
+        }
     }
 }
 
@@ -169,36 +278,16 @@ void landscapeDetails(Art& a,const CityLayout& city,const std::filesystem::path&
         StaticBatch grass,blades,stems,flowers;
     };
     const auto models=std::make_shared<std::array<VergePlants,12>>();
-    const auto plantMesh=[&](Finish finish,SceneryLayer layer) {
-        auto& vertices=a.bucket[finish].vertices;
-        const auto [low,high]=Art::limits(vertices);
-        a.upload(vertices,finish,layer,low,high);
-        auto batch=std::move(a.art.batches.back());
-        a.art.batches.pop_back();
-        a.art.preparedMeshes.push_back(batch.mesh);
-        return batch;
-    };
     for (unsigned i=0;i<models->size();++i) {
         const auto seed=i*331u+197u;
         grassTuft(a,{},1.f,seed,{1.f,.82f,1.f,1.f});
-        (*models)[i].grass=plantMesh(MeadowGrass,SceneryLayer::Clutter);
+        (*models)[i].grass=plantMesh(a,MeadowGrass,SceneryLayer::Clutter);
         vergeGrasses(a,{},1.f,seed);
-        (*models)[i].blades=plantMesh(FineGrass,SceneryLayer::VegetationDetail);
+        (*models)[i].blades=plantMesh(a,FineGrass,SceneryLayer::VegetationDetail);
         plantedFlowers(a,{},{0.f,0.f,1.f},.52f,.45f,seed,5);
-        (*models)[i].stems=plantMesh(FineGrass,SceneryLayer::VegetationDetail);
-        (*models)[i].flowers=plantMesh(FlowerPetals,SceneryLayer::VegetationDetail);
+        (*models)[i].stems=plantMesh(a,FineGrass,SceneryLayer::VegetationDetail);
+        (*models)[i].flowers=plantMesh(a,FlowerPetals,SceneryLayer::VegetationDetail);
     }
-    const auto plant=[&a](StaticBatch batch,V3 root,float yaw,float size,Color tint={}) {
-        const auto model=objectBasis(root,yaw)*rf::compose({},{},{size,size,size});
-        const auto bounds=batch.halfExtent*size;
-        const float cosine=std::abs(std::cos(yaw)),sine=std::abs(std::sin(yaw));
-        batch.center=rf::transformPoint(model,batch.center);
-        batch.halfExtent={bounds.x*cosine+bounds.z*sine,bounds.y,bounds.x*sine+bounds.z*cosine};
-        batch.material.albedo={batch.material.albedo.r*tint.r,batch.material.albedo.g*tint.g,
-            batch.material.albedo.b*tint.b,batch.material.albedo.a};
-        batch.model=model;
-        a.art.batches.push_back(std::move(batch));
-    };
     // Rocks must honor the colliders already recorded for parcels, roads and vegetation.
     // Index their horizontal reach once, including the largest rock clearance.
     std::map<std::pair<int,int>,std::vector<std::size_t>> rockClearance;
@@ -223,7 +312,7 @@ void landscapeDetails(Art& a,const CityLayout& city,const std::filesystem::path&
             auto point=street.at(s,side*(verge+.8f+1.9f*random01(seed+29u)));
             if (city.sidewalkClearance(point)<.41f || city.waterDistance(point.x,point.z)<.25f ||
                 city.occupiesService(point,.8f)) continue;
-            const auto renderPlants=[&a,&city,&street,models,plant,point,s,seed] {
+            const auto renderPlants=[&a,&city,&street,models,point,s,seed] {
                 const V3 along=street.tangent(s),lateral=street.lateral(s);
                 const float patchWidth=street.outskirts?1.09f:.56f;
                 for (unsigned i=0;i<4;++i) {
@@ -239,13 +328,13 @@ void landscapeDetails(Art& a,const CityLayout& city,const std::filesystem::path&
                     const float height=(street.outskirts?.17f:.09f)+.17f*growth;
                     const float shade=random01(key+13u);
                     const Color tint{.76f+.20f*shade,.79f+.20f*shade,.58f+.21f*shade,1};
-                    plant(model.grass,tuft,yaw,height,tint);
-                    if (growth>.14f) plant(model.blades,tuft,yaw,height*1.12f,tint);
+                    plant(a,model.grass,tuft,yaw,height,tint);
+                    if (growth>.14f) plant(a,model.blades,tuft,yaw,height*1.12f,tint);
                     if (i%2u==0u && seed%5u<=1u && city.sidewalkClearance(tuft)>.58f) {
                         const float angle=std::atan2(along.x,along.z)+(random01(key+17u)-.5f)*.8f;
                         const float crop=.78f+.27f*growth;
-                        plant(model.stems,tuft,angle,crop);
-                        plant(model.flowers,tuft,angle,crop);
+                        plant(a,model.stems,tuft,angle,crop);
+                        plant(a,model.flowers,tuft,angle,crop);
                     }
                 }
             };

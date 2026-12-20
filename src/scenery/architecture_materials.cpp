@@ -1,4 +1,5 @@
 #include "materials.hpp"
+#include "paving_material.hpp"
 #include "art.hpp"
 #include "road_surface.hpp"
 
@@ -136,13 +137,12 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
         Variant{ChampagneAlloy,AnodizedTrim,"champagne-alloy",.49f},
         Variant{SilkSpandrel,Glass,"silk-spandrel",.298f},
     };
-    std::array<FinishTexture,variants.size()+1u> surfaceTextures{};
+    std::array<FinishTexture,variants.size()> surfaceTextures{};
     for (std::size_t i=0;i<variants.size();++i) {
         const auto& v=variants[i];
         const bool glass=v.finish==SatinGlass || v.finish==SpandrelGlass;
         surfaceTextures[i]={v.name,false,32,!glass};
     }
-    surfaceTextures.back()={"civic-paving",false,64};
     const auto surfaces=preparedFinishes(a,root,surfaceTextures);
     for (std::size_t i=0;i<variants.size();++i) {
         const auto& v=variants[i];
@@ -176,9 +176,10 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
     auto& walk=a.finish[CityWalk];
     walk=a.finish[Paving];
     walk.albedo={.66f,.644f,.614f,1};
-    walk.projection=gfx::TextureProjection::UV;
+    walk.projection=gfx::TextureProjection::WeatheredUV;
+    walk.macroVariation=0.f;
     walk.textureScale=1.f;
-    surfaces.back().surface.bind(walk);
+    stagePaving(a,PavingMix::Sidewalk).bind(walk);
     walk.normalScale=.49f;
     walk.roughness=.94f;
     walk.wetness=.47f;

@@ -16,13 +16,64 @@ inline float concreteWeatherField(V3 p,float scale,uint32_t seed) {
         rf::mix(sample(column,row+1),sample(column+1,row+1),u),v);
 }
 
+// All motorway faces share one aggregate. Use the same color, normal and
+// roughness chain at the same physical size, even on a sloped or curved wall.
+inline gfx::Material highwayCastFinish(gfx::Material cast) {
+    cast.projection=gfx::TextureProjection::WeatheredUV;
+    cast.textureScale=1.f;
+    cast.albedo={.91f,.93f,.96f,1.f};
+    cast.roughness=1.f;
+    cast.normalScale=.55f;
+    cast.occlusionStrength=.74f;
+    cast.indirectSpecular=.69f;
+    cast.macroVariation=0.f;
+    cast.detail={66.f,.042f,.074f,.096f};
+    cast.wetness=.26f;
+    cast.wetnessVariation=.67f;
+    cast.clearcoatRoughness=.46f;
+    return cast;
+}
+
+// March diagonally through both texture axes so no identifiable strip
+// repeats every few metres. Long, low-amplitude bends in the lookup vary
+// the sampled aggregate without a second texture or any pixel-shader noise.
+// Each closed route traverses a whole number of tiles in *both* directions.
+class CastCoordinates {
+    UV step_,origin_;
+    float length_,drift_,bend_;
+public:
+    CastCoordinates(float length,float phase,bool closed=false,float tileMetres=3.54f)
+        : length_(std::max(.01f,length)) {
+        const float angle=.206f+.391f*phase;
+        const float tiles=length_/tileMetres;
+        step_={std::cos(angle)*tiles,std::sin(angle)*tiles};
+        if (closed) {
+            step_.u=std::max(1.f,std::round(step_.u));
+            step_.v=std::round(step_.v);
+        }
+        origin_={phase*1.76f,phase*3.13f};
+        drift_=std::round(length_/31.f);
+        bend_=std::round(length_/13.7f);
+    }
+    UV operator()(float station,float across) const {
+        const float t=station/length_,a=across/length_;
+        const float theta=(t==1.f?0.f:t)*2.f*rf::pi;
+        const float du=.124f*std::sin(theta*drift_+origin_.u);
+        const float dv=.077f*std::sin(theta*bend_+origin_.v);
+        return {origin_.u+du+t*step_.u-a*step_.v,origin_.v+dv+t*step_.v+a*step_.u};
+    }
+};
+
 inline Color highwayConcreteColor(V3 p,Color cement,float drainage) {
-    const float pour=concreteWeatherField(p,.037f,1651u);
-    const float runoff=concreteWeatherField(p,.138f,6577u);
-    const float darkening=drainage*(.07f+.25f*runoff);
-    const float shade=.86f+.31f*pour+.12f*runoff-darkening;
-    return {cement.r*shade*(.97f+.07f*pour),cement.g*shade,
-        cement.b*shade*(1.04f-.10f*pour),cement.a};
+    // Smooth pour changes, patchy road splash and neutral mineral deposits.
+    // These are vertex attributes, stable across streaming and camera motion.
+    const float pour=concreteWeatherField(p,.031f,1651u);
+    const float runoff=concreteWeatherField(p,.112f,6577u);
+    const float salt=concreteWeatherField(p,.317f,991u);
+    const float damp=drainage*(.095f+.29f*runoff+.16f*salt*salt);
+    const float shade=.86f+.19f*pour+.084f*salt+.046f*runoff-damp;
+    return {cement.r*shade*(.968f+.059f*pour+.029f*drainage),cement.g*shade,
+        cement.b*shade*(1.055f-.094f*pour-.037f*drainage),cement.a};
 }
 
 inline void highwayConcreteQuad(MeshBuilder& mesh,const std::array<V3,4>& positions,V3 normal,Color cement,
@@ -48,18 +99,6 @@ inline void highwayConcreteQuad(MeshBuilder& mesh,const std::array<V3,4>& positi
     };
     triangle(vertex(0),vertex(1),vertex(2));
     triangle(vertex(0),vertex(2),vertex(3));
-}
-
-// Match the formwork grain through bends and welded joints. Different runs have
-// different offsets and lengths, with a slow, bounded change of board scale.
-inline float highwayConcreteU(float distance,float runLength,float phase,bool closed) {
-    const float unit=distance/runLength;
-    const float wave=closed && unit==1.f?0.f:unit;
-    const auto repeats=[&](float metres) {
-        return closed?std::max(1.f,std::round(runLength/metres)):runLength/metres;
-    };
-    return unit*repeats(4.85f)+phase+.22f*std::sin((wave*repeats(43.f)+phase)*2.f*rf::pi)+
-        .11f*std::sin((wave*repeats(19.f)+phase*.49f)*2.f*rf::pi);
 }
 
 } // namespace relay::scenery

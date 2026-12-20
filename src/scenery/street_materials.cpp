@@ -1,8 +1,10 @@
 #include "materials.hpp"
 #include "art.hpp"
 #include "road_surface.hpp"
+#include "street_inlay.hpp"
 
-#include <jsd/asset_package.hpp>
+#include "paving_material.hpp"
+#include "highway_concrete.hpp"
 #include <jsd/assets.hpp>
 
 namespace relay::scenery {
@@ -55,47 +57,66 @@ void workshopMaterials(Art& a,const std::filesystem::path& assets,bool indoors) 
 }
 
 void roadTextures(Art& a,const std::filesystem::path& assets) {
-    // Keep the shared road chain resident at the selected texture limit before the first drive.
     const auto materials=assets/"materials";
-    const bool scanned=jsd::assetFileExists(materials/"photo-asphalt.mip");
-    const auto asphalt=preparedFinish(a,materials,scanned?"photo-asphalt":"rolled-asphalt",false,1024).surface;
-    const Color tint=scanned?Color{.99f,.993f,1.f,1.f}:Color{.60f,.604f,.615f,1};
-    a.material(CityAsphalt,tint,.99f,false);
-    // The scan already resolves stone chips below the scale of the procedural grain.
-    const auto grain=scanned?gfx::MaterialDetail{96.f,.030f,.017f,.083f}:
-        gfx::MaterialDetail{84.f,.059f,.073f,.17f};
-    bindFinish(a,CityAsphalt,asphalt,asphaltTileMetres,scanned?.58f:.51f,grain);
+    // The entire network shares one mip chain. The world projection supplies
+    // the local mix across road pieces, intersections, ramps and airfields.
+    const auto asphalt=stagePaving(a,PavingMix::Asphalt);
+    a.material(CityAsphalt,{.97f,.99f,1.f,1.f},.98f,false);
+    bindFinish(a,CityAsphalt,asphalt,aggregateMetres,.81f,{115.f,.076f,.086f,.11f});
     auto& road=a.finish[CityAsphalt];
-    road.projection=gfx::TextureProjection::UV;
-    road.textureScale=scanned?asphaltTileMetres/6.f:1.f;
+    road.projection=gfx::TextureProjection::Pavement;
     road.wetness=.91f;
-    road.wetnessVariation=scanned?.87f:.92f;
+    road.wetnessVariation=.94f;
     road.clearcoatRoughness=.39f;
-    // The terrain vertices already carry broad pavement age and traffic polishing.
-    // With the photographic aggregate this avoids a second, competing noise pattern.
-    road.macroVariation=scanned?.12f:.17f;
-    road.parallaxDepthMetres=scanned?.003f:.007f;
+    road.macroVariation=0.f;
     road.receivesTireDecals=true;
 
+    // A denser, darker binder in the repair with its own local grain scale.
     auto& repair=a.finish[RoadRepair];
     repair=road;
-    const auto inlay=preparedFinish(a,materials,"asphalt-inlay",false,128).surface;
-    inlay.bind(repair);
-    repair.textureScale=asphaltTileMetres/2.4f;
-    repair.albedo={.94f,.955f,.97f,1};
+    repair.textureScale=1.f/2.63f;
+    repair.albedo={.74f,.758f,.795f,1};
     repair.roughness=.94f;
     repair.normalScale=.47f;
     repair.wetness*=.79f;
     repair.wetnessVariation=.65f;
     repair.clearcoatRoughness=.43f;
     repair.detail={112.f,.024f,.026f,.061f};
-    repair.macroVariation=.079f;
-    repair.parallaxDepthMetres=0.f;
+
     repair.depthBias=.5f;
+
+    // Build the inlay atlas once for the whole road network. No material
+    // creation or image synthesis occurs during streaming or drawing.
+    if (a.loadHeartbeat) a.loadHeartbeat();
+    auto atlas=inlay::bake();
+    const auto stage=[&](jsd::Image& image,SurfaceMapChannel channel) {
+        const auto id=a.uploadToRenderer([&](auto& renderer) {
+            return stageSurfaceMap(renderer,std::move(image),channel,256,inlay::cutoff);
+        });
+        a.art.preparedTextures.push_back(id);
+        return id;
+    };
+    a.material(StreetInlay,{1,1,1,1},1.f,false);
+    auto& insert=a.finish[StreetInlay];
+    insert.albedoTexture=stage(atlas.albedo,SurfaceMapChannel::Cutout);
+    insert.normalTexture=stage(atlas.normal,SurfaceMapChannel::Normal);
+    insert.ormTexture=stage(atlas.orm,SurfaceMapChannel::Orm);
+    insert.projection=gfx::TextureProjection::UV;
+    insert.textureScale=1.f;
+    insert.normalScale=.93f;
+    insert.metallic=1.f;
+    insert.alphaMode=gfx::AlphaMode::Mask;
+    insert.alphaCutoff=inlay::cutoff;
+    insert.wetness=.78f;
+    insert.wetnessVariation=.87f;
+    insert.clearcoatRoughness=.28f;
+    insert.receivesTireDecals=true;
+    insert.depthBias=1.f;
 
     auto& gutter=a.finish[RunoffChannel];
     gutter=road;
     preparedFinish(a,materials,"channel-silt",false,64).surface.bind(gutter);
+    gutter.projection=gfx::TextureProjection::WeatheredUV;
     gutter.textureScale=1.f;
     gutter.normalScale=.74f;
     gutter.roughness=.91f;
@@ -119,10 +140,14 @@ void roadTextures(Art& a,const std::filesystem::path& assets) {
 }
 
 void streetFinishes(Art& a,const std::filesystem::path& assets) {
+    auto& cast=a.finish[HighwayCast];
+    cast=highwayCastFinish(a.finish[Cement]);
+    stagePaving(a,PavingMix::Cast).bind(cast);
+
     a.material(RoundaboutSetts,{.92f,.89f,.85f,1},.92f,false);
     auto& setts=a.finish[RoundaboutSetts];
     preparedFinish(a,assets/"materials","roundabout-setts",false,128).surface.bind(setts);
-    setts.projection=gfx::TextureProjection::UV;
+    setts.projection=gfx::TextureProjection::WeatheredUV;
     setts.textureScale=1.f;
     setts.normalScale=.78f;
     setts.wetness=.69f;
@@ -153,6 +178,7 @@ void streetFinishes(Art& a,const std::filesystem::path& assets) {
     const auto roadPaint=preparedFinish(a,assets/"materials","road-paint",false,256).surface;
     auto& paint=a.finish[RoadPaint];
     roadPaint.bind(paint);
+    paint.projection=gfx::TextureProjection::WeatheredUV;
     paint.textureScale=1.66f;
     // The paint maps already contain aggregate chips, bead relief and differentiated roughness.
     paint.normalScale=.31f;
@@ -192,8 +218,9 @@ void foundryFinishes(Art& a,const std::filesystem::path& assets) {
     const auto kerb=preparedFinish(a,assets/"materials","granite-kerb").surface;
     a.material(FoundryKerb,{.69f,.67f,.63f,1},.96f,false);
     kerb.bind(a.finish[FoundryKerb]);
+    a.finish[FoundryKerb].projection=gfx::TextureProjection::WeatheredUV;
     a.finish[FoundryKerb].normalScale=.53f;
-    a.finish[FoundryKerb].macroVariation=.36f;
+    a.finish[FoundryKerb].macroVariation=0.f;
     a.finish[FoundryKerb].wetness=.36f;
     a.finish[FoundryKerb].wetnessVariation=.76f;
     a.finish[FoundryKerb].clearcoat=.045f;
