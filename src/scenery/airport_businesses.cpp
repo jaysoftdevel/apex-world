@@ -93,6 +93,7 @@ void airportBusiness(Art& a,const airport::BusinessSite& site,unsigned index) {
     surface(a,CityWalk,{bounds.west,front,bounds.east,pavementEdge},
         airport::grade+.078f,concrete);
     const float roofEdge=driveThrough?airport::hotelDriveZ+airport::hotelDriveHalfWidth+1.23f:front+6.53f;
+    coverRoof(a,point(middle.x,(front+roofEdge)*.5f,canopyY+.275f),width,roofEdge-front);
     a.rounded(trim.trim,point(middle.x,(front+roofEdge)*.5f,canopyY),{width,.55f,roofEdge-front},trim.canopy);
     for (float side:{-1.f,1.f}) {
         const auto column=[&](float z) {

@@ -44,6 +44,7 @@ void roof(Art& a,const Terminal& terminal) {
             const float u=float(i)/float(subdivisions),v=float(i+1u)/float(subdivisions);
             const auto p=profile(x,u),q=profile(x,v),r=profile(end,v),s=profile(end,u);
             const bool skylight=i==5u && band%3u==1u && band+2u<stations.size();
+            roofQuad(a,p,q,r,s);
             a.bucket[skylight?SatinGlass:StandingSeamRoof].quad(p,q,r,s,terminal.sawtooth?steel:concrete);
             if (!skylight) a.bucket[AirportCeiling].quad(s-up*.19f,r-up*.19f,q-up*.19f,p-up*.19f,white);
             a.beam(AnodizedTrim,p+up*.08f,q+up*.08f,.067f,.060f,steel);
@@ -143,6 +144,7 @@ void entranceCanopy(Art& a,const Terminal& t) {
     const auto h=t.shell;
     const float center=h.center().x,z=h.south;
     const float width=h.width()*.91f;
+    coverRoof(a,point(center,z-4.98f,5.405f),width,10.56f);
     a.cube(StandingSeamRoof,point(center,z-4.98f,5.21f),{width,.39f,10.56f},steel);
     a.cube(PressedSteel,point(center,z-.05f,5.22f),{width,.53f,.52f},steel);
     a.beam(AnodizedTrim,point(center-width*.5f,z-10.20f,5.05f),point(center+width*.5f,z-10.20f,5.05f),
@@ -247,6 +249,7 @@ void bridge(Art& a,const airport::Stand& gate) {
         const auto slab=[&](Finish finish,float lift,float halfWidth,Color tint,bool top) {
             const auto p=edge(i-1u,-halfWidth,lift),q=edge(i,-halfWidth,lift);
             const auto r=edge(i,halfWidth,lift),s=edge(i-1u,halfWidth,lift);
+            if (finish==StandingSeamRoof) roofQuad(a,p,q,r,s);
             if (top) a.bucket[finish].quad(p,q,r,s,tint,up);
             else a.bucket[finish].quad(s,r,q,p,tint,up*-1.f);
         };

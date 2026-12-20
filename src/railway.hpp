@@ -11,10 +11,20 @@ class CityLayout;
 enum class RailStop : unsigned { Central, North, Airport, East, South, West, Count };
 inline constexpr unsigned railStopCount=unsigned(RailStop::Count);
 
+struct RailAccess {
+    // All lengths are in the horizontal frame of the straight island.
+    static constexpr float landing=1.65f,halfWidth=2.f,rear=5.4f;
+    V3 foot{},axis{},lift{},top{};
+    unsigned flights{};
+    float rise{},run{};
+    float length() const { return float(flights)*run+float(flights-1u)*landing; }
+};
+
 struct RailStation {
     std::string_view name;
     float distance{};
     V3 center{},forward{},entrance{},approach{};
+    RailAccess access{};
 };
 
 struct RailPoint {

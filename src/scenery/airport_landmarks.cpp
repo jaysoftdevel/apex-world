@@ -111,6 +111,7 @@ void gallery(Art& a) {
         const auto a0=roof(x,area.south),b0=roof(next,area.south);
         const auto b1=roof(next,front+12.f),a1=roof(x,front+12.f);
         const auto thickness=up*.44f;
+        roofQuad(a,a0,a1,b1,b0);
         a.bucket[StandingSeamRoof].quad(a0,a1,b1,b0,silver,up);
         auto& eaves=a.bucket[AnodizedTrim];
         eaves.quad(a1,b1,b1-thickness,a1-thickness,silver,north);

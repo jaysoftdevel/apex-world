@@ -320,6 +320,12 @@ void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigne
         const float s=stations[part],far=stations[part+1u];
         const auto railStations=bridgeSweepStations(s,far);
         const float halfDeck=width+street.sidewalk-.06f;
+        for (std::size_t n=1;n<railStations.size();++n) {
+            const float start=railStations[n-1u],end=railStations[n];
+            art.art.rainCover.addQuad(bridgeWalkwayPoint(art,city,street,start,-halfDeck),
+                bridgeWalkwayPoint(art,city,street,end,-halfDeck),bridgeWalkwayPoint(art,city,street,end,halfDeck),
+                bridgeWalkwayPoint(art,city,street,start,halfDeck));
+        }
         std::array<BridgeParapetSpan,2> parapets{};
         std::array<RailMount,2> mounts{};
         unsigned mountCount=0;

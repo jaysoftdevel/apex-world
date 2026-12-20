@@ -132,6 +132,7 @@ void checkpoint(Art& a) {
         boxWithCollision(a,BridgeSteel,foot+up*((clear+.5f)*.5f),{.59f,clear-.5f,.62f},steel);
         a.beam(Galvanized,foot+V3{-2.8f,clear+.13f,0},foot+V3{2.8f,clear+.13f,0},.20f,.22f,steel);
     }
+    coverRoof(a,point(x,control,clear+.72f),9.3f,26.8f);
     a.cube(StandingSeamRoof,point(x,control,clear+.49f),{9.3f,.46f,26.8f},steel);
     a.cube(AnodizedTrim,point(x-4.66f,control,clear+.53f),{.21f,1.04f,26.8f},dark);
     a.cube(InteriorCool,point(x-4.78f,control,clear+.53f),{.045f,.84f,26.45f},blue);
@@ -177,6 +178,7 @@ void southCheckpoint(Art& a) {
         a.beam(BridgeSteel,foot+V3{0,clear+.13f,-4.45f},foot+V3{0,clear+.13f,4.45f},.33f,.27f,steel);
         downlight(a,point(x+side*4.3f,z-2.0f,clear+.04f),3.7f,1900.f,22.f,3890.f);
     }
+    coverRoof(a,point(x,z,clear+.68f),27.3f,9.3f);
     a.cube(StandingSeamRoof,point(x,z,clear+.46f),{27.3f,.44f,9.3f},steel);
     sign(a,"SERVICE ACCESS  /  TERMINAL WALK",point(x,z-4.70f,clear+.56f),26.4f,1.01f,.121f);
     sign(a,"M40 RING ROAD  /  M3 PARKWAY",point(x,z+4.70f,clear+.56f),25.1f,1.01f,.121f,false);
@@ -265,6 +267,7 @@ void esplanade(Art& a) {
     for (float x=from;x<to;x+=22.f) {
         const float end=std::min(to,x+22.f);
         const float center=(x+end)*.5f;
+        coverRoof(a,point(center,z,5.58f),end-x,7.44f);
         a.cube(StandingSeamRoof,point(center,z,5.42f),{end-x,.32f,7.44f},steel);
         a.beam(Galvanized,point(x,z-3.57f,5.21f),point(end,z-3.57f,5.21f),.19f,.29f,steel);
         a.beam(Galvanized,point(x,z+3.57f,5.21f),point(end,z+3.57f,5.21f),.19f,.29f,steel);

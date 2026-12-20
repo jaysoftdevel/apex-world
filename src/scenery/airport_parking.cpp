@@ -30,6 +30,7 @@ class GarageArt {
         a.art.promenade.addStackedQuad(airport::toWorld(p),airport::toWorld(q),airport::toWorld(r),
             airport::toWorld(s),covered,raised?slabThickness:0.f);
         if (!raised) return;
+        roofQuad(a,p,q,r,s);
         const auto down=up*slabThickness;
         batch.smoothQuad(vertex(s-down,normal*-1.f),vertex(r-down,normal*-1.f),
             vertex(q-down,normal*-1.f),vertex(p-down,normal*-1.f));
@@ -178,6 +179,7 @@ class GarageArt {
             for (unsigned i=0;i<decks-1u;++i)
                 a.cube(InteriorCool,place(x,1.84f+float(i)*deckSpacing,z+side*2.93f),{2.1f,1.7f,.092f},blue);
         }
+        coverRoof(a,place(0,4.355f,halfDepth+3.6f),21.f,9.3f);
         a.cube(StandingSeamRoof,place(0,4.14f,halfDepth+3.6f),{21.f,.43f,9.3f},steel);
         a.beam(BridgeSteel,place(-10.31f,4.07f,halfDepth-.90f),place(10.31f,4.07f,halfDepth-.90f),
             .43f,.58f,steel);

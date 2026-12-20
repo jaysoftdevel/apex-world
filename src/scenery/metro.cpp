@@ -18,6 +18,49 @@ void strip(Art& art,Finish finish,const RailPoint& a,const RailPoint& b,
         vertex(b,u1,y1,1.f),vertex(a,u1,y1,1.f));
 }
 
+// Keep the two running tracks intact. The visual mesh, rain catcher and
+// collision box all use exactly the same sections of the slab.
+void slab(Art& art,const RailPoint& a,const RailPoint& b,float left,float right) {
+    constexpr float depth=Railway::deckDepth;
+    const auto delta=b.center-a.center;
+    const float length=rf::length(delta);
+    if (length<.001f) return;
+    strip(art,MetroBallast,a,b,left,0,right,0,up,concrete,3.8f);
+    strip(art,MetroConcrete,a,b,right,-depth,left,-depth,up*-1.f,concrete,6.f);
+    art.art.rainCover.addQuad(deckPoint(a,left,0),deckPoint(b,left,0),deckPoint(b,right,0),deckPoint(a,right,0));
+    const auto offset=(left+right)*.5f;
+    const auto center=(deckPoint(a,offset,-depth*.5f)+deckPoint(b,offset,-depth*.5f))*.5f;
+    art.obstacle(center,{right-left,depth,length+.015f},std::atan2(delta.x,delta.z),-std::asin(delta.y/length));
+}
+
+void deck(Art& art,const Railway& line,const RailPoint& a,const RailPoint& b) {
+    constexpr float half=Railway::deckHalfWidth,slot=RailAccess::halfWidth;
+    for (const auto& station:line.stations()) {
+        // Use the physical axis, so both directions work even where the
+        // access opening crosses distance zero on the closed route.
+        if (std::abs(std::remainder(a.distance-station.distance,line.length()))>
+            Railway::platformHalfLength+8.f) continue;
+        const auto& access=station.access;
+        const float u=rf::dot(a.center-access.foot,access.axis);
+        const float v=rf::dot(b.center-access.foot,access.axis);
+        const float start=-RailAccess::rear,finish=access.length();
+        if (std::max(u,v)<=start || std::min(u,v)>=finish) continue;
+        const auto cut=[&](float t) {
+            const float k=rf::clamp((t-u)/(v-u));
+            return RailPoint{rf::mix(a.center,b.center,k),a.forward,a.right,rf::mix(a.distance,b.distance,k)};
+        };
+        const auto first=cut(v>u?start:finish),last=cut(v>u?finish:start);
+        slab(art,a,first,-half,half);
+        slab(art,first,last,-half,-slot);
+        slab(art,first,last,slot,half);
+        strip(art,MetroConcrete,first,last,-slot,0,-slot,-Railway::deckDepth,a.right,concrete,5.f);
+        strip(art,MetroConcrete,first,last,slot,-Railway::deckDepth,slot,0,a.right*-1.f,concrete,5.f);
+        slab(art,last,b,-half,half);
+        return;
+    }
+    slab(art,a,b,-half,half);
+}
+
 void viaduct(Art& art,const Railway& railway) {
     const auto& points=railway.points();
     constexpr float half=Railway::deckHalfWidth,depth=Railway::deckDepth;
@@ -25,8 +68,7 @@ void viaduct(Art& art,const Railway& railway) {
         const auto& a=points[i-1u];
         const auto& b=points[i];
         const auto across=rf::normalized(a.right+b.right);
-        strip(art,MetroBallast,a,b,-half,0,half,0,up,concrete,3.8f);
-        strip(art,MetroConcrete,a,b,half,-depth,-half,-depth,up*-1.f,concrete,6.f);
+        deck(art,railway,a,b);
         for (float side:{-1.f,1.f}) {
             const auto face=across*side;
             strip(art,MetroConcrete,a,b,side*half,-depth,side*half,.82f,face,concrete,6.f);
@@ -42,10 +84,6 @@ void viaduct(Art& art,const Railway& railway) {
             }
         }
         if (i%9u==0u || i+1u==points.size()) art.flush(SceneryLayer::Infrastructure);
-        const auto delta=b.center-a.center;
-        const float length=rf::length(delta);
-        art.obstacle((a.center+b.center)*.5f-up*(depth*.5f),{half*2.f,depth,length+.015f},
-            std::atan2(delta.x,delta.z),-std::asin(delta.y/length));
         if (i%2u==0u) for (float side:{-1.f,1.f}) {
             const auto p=deckPoint(a,side*(half-.06f),.76f);
             art.beam(Galvanized,p,p+up*.40f,.082f,.11f,steel);
@@ -69,6 +107,14 @@ void piers(Art& art,const CityLayout& city) {
         bool placed=false;
         for (float advance:{0.f,7.f,-7.f,13.f,-13.f}) {
             const auto p=line.at(distance+advance);
+            // The cap spans both tracks. Never put it across a stairwell,
+            // inside a lift shaft or over the approach to the lower landing.
+            if (std::ranges::any_of(line.stations(),[&](const RailStation& station) {
+                if (std::abs(std::remainder(p.distance-station.distance,line.length()))>75.f) return false;
+                const auto& access=station.access;
+                const float along=rf::dot(p.center-access.foot,access.axis);
+                return along>-RailAccess::rear-4.f && along<access.length()+4.f;
+            })) continue;
             for (float offset:{0.f,-3.3f,3.3f}) {
                 auto foot=deckPoint(p,offset,0.f);
                 if (!clearPier(city,foot)) continue;

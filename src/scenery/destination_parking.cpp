@@ -18,6 +18,7 @@ V3 worldPoint(const CityDestination& site,V3 point) {
 void drivingSlab(Art& a,const CityDestination& site,float x0,float x1,float z0,float z1,float y0,float y1,
                  bool sheltered,bool render,bool raised) {
     const V3 p{x0,y0,z0},q{x0,y1,z1},r{x1,y1,z1},s{x1,y0,z0};
+    if (raised) a.art.rainCover.addQuad(worldPoint(site,p),worldPoint(site,q),worldPoint(site,r),worldPoint(site,s));
     a.art.promenade.addStackedQuad(worldPoint(site,p),worldPoint(site,q),worldPoint(site,r),worldPoint(site,s),
         sheltered,raised?thickness:0.f);
     if (!render) return;

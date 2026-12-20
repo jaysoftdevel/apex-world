@@ -38,6 +38,7 @@ void fuelStation(Art& a,const CityLayout& city,const FuelSite& site) {
         a.obstacle({x,.48f,z},{.22f,.96f,.22f});
     };
 
+    a.art.rainCover.addRoof(site.at(0,lane)+V3{0,canopyHeight+.42f,0},site.right*9.225f,site.outward*canopyHalfDepth);
     a.cube(StandingSeamRoof,{0,canopyHeight+.31f,lane},{18.45f,.22f,2.f*canopyHalfDepth},alloy);
     a.cube(PressedSteel,{0,canopyHeight-.08f,lane},{18.27f,.18f,2.f*canopyHalfDepth-.23f},whiteTrim);
     for (const float side:{-1.f,1.f}) {

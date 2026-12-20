@@ -1,6 +1,7 @@
 #pragma once
 
 #include "geometry.hpp"
+#include "rain_cover.hpp"
 #include "highway_guidance.hpp"
 #include "loading_progress.hpp"
 #include "occlusion_grid.hpp"
@@ -154,9 +155,10 @@ struct EscalatorRun {
     bool ascending{};
 };
 struct MetroAccess {
-    V3 entrance,bridge,platform;
+    V3 entrance,axis,platform;
     unsigned flights{};
     float stairWidth{},rise{},run{};
+    V3 lift,liftTop;
 };
 struct PlazaScreen { V3 position,normal; bool station; };
 
@@ -189,6 +191,7 @@ struct PavingGrid {
     }
 };
 struct WorldArt {
+    RainCover rainCover;
     PavingGrid pavingGrid;
     std::vector<unsigned char> fineTerrainTiles;
     std::vector<StaticBatch> batches;

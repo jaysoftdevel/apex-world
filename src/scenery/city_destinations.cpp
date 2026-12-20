@@ -80,6 +80,7 @@ void cityHotel(Art& a,const CityDestination& site) {
         windowBay(a,{x,2.47f,front+.18f},3.09f,4.06f,0.f,unsigned(bay+8),trim);
     }
     // Columns stay by the footway so the taxi lane remains clear beneath the porte cochere.
+    a.art.rainCover.addRoof(site.at(0,-13.65f)+V3{0,4.965f,0},site.right*17.05f,site.outward*5.30f);
     a.rounded(regent?CopperPanel:BridgeSteel,{0,4.72f,-13.65f},{34.1f,.49f,10.6f},tone);
     for (float x:{-15.5f,15.5f}) for (float z:{-17.5f,-9.24f}) {
         a.rounded(FoundryStone,{x,2.20f,z},{.53f,4.4f,.53f},tone);
@@ -173,6 +174,7 @@ void cityMall(Art& a,const CityDestination& site) {
     }
     constexpr float aisleX=-25.5f;
     // Entry and rear portal open into a sheltered two-way valet and retail arcade.
+    a.art.rainCover.addRoof(site.at(aisleX,center)+V3{0,8.54f,0},site.right*5.685f,site.outward*((front-back+.65f)*.5f));
     a.rounded(BridgeSteel,{aisleX,8.30f,center},{11.37f,.48f,front-back+.65f},tone);
     for (unsigned rib=0;rib<12u;++rib) {
         const float z=front-float(rib)*4.47f;

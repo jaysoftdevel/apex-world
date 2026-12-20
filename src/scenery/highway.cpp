@@ -179,6 +179,10 @@ void highwayNetwork(Art& art,const CityLayout& city) {
         for (std::size_t i=1;i<section.stations.size();++i) {
             const auto& a=section.stations[i-1];
             const auto& b=section.stations[i];
+            // Same footprint as the structural deck, including ramp flares,
+            // extra merging lanes and the actual crossfall at each end.
+            art.art.rainCover.addQuad(a.at(section.edge(a,-1.f)),b.at(section.edge(b,-1.f)),
+                                      b.at(section.edge(b,1.f)),a.at(section.edge(a,1.f)));
             span(CityAsphalt,a,b,{outsideLane(section,a,-1.f),outsideLane(section,a,1.f)},
                 {outsideLane(section,b,-1.f),outsideLane(section,b,1.f)},0.f,asphalt);
             span(HighwayCast,a,b,{section.edge(a,-1.f),section.edge(a,1.f)},
