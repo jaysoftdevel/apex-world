@@ -52,9 +52,15 @@ void windowBackdrop(Art& a,const WindowBay& bay,BuildingKind kind,unsigned seed,
     a.art.roomBackdropStyles|=uint16_t(1u<<(finish-LoungeRoom));
     const auto backdrop=windowOccupied(kind,seed)?finish:Finish(DarkLoungeRoom+finish-LoungeRoom);
     const float half=bay.width*.5f;
-    const auto tint=colored(Color{.89f,.91f,.94f,1},.72f+.28f*random01(seed+71u));
-    a.bucket[backdrop].quad(bay.at(-half,0,depth),bay.at(half,0,depth),bay.at(half,bay.height,depth),
-        bay.at(-half,bay.height,depth),tint,bay.outward);
+    const bool work=kind==BuildingKind::Office || kind==BuildingKind::Tower;
+    const auto tone=work?Color{.79f,.91f,1.f,1}:Color{1.f,.90f,.77f,1};
+    const auto light=colored(tone,rf::mix(.56f,1.05f,random01(seed+71u)));
+    const float falloff=backdrop==finish?.68f:.46f;
+    const auto foot=colored(light,falloff);
+    a.bucket[backdrop].smoothQuad(
+        {bay.at(-half,0,depth),bay.outward,foot,0,0},{bay.at(half,0,depth),bay.outward,foot,1,0},
+        {bay.at(half,bay.height,depth),bay.outward,light,1,1},
+        {bay.at(-half,bay.height,depth),bay.outward,light,0,1});
 }
 
 void upperWindow(Art& a,const WindowBay& bay,BuildingKind kind,Color stone,unsigned seed,bool balcony,bool furnished) {
@@ -62,54 +68,63 @@ void upperWindow(Art& a,const WindowBay& bay,BuildingKind kind,Color stone,unsig
     const bool flush=office || bay.modern;
     const float x=bay.width*.5f,y=bay.height;
     const float reveal=flush?.138f:.233f;
+    const float roomDepth=reveal+(furnished?1.02f:rf::mix(.32f,.62f,random01(seed+211u)));
     const auto at=[&](float u,float v,float d){return bay.at(u,v,d);};
     const auto face=[&](Finish slot,float l,float r,float b,float t,float d,Color tint){
         a.bucket[slot].quad(at(l,b,d),at(r,b,d),at(r,t,d),at(l,t,d),tint,bay.outward);
     };
     const auto surround=flush?AnodizedTrim:FoundryStone;
-    const Color frame=flush?Color{.63f,.76f,.82f,1}:colored(stone,1.03f);
+    const Color frame=flush?tint(stone,{.66f,.78f,.81f,1}):colored(stone,1.03f);
     const Color shadow{.38f,.43f,.48f,1};
     const float jamb=flush?.041f:.070f;
+    // Close the recess continuously from the wall to the interior. This
+    // removes the oblique gap around unfurnished upper windows and avoids
+    // a second set of room walls in furnished bays. Bake the recess falloff
+    // into the existing endpoints, including where SSAO is disabled.
+    const auto lining=[&](float u,float v,float depth,V3 normal,Color coat) {
+        const float fade=depth==roomDepth?.47f:1.f;
+        const float top=rf::mix(1.f,.72f,v/y);
+        return gfx::Vertex{at(u,v,depth),normal,colored(coat,fade*top),u+v,depth};
+    };
+    auto& shell=a.bucket[surround];
     for (float side:{-1.f,1.f}) {
         const float u=side*x;
-        a.bucket[surround].quad(at(u,0,0),at(u,0,reveal),at(u,y,reveal),at(u,y,0),frame,bay.right*(-side));
+        const V3 n=bay.right*(-side);
+        shell.smoothQuad(lining(u,0,0,n,frame),lining(u,0,roomDepth,n,frame),
+            lining(u,y,roomDepth,n,frame),lining(u,y,0,n,frame));
         face(surround,u-jamb,u+jamb,-.010f,y+.024f,flush?-.021f:-.050f,frame);
     }
     const float out=flush?.056f:.146f;
-    a.bucket[surround].quad(at(-x,y,0),at(x,y,0),at(x,y,reveal),at(-x,y,reveal),
-        colored(frame,.72f),{0,-1,0});
-    a.bucket[surround].quad(at(-x-jamb,-.017f,-out),at(x+jamb,-.017f,-out),at(x,-.017f,reveal),at(-x,-.017f,reveal),frame,{0,1,0});
+    constexpr V3 down{0,-1,0},up{0,1,0};
+    shell.smoothQuad(lining(-x,y,0,down,frame),lining(x,y,0,down,frame),
+        lining(x,y,roomDepth,down,frame),lining(-x,y,roomDepth,down,frame));
+    shell.smoothQuad(lining(-x-jamb,-.017f,-out,up,frame),lining(x+jamb,-.017f,-out,up,frame),
+        lining(x,0,roomDepth,up,frame),lining(-x,0,roomDepth,up,frame));
     face(surround,-x-jamb,x+jamb,-.115f,-.016f,-out,frame);
     face(surround,-x-jamb,x+jamb,y-.012f,y+(flush?.054f:.097f),-out*.56f,frame);
     const float occupied=random01(seed+19357u);
     const auto interior=occupied<.48f?InteriorPlaster:office?InteriorCool:InteriorWarm;
-    const float roomDepth=reveal+(furnished?1.02f:.37f);
     if (occupied>.30f || furnished) windowBackdrop(a,bay,kind,seed,roomDepth);
     else face(interior,-x,x,0,y,roomDepth,colored(shadow,.87f+occupied*.63f));
-    if (furnished) {
-        for (float side:{-1.f,1.f}) {
-            const float u=x*side;
-            a.bucket[InteriorPlaster].quad(at(u,0,reveal),at(u,0,roomDepth),at(u,y,roomDepth),at(u,y,reveal),
-                colored(shadow,.92f),bay.right*(-side));
-        }
-        a.bucket[InteriorPlaster].quad(at(-x,0,reveal),at(x,0,reveal),at(x,0,roomDepth),at(-x,0,roomDepth),
-            colored(stone,.80f),{0,1,0});
-        a.bucket[InteriorPlaster].quad(at(-x,y,reveal),at(x,y,reveal),at(x,y,roomDepth),at(-x,y,roomDepth),
-            colored(shadow,1.35f),{0,-1,0});
-    } else if (occupied>.82f)
-        face(InteriorBlind,-x*.95f,x*.95f,y*(.37f+.32f*occupied),y,reveal+.063f,{.65f,.64f,.58f,1});
+    if (!furnished && occupied>.78f)
+        face(InteriorBlind,-x*.95f,x*.95f,y*rf::mix(.26f,.84f,random01(seed+5197u)),y,
+            reveal+.063f,{.65f,.64f,.58f,1});
     constexpr std::array<Color,3> coatings{{{.81f,.87f,.93f,1},{.81f,.89f,.86f,1},{.92f,.86f,.80f,1}}};
-    face(flush?CurtainGlass:ArchitecturalGlass,-x,x,0,y,reveal,coatings[seed/163u%coatings.size()]);
+    // Recesses mask part of the reflected sky under the lintel. Retain the
+    // original glass coverage and depth order for transparent sorting.
+    const auto pane=colored(coatings[seed/163u%coatings.size()],rf::mix(.69f,1.f,random01(seed+877u)));
+    const auto shaded=colored(pane,flush?.77f:.61f);
+    a.bucket[flush?CurtainGlass:ArchitecturalGlass].smoothQuad(
+        {at(-x,0,reveal),bay.outward,pane,0,0},{at(x,0,reveal),bay.outward,pane,1,0},
+        {at(x,y,reveal),bay.outward,shaded,1,1},{at(-x,y,reveal),bay.outward,shaded,0,1});
     const auto bars=flush?AnodizedTrim:TowerBand;
     windowDividers(bay,reveal-.025f,[&](float left,float right,float low,float high,float depth) {
         face(bars,left,right,low,high,depth,frame);
     });
     const bool deepSash=seed%4u==1u || balcony;
     if (deepSash) {
-        const auto gasket=colored(shadow,.72f);
         for (float side:{-1.f,1.f}) {
             const float u=side*(x-.036f);
-            face(Charcoal,u-.019f,u+.019f,.024f,y-.027f,reveal-.013f,gasket);
             face(bars,u-.034f,u+.034f,.013f,y-.014f,reveal-.040f,frame);
         }
         face(bars,-x,x,.010f,.059f,reveal-.042f,frame);

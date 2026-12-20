@@ -117,18 +117,54 @@ void buildSlopedRoof(Art& a,float w,float d,float h,Finish wall,Color coat,unsig
     a.cube(FoundryStone,chimney+V3{0,1.41f,0},{.84f,.13f,.87f});
 }
 
+RoofPavilion roofPavilion(MeshBuilder& walls,MeshBuilder* trim,float w,float d,float height,
+                         Color color,Color metal,unsigned seed,const RoofPlan& plan) {
+    // Use one footprint in both LODs. A penthouse along the rear parapet, a
+    // side stairwell and a low plant screen each leave a different roofline.
+    const bool terrace=plan.form==RoofForm::Terrace;
+    const unsigned style=height>=13.f?unsigned(4.f*random01(seed+5339u)):0u;
+    const bool gallery=style==1u,stair=style==2u,sloping=style==3u;
+    const float width=w*rf::mix(gallery?.59f:stair?.24f:.31f,
+        gallery?.79f:stair?.36f:terrace?.61f:.44f,random01(seed+1271u));
+    const float depth=d*rf::mix(stair?.49f:.26f,stair?.68f:terrace?.47f:.39f,random01(seed+1831u));
+    const float rise=terrace?rf::mix(2.46f,3.52f,random01(seed+137u)):
+        rf::mix(stair?2.36f:1.04f,stair?3.24f:1.91f,random01(seed+137u));
+    const float sweep=sloping?std::min(depth*.31f,1.66f):0.f;
+    const float shift=stair?std::copysign(.34f,plan.offset):plan.offset;
+    const V3 base{(w-width)*shift,height,
+        (d-depth)*(terrace?-.34f:rf::mix(-.30f,.24f,random01(seed+2491u)))};
+    // Keep a full-width bay for the street-facing glass. Clipping the
+    // rear returns adds two facets without the cost of a bevelled box.
+    const float cut=style==0u?0.f:std::min(width,depth)*rf::mix(.14f,.38f,random01(seed+31u));
+    const float x=width*.5f,z=depth*.5f;
+    const std::array<V3,6> edge{{{-x,0,z},{x,0,z},{x,0,-z+cut},
+        {x-cut,0,-z},{-x+cut,0,-z},{-x,0,-z+cut}}};
+    const auto top=[&](V3 p) { return base+p+V3{0,rise+sweep*(.5f-p.z/depth),0}; };
+    const V3 cap{0,.166f,0};
+    for (unsigned i=0;i<edge.size();++i) {
+        const auto l=edge[i],r=edge[(i+1u)%edge.size()];
+        if (cut==0.f && (i==2u || i==4u)) continue;
+        const auto normal=rf::normalized(rf::cross(r-l,{0,1,0}));
+        const Color panel=colored(color,i==0u && terrace?.64f:i==2u || i==4u?.57f:.78f);
+        const auto a=top(l),b=top(r);
+        // The distant wall incorporates the coping height in its existing
+        // face. Both versions share the exact same roof plane.
+        const auto wallTrim=trim?V3{}:cap;
+        walls.quad(base+l,base+r,b+wallTrim,a+wallTrim,panel,normal);
+        if (trim) trim->quad(a,b,b+cap,a+cap,metal,normal);
+        auto& roof=trim?*trim:walls;
+        roof.triangle(top({})+cap,a+cap,b+cap,colored(metal,.73f),{0,1,0},
+            {.5f,.5f},{.5f+l.x/width,.5f+l.z/depth},{.5f+r.x/width,.5f+r.z/depth});
+    }
+    return {base+V3{0,rise*.5f,0},{width,rise,depth}};
+}
+
 void buildFlatRoof(Art& a,float w,float d,float height,Finish finish,Finish trim,Color color,Color metal,
                    unsigned seed,const RoofPlan& plan) {
     const bool terrace=plan.form==RoofForm::Terrace;
-    const float wingWidth=w*rf::mix(.29f,terrace?.60f:.43f,random01(seed+1271u));
-    const float wingDepth=d*rf::mix(.28f,terrace?.53f:.41f,random01(seed+1831u));
-    const float wingHeight=terrace?rf::mix(2.46f,3.52f,random01(seed+137u)):
-                                  rf::mix(1.11f,1.96f,random01(seed+137u));
-    const V3 wing{(w-wingWidth)*plan.offset,height+wingHeight*.5f,
-        (d-wingDepth)*(terrace?-.34f:rf::mix(-.30f,.24f,random01(seed+2491u)))};
-    a.cube(finish,wing,{wingWidth,wingHeight,wingDepth},colored(color,.83f));
-    a.cube(trim,wing+V3{0,wingHeight*.5f+.083f,0},{wingWidth+.24f,.166f,wingDepth+.24f},metal);
-    a.obstacle(wing,{wingWidth,wingHeight,wingDepth});
+    const auto [wing,size]=roofPavilion(a.bucket[finish],&a.bucket[trim],w,d,height,color,metal,seed,plan);
+    const float wingWidth=size.x,wingHeight=size.y,wingDepth=size.z;
+    a.obstacle(wing,size);
     if (terrace) {
         const float z=wing.z+wingDepth*.5f+.013f;
         const float width=wingWidth*.83f;
@@ -195,17 +231,10 @@ void towerShaft(Art& a,float w,float d,const BuildingDesign& design,int podium,u
             const int bays=std::max(1,int(std::round(span/(stone?4.12f:3.34f))));
             const auto atlas=appearance.atlas;
             const unsigned faceSeed=appearance.seed+unsigned(side)*43117u;
-            const FacadeUV uv(atlas,faceSeed,unsigned(first));
             const FacadeExposure exposure(faceSeed,!stone);
-            const auto cornerColor=[&](float x,float y) {
-                return exposure(coat,x,(y-BuildingDesign::base)/(design.height()-BuildingDesign::base));
-            };
-            const float uEnd=uv.u(float(bays)),vEnd=uv.v(float(levels));
-            const auto startNormal=cornerNormal(side),endNormal=cornerNormal(side+1u);
-            a.bucket[atlas].smoothQuad({left,startNormal,cornerColor(0.f,bottom),uv.u(),uv.v()},
-                {left+edge,endNormal,cornerColor(1.f,bottom),uEnd,uv.v()},
-                {left+edge+up,endNormal,cornerColor(1.f,top),uEnd,vEnd},
-                {left+up,startNormal,cornerColor(0.f,top),uv.u(),vEnd});
+            facadePanels(a.bucket[atlas],left,rightEdge,up,cornerNormal(side),cornerNormal(side+1u),
+                atlas,faceSeed,first,levels,bays,coat,exposure,float(first)/design.floors,
+                float(first+levels)/design.floors);
             if (a.finish[atlas].alphaMode==gfx::AlphaMode::Opaque)
                 a.art.opaqueFacades.push_back({left,edge,up,normal});
             const float yaw=std::atan2(normal.x,normal.z);
@@ -221,12 +250,19 @@ void towerShaft(Art& a,float w,float d,const BuildingDesign& design,int podium,u
             const int beltSpacing=major?(stone?2:3+int(seed%2u)):std::max(4,levels/2);
             for (int ring=beltSpacing;ring<levels;ring+=beltSpacing) {
                 const auto belt=face+V3{0,bottom+float(ring)*floor,0};
-                a.cube(frame,belt,{span+.047f,stone?.26f:.15f,.17f},metal,yaw);
-                const float projection=stone?.189f:.123f;
-                const V3 l=belt-right*(span*.5f),r=belt+right*(span*.5f);
-                a.bucket[frame].quad(l,r,r+normal*projection,l+normal*projection,colored(metal,.77f),{0,-1,0});
+                // Continue the folded slab around the true outline, without a
+                // second intersecting box and hidden faces inside the tower.
+                const auto rise=V3{0,stone?.26f:.15f,0};
+                const float y=belt.y-rise.y*.5f;
+                const float reach=stone?.29f:.21f;
+                const auto l=corner(side,y),r=corner(side+1u,y);
+                const auto a0=corner(side,y,reach),a1=corner(side+1u,y,reach);
+                auto& band=a.bucket[frame];
+                band.quad(l,r,a1,a0,colored(metal,.57f),{0,-1,0});
+                band.quad(a0,a1,a1+rise,a0+rise,metal,normal);
+                band.quad(l+rise,r+rise,a1+rise,a0+rise,colored(metal,1.07f),{0,1,0});
                 if (major && (stone || ring%2==0)) for (float joint:{-.375f,-.126f,.126f,.375f}) {
-                    const auto bracket=belt+right*(joint*span)+normal*.10f;
+                    const auto bracket=belt+right*(joint*span)+normal*(reach*.59f);
                     a.cube(frame,bracket+V3{0,-.143f,0},{.183f,.245f,.25f},colored(metal,.91f),yaw);
                 }
             }

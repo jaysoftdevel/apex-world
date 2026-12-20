@@ -1,5 +1,6 @@
 #include "city/parkway.hpp"
 #include "roads.hpp"
+#include "props.hpp"
 #include "city_queue.hpp"
 #include "road_surface.hpp"
 
@@ -64,8 +65,14 @@ void paintStreetStrip(Art& art,const CityLayout& city,const CityStreet& street,u
         return street.circuitWeight(at)<.68f && city.markingFits(id,street.at(at,left)) &&
             city.markingFits(id,street.at(at,right));
     };
+    // Tire scrub and turning traffic fade the final metres into a junction.
+    // Evaluate in street coordinates so wear matches at cluster boundaries.
+    const float age=random01(id*3097u+661u);
     const auto vertex=[&](float at,float across) {
-        return roadPaintVertex(paintPoint(art,city,street,at,across),up,color,abrasion);
+        const float distance=std::min(at,street.length-at);
+        const float scuff=1.f-smooth((distance-8.f)/21.f);
+        const float wear=std::clamp(abrasion+.29f*scuff+.30f*(age-.48f),.05f,.89f);
+        return roadPaintVertex(paintPoint(art,city,street,at,across),up,color,wear);
     };
     auto& mesh=art.bucket[RoadPaint];
     const auto section=[&](auto&& split,float a,float b,bool first,bool last,unsigned remaining)->void {
@@ -187,6 +194,19 @@ void streetLaneMarkings(Art& art,const CityLayout& city,const CityStreet& street
         }
         art.flush();
         from=to;
+    }
+    // Two-sided amber studs in the dark gap of the double centre line.
+    // Keep the parkway median, junctions and circuit overlays clear.
+    if ((street.kind==StreetKind::Bridge || street.kind==StreetKind::Avenue) &&
+        !street.airportExpress && !street.travelDirection() && id!=median.section) {
+        for (float s=first+7.f;s<last-6.f;s+=15.f) {
+            if (street.circuitWeight(s)>=.68f || !city.markingFits(id,street.at(s))) continue;
+            const auto base=paintPoint(art,city,street,s,0.f)-up*paintLift;
+            laneStud(art.bucket[SignYellow],base,street.tangent(s),up,{1,.94f,.82f,1},true);
+            if (s-first>61.f && unsigned((s-first)/15.f)%5u==4u)
+                art.flush(SceneryLayer::SurfaceDetail);
+        }
+        art.flush(SceneryLayer::SurfaceDetail);
     }
     if (!street.travelDirection() || street.circleRadius>0.f || last-first<=7.f) return;
     const float heading=float(street.travelDirection()),station=(first+last)*.5f;

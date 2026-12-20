@@ -267,27 +267,44 @@ void highwaySupports(Art& art,const CityLayout& city,const Highway& highway,cons
                 const unsigned next=(corner+1u)%corners.size();
                 const auto a=point(corner,plinthTop,support.columnWidth*.50f);
                 const auto b=point(next,plinthTop,support.columnWidth*.50f);
-                const auto c=point(next,capBottom,support.columnWidth*.43f);
-                const auto d=point(corner,capBottom,support.columnWidth*.43f);
+                // The pier tapers through the splash zone, then flares to a
+                // chamfered capital under the bearing seat. Stay inside the
+                // surveyed collision width at every height.
+                const bool flared=height>2.65f && support.capHeight>0.f;
+                const float crown=support.columnWidth*(flared?.50f:.43f);
+                const auto c=point(next,capBottom,crown);
+                const auto d=point(corner,capBottom,crown);
                 const auto outward=(a+b)*.5f-position(foot.ground,plinthTop);
                 const float left=circumference[corner]*radius,right=circumference[corner+1u]*radius;
                 const auto n0=cornerNormal(corner),n1=cornerNormal(next);
-                const std::array normals{n0,n1,n1,n0};
                 const float baseDamp=foot.inWater?.96f:.76f;
                 auto& mesh=art.bucket[HighwayCast];
+                V3 lowerLeft=a,lowerRight=b;
+                float lower=0.f;
+                const auto rise=[&](float upper,float width,float startDamp,float endDamp,float exposure) {
+                    const auto topLeft=point(corner,plinthTop+upper,width);
+                    const auto topRight=point(next,plinthTop+upper,width);
+                    const auto tilt=[&](V3 normal,V3 delta) {
+                        return rf::normalized(normal-up*(rf::dot(normal,delta)/(upper-lower)));
+                    };
+                    const auto l=tilt(n0,topLeft-lowerLeft),r=tilt(n1,topRight-lowerRight);
+                    highwayConcreteQuad(mesh,{lowerLeft,lowerRight,topRight,topLeft},outward,
+                        colored(concrete,exposure),{shaft(left,lower),shaft(right,lower),shaft(right,upper),shaft(left,upper)},
+                        {startDamp,startDamp,endDamp,endDamp},{l,r,r,l});
+                    lowerLeft=topLeft;
+                    lowerRight=topRight;
+                    lower=upper;
+                };
                 if (height>1.3f) {
-                    const V3 e=rf::mix(a,d,band/height),f=rf::mix(b,c,band/height);
-                    highwayConcreteQuad(mesh,{a,b,f,e},outward,concrete,
-                        {shaft(left,0),shaft(right,0),shaft(right,band),shaft(left,band)},
-                        {baseDamp,baseDamp,.06f,.06f},normals);
-                    highwayConcreteQuad(mesh,{e,f,c,d},outward,concrete,
-                        {shaft(left,band),shaft(right,band),shaft(right,height),shaft(left,height)},
-                        {.06f,.06f,.26f,.26f},normals);
-                } else {
-                    highwayConcreteQuad(mesh,{a,b,c,d},outward,concrete,
-                        {shaft(left,0),shaft(right,0),shaft(right,height),shaft(left,height)},
-                        {baseDamp,baseDamp,.21f,.21f},normals);
+                    rise(band,.486f*support.columnWidth,baseDamp,.25f,.76f);
+                    rise(band+.10f,.458f*support.columnWidth,.15f,.03f,1.08f);
                 }
+                if (flared) {
+                    const float stem=height-std::min(1.45f,height*.34f);
+                    rise(stem,.421f*support.columnWidth,.06f,.23f,1.f);
+                    rise(height-.25f,crown,.24f,.46f,.90f);
+                    rise(height,crown,.53f,.78f,.79f);
+                } else rise(height,crown,height>1.3f?.06f:baseDamp,.28f,.98f);
                 if (support.capHeight==0.f) {
                     const auto top=position(foot.ground,capBottom);
                     const auto uv=[&](V3 p){ return shaft(rf::dot(p-top,station.right),rf::dot(p-top,forward)); };
@@ -296,6 +313,24 @@ void highwaySupports(Art& art,const CityLayout& city,const Highway& highway,cons
             }
             art.obstacle(position(foot.ground,(capBottom+plinthTop)*.5f),
                 {support.columnWidth,capBottom-plinthTop,support.columnWidth},yaw);
+            // A vertical drain runs down the lee face from the headstock
+            // to a cast socket at the base. Split clamps follow the pitch of
+            // the shaft. Clearance is bounded by the existing plinth.
+            if (height>3.1f && support.capHeight>0.f && !foot.inWater) {
+                const auto base=position(foot.ground,plinthTop)+forward*(support.columnWidth*.50f+.089f);
+                const auto riser=base+up*height;
+                const float inset=std::max(0.f,rf::dot(riser-station.center,forward)-support.capDepth*.42f);
+                const auto elbow=riser-forward*inset;
+                const auto bend=riser-up*(inset+.19f);
+                art.beam(PressedSteel,base,bend,.153f,.153f,connectionSteel);
+                art.beam(PressedSteel,bend,elbow,.153f,.153f,connectionSteel);
+                art.cube(PressedSteel,base+up*.22f,{.227f,.44f,.241f},colored(connectionSteel,.63f),yaw);
+                for (float h=.91f;h<height-inset-.28f;h+=2.78f) {
+                    const auto collar=base+up*h;
+                    art.cube(PressedSteel,collar,{.199f,.087f,.199f},zinc,yaw);
+                    art.cube(PressedSteel,collar-forward*.16f,{.101f,.116f,.31f},connectionSteel,yaw);
+                }
+            }
             if (foot.inWater && CityLayout::waterLevel+.20f<capBottom)
                 art.cube(MarineSteel,position(foot.ground,CityLayout::waterLevel+.045f),
                     {support.columnWidth*1.03f,.32f,support.columnWidth*1.03f},colored(concrete,.74f),yaw);
@@ -373,6 +408,18 @@ void highwayBridgeGirders(Art& art,const Highway& highway,const HighwayBridgePla
                         std::atan2(forward.x,forward.z));
                 }
                 if (crossBraced) {
+                    // Portal knees stiffen the lateral frame. The lower tip
+                    // never enters the 4.9 m clearance envelope.
+                    const float knee=std::min(1.91f,(span.trussHeight-Highway::streetClearance)*.68f);
+                    for (float side:{-1.f,1.f}) {
+                        const auto top=at(panel,side,span.trussHeight);
+                        const auto beam=top-frames[panel].right*(side*knee*1.28f);
+                        const auto post=top-up*knee;
+                        art.beam(BridgeSteel,post,beam,.214f,.226f,colored(steel,1.23f));
+                        art.beam(PressedSteel,post+up*.27f,post-up*.067f,radius*1.07f,radius*1.085f,gusset);
+                        const auto inset=frames[panel].right*(-side*.34f);
+                        art.beam(BridgeSteel,top+inset,top-up*.39f,.185f,.228f,steel);
+                    }
                     art.beam(BridgeSteel,at(panel,-1.f,span.trussHeight),at(panel,1.f,span.trussHeight),radius,.38f,steel);
                     if (panel>0u) art.beam(BridgeSteel,at(panel-1u,panel%2u?-1.f:1.f,span.trussHeight),
                         at(panel,panel%2u?1.f:-1.f,span.trussHeight),radius*.66f,radius*.66f,steel);
@@ -413,11 +460,29 @@ void highwayBridgeGirders(Art& art,const Highway& highway,const HighwayBridgePla
                 const auto lt=girder(alongA,depthA),rt=girder(alongB,depthB);
                 const auto lb=girder(alongA,0),rb=girder(alongB,0);
                 const auto le=girder(alongA,-width),re=girder(alongB,-width);
-                highwayConcreteQuad(mesh,{aTopL,bTopL,bBotL,aBotL},rf::normalized((a.right+b.right)*-.80f-up*.30f),
-                    concrete,{lt,rt,rb,lb},{.11f,.11f,.54f,.54f});
-                highwayConcreteQuad(mesh,{aBotR,bBotR,bTopR,aTopR},rf::normalized((a.right+b.right)*.80f-up*.30f),
-                    concrete,{le,re,girder(alongB,-width-depthB),girder(alongA,-width-depthA)},
+                // A darkened toe and a projecting heel break up the long
+                // soffit. Fade the flange back into the tapered span ends.
+                const auto edge=[&](V3 web,V3 top,V3 axis,float depth,float side) {
+                    return rf::mix(web,top,std::min(.28f,.12f/std::max(.01f,depth)))+
+                        axis*(side*std::min(.096f,depth*.23f));
+                };
+                const auto al=edge(aBotL,aTopL,a.right,depthA,-1.f);
+                const auto ar=edge(aBotR,aTopR,a.right,depthA,1.f);
+                const auto bl=edge(bBotL,bTopL,b.right,depthB,-1.f);
+                const auto br=edge(bBotR,bTopR,b.right,depthB,1.f);
+                const float ha=std::min(.12f,.28f*depthA),hb=std::min(.12f,.28f*depthB);
+                const auto toeA=girder(alongA,ha),toeB=girder(alongB,hb);
+                const auto heelA=girder(alongA,-width-ha),heelB=girder(alongB,-width-hb);
+                highwayConcreteQuad(mesh,{aTopL,bTopL,bl,al},rf::normalized((a.right+b.right)*-.80f-up*.30f),
+                    concrete,{lt,rt,toeB,toeA},{.11f,.11f,.54f,.54f});
+                highwayConcreteQuad(mesh,{ar,br,bTopR,aTopR},rf::normalized((a.right+b.right)*.80f-up*.30f),
+                    concrete,{heelA,heelB,girder(alongB,-width-depthB),girder(alongA,-width-depthA)},
                     {.54f,.54f,.11f,.11f});
+                const auto rib=colored(concrete,.67f);
+                highwayConcreteQuad(mesh,{aBotL,bBotL,bl,al},a.right*-1.f,rib,
+                    {lb,rb,toeB,toeA},{.30f,.30f,.13f,.13f});
+                highwayConcreteQuad(mesh,{aBotR,bBotR,br,ar},a.right,rib,
+                    {le,re,heelB,heelA},{.30f,.30f,.13f,.13f});
                 highwayConcreteQuad(mesh,{aBotL,bBotL,bBotR,aBotR},up*-1.f,colored(concrete,.85f),
                     {lb,rb,re,le},{.42f,.42f,.42f,.42f});
             };

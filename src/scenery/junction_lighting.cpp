@@ -1,4 +1,5 @@
 #include "junction_lighting.hpp"
+#include "street_optics.hpp"
 #include "roads.hpp"
 #include "furniture.hpp"
 #include "signs.hpp"
@@ -9,9 +10,8 @@ constexpr V3 up{0,1,0};
 constexpr float armReach=1.87f*1.28f;
 
 void addJunctionLight(Art& art,const CityJunction& node,unsigned junction,V3 foot,V3 head,
-                      V3 direction,V3 span,unsigned owner,bool shadow) {
+                      V3 direction,V3 span,unsigned owner,bool shadow,Color tint) {
     const float size=rf::clamp((node.radius-7.f)/11.f);
-    static const auto tint=gfx::lightColorTemperature(4900.f);
     // Cross-light the far approaches from each verge. Use short, wide pools
     // on local streets, reserving the longer throw for wide carriageways.
     const float flux=rf::mix(9550.f,24200.f,size);
@@ -43,7 +43,7 @@ void overheadLight(Art& art,const CityLayout& city,unsigned index,V3 center,bool
     const float height=std::max(10.f,coverage*.79f);
     const auto deck=city.highway().contact(center+up*(height+Highway::deckThickness),0.f);
     const float ceiling=deck?deck->height-Highway::deckThickness-center.y:0.f;
-    static const auto tint=gfx::lightColorTemperature(4900.f);
+    const auto tint=streetOptic(districtAt(city,center),true,airport::contains(center,1.f)).spectrum;
     if (deck && ceiling>4.7f && ceiling<height+.28f) {
         // A low central downlight leaves the outer lanes in the dark. Spread
         // four fixtures along the actual underside, following grade and bank.
@@ -102,7 +102,7 @@ void overheadLight(Art& art,const CityLayout& city,unsigned index,V3 center,bool
 }
 
 void intersectionLamp(Art& art,const CityJunction& node,unsigned junction,V3 foot,float height,
-                      const std::vector<StaticBatch>& model,bool shadow) {
+                      const std::vector<StaticBatch>& model,bool shadow,StreetOptic optic) {
     const auto offset=node.position-foot;
     const auto inward=rf::normalized(V3{offset.x,0.f,offset.z});
     const auto tangent=rf::cross(inward,up);
@@ -115,7 +115,7 @@ void intersectionLamp(Art& art,const CityJunction& node,unsigned junction,V3 foo
     const auto transform=objectBasis(foot,yaw)*rf::compose({}, {}, scale);
     const float sine=std::abs(std::sin(yaw)),cosine=std::abs(std::cos(yaw));
     for (auto part:model) {
-        if (part.lampDiffuser) part.material=art.finish[NeutralDiffuser];
+        if (part.lampDiffuser) part.material=optic.diffuser(art);
         part.model=transform;
         part.center=rf::transformPoint(transform,part.center);
         const auto e=part.halfExtent;
@@ -124,7 +124,7 @@ void intersectionLamp(Art& art,const CityJunction& node,unsigned junction,V3 foo
         art.art.batches.push_back(std::move(part));
     }
     const float aim=rf::clamp(.85f*rf::flatDistance(head,node.position)/height,.78f,1.32f);
-    addJunctionLight(art,node,junction,foot,head-up*.16f,inward*aim-up,tangent*.44f,owner,shadow);
+    addJunctionLight(art,node,junction,foot,head-up*.16f,inward*aim-up,tangent*.44f,owner,shadow,optic.spectrum);
 }
 }
 
@@ -135,6 +135,7 @@ void junctionStreetLights(Art& art,const CityLayout& city,const StreetLampMeshes
         const float height=std::clamp(7.5f+.46f*node.radius,10.6f,15.8f);
         auto center=node.position;
         center.y=art.pavingGrid.elevation(city,center);
+        const auto optic=streetOptic(districtAt(city,center),true,airport::contains(center,1.f));
         V3 first{};
         unsigned count=0;
         const auto place=[&](V3 foot) {
@@ -146,7 +147,7 @@ void junctionStreetLights(Art& art,const CityLayout& city,const StreetLampMeshes
             for (float t:{0.f,.5f,1.f})
                 if (!clearAboveRoad(city.highway(),foot+arm*t,height+.30f,~0u)) return false;
             if (!junctionPoleFits(art,city,foot)) return false;
-            intersectionLamp(art,node,index,foot,height,lamps[3],count==0u);
+            intersectionLamp(art,node,index,foot,height,lamps[3],count==0u,optic);
             first=inward;
             ++count;
             return true;

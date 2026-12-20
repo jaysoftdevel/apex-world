@@ -7,6 +7,40 @@
 
 namespace relay::scenery {
 
+void facadePanels(MeshBuilder& mesh,V3 left,V3 right,V3 up,V3 n0,V3 n1,Finish atlas,
+                  unsigned seed,int first,int levels,int bays,Color coat,const FacadeExposure& exposure,
+                  float heightFraction0,float heightFraction1) {
+    // Lease boundaries coincide with slab and mullion joints. Split the
+    // broader façades into side-by-side tenants without growing the existing
+    // limit of twelve quads per wall, including curved tower shafts.
+    const int groups=bays>=8 && levels<=8?3:bays>=5 && levels<=22?2:1;
+    const int slices=12/groups;
+    const int stride=std::max(2+int(seed%2u),(levels+slices-1)/slices);
+    const bool glazed=atlas>=FacadeGlacier && atlas<=FacadeAurum;
+    for (int level=0;level<levels;level+=stride) {
+        const int run=std::min(stride,levels-level);
+        const unsigned storey=seed+unsigned(first+level)*32491u;
+        for (int group=0;group<groups;++group) {
+            const int begin=group*bays/groups,end=(group+1)*bays/groups;
+            const unsigned lease=storey+unsigned(group)*9547u;
+            const FacadeUV uv(atlas,lease,unsigned(first+level));
+            const float density=rf::mix(glazed?.48f:.72f,1.02f,random01(lease+1423u));
+            const float response=glazed?random01(lease+1141u):.5f;
+            const auto finish=tint(coat,{.87f+.22f*response,.99f,1.08f-.18f*response,1});
+            const auto corner=[&](int column,int row) {
+                const float t=float(level+row)/float(levels);
+                const float h=rf::mix(heightFraction0,heightFraction1,t);
+                const float across=float(column)/float(bays);
+                const float head=row==0?1.f:glazed?.79f:.89f;
+                const auto ink=exposure(colored(finish,density*rf::mix(.69f,1.f,h)*head),across,h);
+                return gfx::Vertex{rf::mix(left,right,across)+up*t,rf::normalized(rf::mix(n0,n1,across)),
+                    ink,uv.u(float(column-begin)),uv.v(float(row))};
+            };
+            mesh.smoothQuad(corner(begin,0),corner(end,0),corner(end,run),corner(begin,run));
+        }
+    }
+}
+
 FacadeGrid facadeGrid(float width,BuildingKind kind,unsigned seed,unsigned side) {
     const float spacing=kind==BuildingKind::Workshop?4.48f:kind==BuildingKind::House?3.91f:3.28f;
     const auto key=seed+side*23117u;
@@ -260,7 +294,25 @@ void buildingFacadeFixtures(Art& a,float w,float d,const BuildingDesign& design,
         const float half=span*.5f,bay=span/panes;
         a.cube(TowerBand,canopy+V3{0,.069f,-.735f},{span+.12f,.185f,.185f},frame);
         a.cube(TowerBand,canopy+V3{0,-.117f,.824f},{span+.10f,.157f,.169f},frame);
-        a.cube(NeutralDiffuser,canopy+V3{0,-.203f,.798f},{span-.46f,.030f,.089f});
+        // A single strip fixture illuminates the pavement. Join the visible
+        // diffuser and its returns to the existing front fascia, with no
+        // extra light per side. Match the wash to the selected lamp.
+        const unsigned style=unsigned(random01(seed+35179u)*8.f);
+        const Finish lamp=style==0?MagentaLamp:style<=3?BlueLamp:
+            bronze?AmberLamp:NeutralDiffuser;
+        const Color glow=lamp==MagentaLamp?Color{1.f,.25f,.53f,1}:
+            lamp==BlueLamp?Color{.27f,.67f,1.f,1}:
+            gfx::lightColorTemperature(lamp==AmberLamp?2910.f:4120.f);
+        auto& tube=a.bucket[lamp];
+        const auto l=canopy+V3{-half-.034f,-.19f,.915f},r=canopy+V3{half+.034f,-.19f,.915f};
+        const V3 rise{0,.081f,0},back{0,0,-.126f};
+        tube.quad(l,r,r+rise,l+rise,glow,{0,0,1});
+        tube.quad(l,r,r+back,l+back,glow,{0,-1,0});
+        for (float sign:{-1.f,1.f}) {
+            const auto corner=sign<0?l:r;
+            const V3 stem=corner+V3{0,.181f,-1.47f};
+            tube.quad(corner,corner+rise,stem+rise,stem,glow,{sign,0,0});
+        }
         for (unsigned i=0;i<=panes;++i) {
             const float x=-half+float(i)*bay;
             a.beam(TowerBand,edge(x,0.f)-V3{0,.045f,0},edge(x,1.f)-V3{0,.045f,0},.064f,.102f,frame);
@@ -273,9 +325,12 @@ void buildingFacadeFixtures(Art& a,float w,float d,const BuildingDesign& design,
             a.cube(WeatheredMetal,mount,{.171f,.231f,.083f},frame);
             a.beam(WeatheredMetal,mount+V3{0,0,.038f},edge(x*span,.92f),.042f,.046f,frame);
         }
-        static const auto lobbyColor=gfx::lightColorTemperature(3730.f);
-        a.art.lights.push_back(stripLight(canopy+V3{0,-.247f,.80f},{0,-.93f,.37f},
-            {span*.46f,0,0},.065f,820.f,13.f,.42f,1.06f,lobbyColor));
+        auto wash=stripLight(canopy+V3{0,-.247f,.80f},{0,-.85f,.52f},
+            {span*.46f,0,0},.074f,std::clamp(span*162.f,760.f,1860.f),16.f,.42f,1.06f,glow);
+        wash.stableDirectLighting=true;
+        wash.contactShadowReach=0.f;
+        wash.fogScattering=.21f;
+        a.art.lights.push_back(wash);
     }
     if (podium>=3 && (apartments || rowhouse || shop || office) && seed%5u==2u) {
         const float y=grade-.27f,z=d*.5f+.33f;
@@ -369,7 +424,8 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
             const float accent=crown?1.56f:podiumEdge?1.38f:level%3==0?1.14f:1.f;
             const auto skin=design.family==FacadeFamily::Concrete?HonedConcrete:
                 modernWindows && roll==1u && podiumEdge?ChampagneAlloy:trim;
-            floorCourse(a,skin,w,d,base+float(level)*floor-.048f,reach*accent,
+            const float projection=podiumEdge && (office || tower)?rf::mix(.42f,.78f,random01(seed+8551u)):reach*accent;
+            floorCourse(a,skin,w,d,base+float(level)*floor-.048f,projection,
                 colored(stone,.88f+.035f*float((level+roll)%4u)));
         }
         if (slopedRoof(design.roof)) {
@@ -446,14 +502,9 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
                 panel(facade,band-border,band,bottom,walls,tint);
                 panel(facade,-band+border,band-border,walls-.15f,walls,tint);
                 const V3 l=at(-band+border,bottom),r=at(band-border,bottom),up={0,walls-bottom-.15f,0};
-                const FacadeUV uv(atlas,faceSeed,unsigned(levels));
                 const Color coat=colored(tint,glazed?1.02f:.91f);
-                const float uEnd=uv.u(float(bays)),vEnd=uv.v(float(podium-levels));
-                const float gradeFraction=(bottom-base)/(walls-base);
-                const auto exposed=[&](float x,float y){return exposure(coat,x,y);};
-                a.bucket[atlas].smoothQuad({l,normal,exposed(0.f,gradeFraction),uv.u(),uv.v()},
-                    {r,normal,exposed(1.f,gradeFraction),uEnd,uv.v()},
-                    {r+up,normal,exposed(1.f,1.f),uEnd,vEnd},{l+up,normal,exposed(0.f,1.f),uv.u(),vEnd});
+                facadePanels(a.bucket[atlas],l,r,up,normal,normal,atlas,faceSeed,levels,podium-levels,
+                    bays,coat,exposure,(bottom-base)/(walls-base),1.f);
                 if (a.finish[atlas].alphaMode==gfx::AlphaMode::Opaque)
                     a.art.opaqueFacades.push_back({l,r-l,up,normal});
             }
@@ -463,6 +514,27 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
                 constexpr std::array<Color,3> metals{{{.82f,.87f,.91f,1},{.56f,.69f,.76f,1},{.85f,.66f,.46f,1}}};
                 constexpr std::array<Color,3> brickMetals{{{.29f,.33f,.36f,1},{.45f,.34f,.29f,1},{.33f,.40f,.43f,1}}};
                 const Color frame=retrofit?brickMetals[roll]:metals[roll];
+                // At a junction the street camera often sees the flank, not
+                // the lobby. Fold sun hoods around a group of real bays.
+                // Use the shell's metal batch; open backs sit against the wall.
+                if (!front && (office || tower) && bays>=3 && random01(faceSeed+511u)<.63f) {
+                    const int count=std::min(bays-1,2+int(faceSeed%3u));
+                    const int start=int((faceSeed>>4u)%unsigned(bays-count+1));
+                    const float l=grid.boundary(start)+.14f,r=grid.boundary(start+count)-.14f;
+                    const float lip=rf::mix(.48f,.94f,random01(faceSeed+914u));
+                    auto& metalwork=a.bucket[TowerBand];
+                    for (int level=1;level<std::min(3,levels);++level) {
+                        const float y=grade+floor*float(level)-.47f;
+                        const auto a0=at(l,y),a1=at(r,y);
+                        const auto p0=at(l,y-.09f,lip),p1=at(r,y-.09f,lip);
+                        const V3 rise{0,.107f,0};
+                        metalwork.quad(a0,a1,p1,p0,colored(frame,.48f),{0,-1,0});
+                        metalwork.quad(p0,p1,p1+rise,p0+rise,frame,normal);
+                        metalwork.quad(p0+rise,p1+rise,a1+rise,a0+rise,frame,{0,1,0});
+                        metalwork.quad(a0,p0,p0+rise,a0+rise,colored(frame,.72f),right*-1.f);
+                        metalwork.quad(a1,p1,p1+rise,a1+rise,colored(frame,.72f),right);
+                    }
+                }
                 for (float direction:{-1.f,1.f}) {
                     const float x=direction*(band-.19f);
                     a.cube(TowerBand,at(x,walls-height*.5f,.139f),{.23f,height,.31f},frame,yaw);

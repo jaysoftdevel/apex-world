@@ -166,7 +166,13 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                     {w*.5f,h*.5f,d*.5f},yaw,finish,glazed?(design.family==FacadeFamily::Glass?.52f:.33f):.17f});
             };
             const float baseHeight=BuildingDesign::base+design.floorHeight*float(podium);
-            proxy({0,baseHeight*.5f,0},plot.width,baseHeight,plot.depth);
+            if (infillMidrise(design)) {
+                const InfillEnvelope block(design,exterior.seed,plot.width,plot.depth);
+                proxy({0,block.shoulder*.5f,0},plot.width,block.shoulder,plot.depth);
+                if (block.lower<design.floors)
+                    proxy(block.offset+V3{0,(block.shoulder+baseHeight)*.5f,0},
+                        block.width,baseHeight-block.shoulder,block.depth);
+            } else proxy({0,baseHeight*.5f,0},plot.width,baseHeight,plot.depth);
             if (tower) {
                 const auto sections=towerSections(plot.width,plot.depth,design,podium,seed);
                 a.art.steppedTowers+=unsigned(sections[1].floors>0);
@@ -912,6 +918,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                 design.roof=planRoof(choice.kind,body.width,body.depth,seed,false);
                 elevations.assign(design,seed,true);
                 const auto buildingLod=a.buildingTile(body.center);
+                design.infill=true;
                 neighborhoodModels.place(body,design,seed,buildingLod,false,true);
                 if (layout.rearWing) neighborhoodModels.place(*layout.rearWing,design,seed,buildingLod,true,true);
                 dressFrontage(body,design,seed,buildingLod);

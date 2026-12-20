@@ -99,6 +99,7 @@ struct RoadsideSignArt {
     RoadsideLod lod=RoadsideLod::None;
     std::uint64_t lodFrame{};
     bool proxySelected{};
+    bool supportsHighwayPanel{};
 };
 struct StaticNode {
     V3 center, halfExtent;

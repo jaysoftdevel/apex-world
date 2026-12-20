@@ -2,6 +2,7 @@
 
 #include "parcels.hpp"
 #include "architecture.hpp"
+#include "building_infill.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -9,7 +10,7 @@
 namespace relay::scenery {
 
 void buildRearWing(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,bool detailed=true);
-void neighborhoodBuilding(Art& a,float width,float depth,const BuildingDesign& design,unsigned seed,bool compact);
+void neighborhoodBuilding(Art& a,float width,float depth,const BuildingDesign& design,unsigned seed,bool compact,unsigned style);
 
 inline float neighborhoodWindowBays(float span,BuildingKind kind) {
     const float bay=kind==BuildingKind::House?3.60f:kind==BuildingKind::Workshop?4.65f:3.18f;
@@ -24,9 +25,16 @@ public:
                bool wing=false,bool compact=false) {
         const auto form=wing?RoofForm::Shed:design.roof.form;
         const bool across=!wing && design.roof.across;
-        const unsigned style=seed%4u;
         const auto appearance=buildingFacadeAppearance(design,seed);
-        const auto key=std::tuple{design.kind,wing?1:design.floors,form,across,style,wing,compact,design.family};
+        const bool relief=!wing && infillMidrise(design);
+        const unsigned style=(relief?appearance.seed:seed)%4u;
+        // The midrise frame has no gable orientation, shop-specific doorway
+        // or separate masonry profile. Share it across uses and let the
+        // building's individual storefront, palette and glazing dress it.
+        const auto key=relief?
+            std::tuple{BuildingKind::Apartments,design.floors,RoofForm::Flat,false,style,false,true,
+                design.family==FacadeFamily::Glass?FacadeFamily::Glass:FacadeFamily::Concrete,true}:
+            std::tuple{design.kind,wing?1:design.floors,form,across,style,wing,compact,design.family,false};
         auto [found,inserted]=models_.try_emplace(key);
         auto& model=found->second;
         if (inserted) {
@@ -39,7 +47,7 @@ public:
             prototype.roof=planRoof(prototype.kind,prototypeWidth,prototypeDepth,seeds[style],false);
             prototype.roof.form=form;
             prototype.roof.across=across;
-            cacheParts(model,prototype,seeds[style],wing,compact);
+            cacheParts(model,prototype,seeds[style],wing,compact,style);
         }
 
         const float yaw=std::atan2(plot.front.x,plot.front.z);
@@ -65,6 +73,7 @@ public:
                 const auto faceSeed=[&](unsigned side) { return appearance.seed+side*43117u; };
                 const std::array exposure{FacadeExposure(faceSeed(0),glazed),FacadeExposure(faceSeed(1),glazed),
                     FacadeExposure(faceSeed(2),glazed),FacadeExposure(faceSeed(3),glazed)};
+                Color suite{};
                 for (std::size_t i=0;i<part.vertices.size();++i) {
                     const auto& original=part.vertices[i];
                     auto& vertex=mesh.vertices[start+i];
@@ -76,7 +85,17 @@ public:
                     const float bay=acrossWall*(frontOrBack?frontBays:sideBays);
                     const FacadeUV uv(appearance.atlas,faceSeed(side));
                     // Stretch the whole window grid with the building, without cutting panes at corners.
-                    vertex.u=uv.u(bay);
+                    if (relief) {
+                        // Paired suites share blinds. A fresh seed for every plot
+                        // prevents identical occupancy in repeated prototypes.
+                        if (i%6u==0u) {
+                            const unsigned key=faceSeed(side)+unsigned(i/6u)*751u;
+                            const float dim=rf::mix(glazed?.48f:.72f,1.06f,random01(key+943u));
+                            suite=colored(random01(key+811u)<.21f?Color{1.10f,1.f,.84f,1}:Color{},dim);
+                        }
+                        vertex.c=tint(vertex.c,suite);
+                        vertex.u=uv.u(original.u);
+                    } else vertex.u=uv.u(bay);
                     vertex.v=uv.v((original.p.y-BuildingDesign::base)/prototypeFloorHeight);
                     const float relativeHeight=(original.p.y-BuildingDesign::base)/(levels*prototypeFloorHeight);
                     vertex.c=exposure[side](vertex.c,acrossWall,relativeHeight);
@@ -85,6 +104,7 @@ public:
             }
             auto material=art_.buildingMaterial(part.finish);
             material.albedo=tint(material.albedo,appearance.color);
+            if (relief && part.finish==BuildingPlinth) material.castShadow=true;
             const bool fixture=material.emissive.r>0.f || material.emissive.g>0.f || material.emissive.b>0.f;
             art_.art.batches.push_back({part.mesh,material,rf::transformPoint(transform,part.center),
                 extents(part.halfExtent),{},0.f,SceneryLayer::Buildings,ReflectiveSurface::None,0.f,fixture,false,transform});
@@ -121,14 +141,14 @@ private:
         std::vector<OpaqueFacade> facades;
         std::vector<WorldObstacle> obstacles;
     };
-    static constexpr float prototypeWidth=11.5f,prototypeDepth=12.f,prototypeFloorHeight=3.25f;
+    static constexpr float prototypeWidth=infillWidth,prototypeDepth=infillDepth,prototypeFloorHeight=infillFloor;
     Art& art_;
-    std::map<std::tuple<BuildingKind,int,RoofForm,bool,unsigned,bool,bool,FacadeFamily>,Model> models_;
+    std::map<std::tuple<BuildingKind,int,RoofForm,bool,unsigned,bool,bool,FacadeFamily,bool>,Model> models_;
 
-    void cacheParts(Model& model,const BuildingDesign& design,unsigned seed,bool wing,bool compact) {
+    void cacheParts(Model& model,const BuildingDesign& design,unsigned seed,bool wing,bool compact,unsigned style) {
         const auto facadeStart=art_.art.opaqueFacades.size(),obstacleStart=art_.art.obstacles.size();
         if (wing) buildRearWing(art_,prototypeWidth,prototypeDepth,design,seed,false);
-        else neighborhoodBuilding(art_,prototypeWidth,prototypeDepth,design,seed,compact);
+        else neighborhoodBuilding(art_,prototypeWidth,prototypeDepth,design,seed,compact,style);
         auto& facades=art_.art.opaqueFacades;
         auto& obstacles=art_.art.obstacles;
         model.facades.assign(facades.begin()+facadeStart,facades.end());

@@ -11,15 +11,20 @@ bool coastalPalm(Art& art,V3 base,float height,unsigned seed) {
     constexpr V3 up{0,1,0};
     const float bearing=random01(seed)*rf::pi*2.f;
     const V3 lean{std::cos(bearing),0,std::sin(bearing)};
-    const auto spine=[&](float t) { return base+(up*t+lean*.145f*t*t)*height; };
+    const float bend=rf::mix(.045f,.135f,random01(seed+89u));
+    const auto spine=[&](float t) { return base+(up*t+lean*bend*t*t)*height; };
+    // Mature trunks lengthen much more than they widen. Keep an avenue
+    // palm's footprint in its existing tree grate.
+    const float girth=std::min(height,6.1f);
     const auto radial=[](float turn) { return V3{std::cos(turn),0,std::sin(turn)}; };
     const auto trunk=[&](unsigned ring,unsigned side) {
         const float t=float(ring)/14.f,azimuth=float(side)/10.f*rf::pi*2.f;
         const auto n=radial(azimuth);
         const float root=.064f*(1.f-t)*(1.f-t);
-        const float radius=height*(.046f+root*.26f)*(1.f-.56f*t)+.014f*float(ring%2u);
-        const float tint=rf::mix(.66f,.90f,random01(seed+ring*991u));
-        return gfx::Vertex{spine(t)+n*radius,n,colored({.77f,.68f,.53f,1},tint),float(side)/5.f,t*height*.38f};
+        const float radius=girth*(.041f+root*.22f)*(1.f-.52f*t)+.011f*float(ring%2u);
+        const float tint=rf::mix(.65f,.91f,random01(seed+ring*991u))*(.72f+.28f*smooth(t*4.f));
+        const auto normal=rf::normalized(n-up*(2.f*bend*t*rf::dot(n,lean)));
+        return gfx::Vertex{spine(t)+n*radius,normal,colored({.77f,.68f,.53f,1},tint),float(side)/5.f,t*height*.38f};
     };
     for (unsigned ring=0;ring<14u;++ring) for (unsigned side=0;side<10u;++side)
         trees.bark.smoothQuad(trunk(ring,side),trunk(ring+1u,side),
@@ -30,27 +35,33 @@ bool coastalPalm(Art& art,V3 base,float height,unsigned seed) {
     for (unsigned i=1;i<rings.size();++i) for (unsigned side=0;side<10u;side+=2u)
         trees.farBark.smoothQuad(trunk(rings[i-1u],side),trunk(rings[i],side),
             trunk(rings[i],side+2u),trunk(rings[i-1u],side+2u));
-    art.obstacle(base+(up*.27f+lean*.019f)*height,{height*.095f,height*.54f,height*.095f});
+    art.obstacle(spine(.27f),{girth*.084f,height*.54f,girth*.084f});
 
     const auto crown=spine(1.f);
-    trees.bark.box(art.bevel,crown-up*height*.025f,{height*.079f,height*.137f,height*.079f},
+    trees.bark.box(art.bevel,crown-up*girth*.025f,{girth*.079f,girth*.137f,girth*.079f},
         {.66f,.59f,.39f,1});
     auto& canopy=trees.leaves;
-    for (unsigned frond=0;frond<12u;++frond) {
-        const float around=bearing+float(frond)*2.399963f;
+    const unsigned count=13u+seed%5u;
+    for (unsigned frond=0;frond<count;++frond) {
+        const float around=bearing+float(frond)*2.399963f+.31f*(random01(seed+frond*69u)-.5f);
         const V3 outward=radial(around),side=rf::cross(outward,up);
-        const float length=height*rf::mix(.31f,.54f,random01(seed+117u+frond*613u));
+        const float age=1.f-float(frond)/float(count-1u);
+        // Vertical new leaves open out into long arches. Older hanging
+        // leaves can be more than half brown close to the break point.
+        const float length=std::min(height,6.45f)*rf::mix(.31f,.49f,random01(seed+117u+frond*613u))*
+            (.62f+.38f*smooth(age/.39f));
         const float droop=rf::mix(.80f,1.52f,random01(seed+681u+frond*157u));
         // A crown carries a skirt of old leaves and taller new growth.
         // The near mesh and the skyline ribbon share every rib sample.
-        const float age=1.f-float(frond)/11.f;
-        const float lift=rf::mix(.81f,.25f,age)+.11f*(random01(seed+frond*223u)-.5f);
+        const float lift=rf::mix(1.34f,.19f,smooth(age))+.11f*(random01(seed+frond*223u)-.5f);
+        const float twist=.36f*(random01(seed+frond*97u)-.5f);
         const auto rib=[&](float t) {
-            return crown+(outward*t+up*(lift*t-droop*t*t*t*.67f))*length;
+            return crown+(outward*t+side*(twist*t*t)+up*(lift*t-droop*t*t*t*.67f))*length;
         };
-        const Color green=colored({.55f+.31f*age,.83f-.15f*age,.32f-.054f*age,1},
-            .76f+random01(seed+frond*41u)*.32f);
-        // All twelve seeded fronds survive at distance. Replace individual
+        const float dry=smooth((age-.72f)/.28f)*random01(seed+frond*1571u);
+        const Color green=colored({.36f+.18f*age+.33f*dry,.70f-.18f*age-.21f*dry,.18f-.08f*dry,1},
+            .73f+random01(seed+frond*41u)*.36f);
+        // All seeded fronds survive at distance. Replace individual
         // leaflets with a bent ribbon through the same root, arch and tip.
         const auto ribbon=[&](float t,float sign) {
             const float width=std::sin(t*rf::pi)*length*.133f*(1.f-t*.34f);
@@ -62,23 +73,28 @@ bool coastalPalm(Art& art,V3 base,float height,unsigned seed) {
         trees.farLeaves.triangle(l,u,r,green,up,{0,.33f},{0,.70f},{1,.33f});
         trees.farLeaves.triangle(r,u,v,green,up,{1,.33f},{0,.70f},{1,.70f});
         trees.farLeaves.triangle(u,rib(1.f),v,green,up,{0,.70f},{.5f,1},{1,.70f});
-        for (unsigned segment=0;segment<10u;++segment) {
-            const float s=float(segment)/10.f,t=float(segment+1u)/10.f;
-            const float fan=std::sin((s+.065f)*rf::pi)*length*.242f*(1.f-s*.34f);
+        const unsigned leaflets=17u+(seed+frond)%6u;
+        for (unsigned segment=0;segment<leaflets;++segment) {
+            const float s=float(segment)/float(leaflets),t=float(segment+1u)/float(leaflets);
+            const float fan=std::sin((s+t)*.5f*rf::pi)*length*.242f*(1.f-s*.34f);
             const auto inner=rib(s),outer=rib(t);
             for (float polarity:{-1.f,1.f}) {
                 const unsigned key=seed+frond*911u+segment*127u+(polarity>0?53u:0u);
-                const float span=fan*rf::mix(.74f,1.10f,random01(key));
+                // Occasional snapped leaflets open gaps in the older skirt.
+                const bool broken=random01(key+41u)<.13f*age;
+                const float span=fan*rf::mix(.74f,1.10f,random01(key))*(broken?.29f:1.f);
                 const float fall=rf::mix(.27f,.67f,random01(key+5u))+.23f*age;
-                const auto tip=outer+(side*polarity-up*fall+outward*.18f)*span;
-                const auto split=rf::mix(inner,tip,.61f)-outward*(length*.038f)+up*(span*.099f);
+                const float lean=.12f+.17f*random01(key+12u);
+                const auto tip=outer+(side*polarity-up*fall+outward*lean)*span;
+                const auto split=rf::mix(inner,tip,.61f)-outward*(length*.015f)+up*(span*.099f);
                 const auto normal=rf::normalized(rf::cross(side-up*(fall*polarity),outer-inner));
                 const auto draw=[&](V3 p,V3 q,V3 r,Color tint) {
                     if (rf::dot(rf::cross(q-p,r-p),normal)<0.f) std::swap(q,r);
                     canopy.triangle(p,q,r,tint,normal,{.0f,s},{.48f,t},{1.f,t});
                 };
-                draw(inner,split,tip,colored(green,.82f+.15f*random01(key+17u)));
-                draw(inner,tip,outer,colored(green,.92f+.20f*random01(key+31u)));
+                const float exposure=.72f+.28f*smooth(t*2.7f);
+                draw(inner,split,tip,colored(green,exposure*(.82f+.15f*random01(key+17u))));
+                draw(inner,tip,outer,colored(green,exposure*(.92f+.20f*random01(key+31u))));
             }
         }
     }
@@ -108,7 +124,12 @@ void Art::finishPalms() {
             auto material=finish[slot];
             // Fronds have no thickness. Their undersides must survive
             // backface culling in the road camera and the reflection view.
-            if (slot==Foliage) material.doubleSided=true;
+            if (slot==Foliage) {
+                material.doubleSided=true;
+                material.sheen=.038f;
+                material.subsurface=.097f;
+                material.thinTransmission=.075f;
+            }
             art.batches.push_back({fine,material,(low+high)*.5f,(high-low)*.5f,coarse,
                 0.f,SceneryLayer::Main,ReflectiveSurface::None,165.f});
         };

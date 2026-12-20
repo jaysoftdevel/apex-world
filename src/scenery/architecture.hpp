@@ -42,9 +42,15 @@ struct FacadeGrid {
 };
 
 FacadeGrid facadeGrid(float width,BuildingKind kind,unsigned seed,unsigned side=0);
+void facadePanels(MeshBuilder& mesh,V3 left,V3 right,V3 up,V3 n0,V3 n1,Finish atlas,
+                  unsigned seed,int first,int levels,int bays,Color coat,const FacadeExposure& exposure,
+                  float heightFraction0,float heightFraction1);
 
 void buildSlopedRoof(Art& a,float w,float d,float h,Finish wall,Color coat,unsigned seed,const RoofPlan& plan,
                      bool trim=true,MeshBuilder* silhouette=nullptr);
+struct RoofPavilion { V3 center,size; };
+RoofPavilion roofPavilion(MeshBuilder& walls,MeshBuilder* trim,float w,float d,float height,
+                         Color color,Color metal,unsigned seed,const RoofPlan& plan);
 void buildFlatRoof(Art& a,float w,float d,float height,Finish finish,Finish trim,Color color,Color metal,
                    unsigned seed,const RoofPlan& plan);
 void towerShaft(Art& a,float w,float d,const BuildingDesign& design,int podium,unsigned seed);

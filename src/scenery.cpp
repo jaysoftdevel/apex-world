@@ -6,6 +6,7 @@
 #include "scenery/entries.hpp"
 #include "scenery/facilities.hpp"
 #include "scenery/furniture.hpp"
+#include "scenery/highway_groves.hpp"
 #include "scenery/landmarks.hpp"
 #include "scenery/materials.hpp"
 #include "scenery/metro.hpp"
@@ -142,6 +143,7 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
     releaseClusterSource();
     landscapeDetails(a,city,assets);
     sidewalkWalks(a,city);
+    highwayGroves(a,city,lots);
     // Later visual recipes use stored placement parameters; the placement index is no longer needed.
     a.streetWalks.clear();
     setStage("Preparing scenery for rendering",.92f);

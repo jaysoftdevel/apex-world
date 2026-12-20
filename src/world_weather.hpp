@@ -46,7 +46,7 @@ public:
     DebugTimeOfDay debugTime() const { return debugTime_; }
     std::optional<Weather> debugWeather() const { return debugWeather_; }
     void setDebugTime(DebugTimeOfDay time) { debugTime_=time; }
-    void setDebugWeather(std::optional<Weather> weather) { debugWeather_=weather; }
+    void setDebugWeather(std::optional<Weather> weather);
 #endif
 
 private:
@@ -55,11 +55,12 @@ private:
     std::mt19937 random_;
     double offset_,seconds_{},age_{},length_{};
     Weather previous_=Weather::Clear,current_=Weather::Clear,next_=Weather::Clear;
-    float wetness_{};
+    double wetness_{};
     bool halfDayShifted_{}; // A live preview, deliberately excluded from saves.
 #ifndef NDEBUG
     DebugTimeOfDay debugTime_=DebugTimeOfDay::Live;
     std::optional<Weather> debugWeather_;
+    std::optional<double> debugWetness_;
 #endif
 };
 

@@ -29,6 +29,7 @@ struct BuildingDesign {
 
     FacadeFamily family=FacadeFamily::Unassigned;
     bool innerCityMajor{};
+    bool infill{};
     bool largeWindows() const { return family==FacadeFamily::Glass || family==FacadeFamily::Concrete; }
     float height() const { return base+floorHeight*float(floors); }
 };

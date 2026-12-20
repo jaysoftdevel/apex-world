@@ -12,6 +12,15 @@ inline constexpr float manholeSpan=1.18f;
 inline constexpr float inlayMargin=4.f/256.f;
 
 V3 asphaltUV(V3 p);
+// Pavement-projected decks have no need for texture UVs. Supply a linear
+// lateral distance in lanes instead, so the two tyre runs survive even a
+// single polygon across a six-lane span. Positive V denotes a divided
+// deck. The fraction locates the median including its inside shoulders.
+// The reserved band is far outside the city's metre-projected UV range.
+inline UV deckLaneCoordinates(float across,float width,float crown,unsigned lanes,bool divided) {
+    const float extent=divided?crown/width:float(lanes);
+    return {(divided?across:across+crown)/width,(divided?1.f:-1.f)*(4096.f+extent)};
+}
 float asphaltTireWear(float laneOffset,float laneWidth);
 Color asphaltFinish(V3 p,float wear,float shoulder,float rural,float drainage,float surfaceAge=0.f);
 gfx::Vertex roadPaintVertex(V3 point,V3 normal,Color paint,float abrasion);

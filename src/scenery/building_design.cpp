@@ -101,13 +101,23 @@ BuildingFacadeAppearance buildingFacadeAppearance(const BuildingDesign& design,u
         Color{.78f,.84f,.88f,1},Color{.66f,.73f,.80f,1},Color{.77f,.76f,.65f,1},Color{.56f,.67f,.70f,1},
         Color{.83f,.82f,.79f,1},Color{.67f,.77f,.76f,1},Color{.74f,.79f,.84f,1},Color{.81f,.76f,.71f,1}
     };
-    const auto& palette=family==Skin::Residential?paint:family==Skin::Historic?mineral:metal;
+    const auto& palette=family==Skin::Residential?paint:
+        family==Skin::Historic || family==Skin::Concrete?mineral:metal;
     const auto tone=palette[(key>>8u)%palette.size()];
     if (design.largeWindows()) {
-        const float cool=family==Skin::Glass?.036f:.012f;
-        const float brightness=.92f+.113f*float(key&255u)/255.f;
-        const auto mix=[&](float v){return brightness*rf::mix(1.f,v,.29f);};
-        return {finish.finish,finish.cladding,{mix(tone.r)-cool,mix(tone.g),mix(tone.b)+cool,1},key};
+        // Keep the material identity on the resident shell, detailed cladding,
+        // and reflection proxy. Glazing absorbs more light than cast stone.
+        const bool glass=family==Skin::Glass;
+        const float brightness=rf::mix(glass?.66f:.79f,glass?1.01f:1.06f,random01(key+113u));
+        const auto mix=[&](float v,float paint) {
+            return brightness*rf::mix(1.f,rf::mix(v,paint,.22f),glass?.62f:.48f);
+        };
+        const Color coat{mix(tone.r,design.color.r),mix(tone.g,design.color.g),mix(tone.b,design.color.b),1};
+        constexpr std::array glazing{
+            Color{.79f,.95f,1.07f,1},Color{.73f,1.04f,.99f,1},
+            Color{.94f,.98f,1.01f,1},Color{1.07f,.93f,.74f,1}
+        };
+        return {finish.finish,finish.cladding,glass?tint(coat,glazing[variant%4u]):coat,key};
     }
     const float weight=family==Skin::Modern?.51f:.36f;
     const float grade=rf::mix(.83f,1.10f,float(key&255u)/255.f);
@@ -177,9 +187,12 @@ std::array<TowerSection,3> towerSections(float w,float d,const BuildingDesign& d
         {width,depth,podium+height-crown,crown,first}
     }};
     const auto setBack=[&](TowerSection& section,const TowerSection& lower,unsigned key,bool cap) {
-        const float narrow=shoulder?(cap?.74f:.80f):curve?.90f:.866f;
-        const float ratio=rf::mix(narrow,shoulder?.90f:.977f,random01(key+3389u));
-        const float shift=seed%2u?.26f:-.26f;
+        // Push the crown to one side on selected towers. Keep dimensions
+        // and centre identical for the facade, resident shell and reflection.
+        const bool inset=cap && !curve && random01(key+391u)<.51f;
+        const float narrow=inset?.68f:shoulder?(cap?.74f:.80f):curve?.90f:.866f;
+        const float ratio=rf::mix(narrow,inset?.78f:shoulder?.90f:.977f,random01(key+3389u));
+        const float shift=(seed%2u?1.f:-1.f)*(inset?.37f:.26f);
         const float x=massing==TowerMassing::Prow?-.04f:shift*(cap && blade?-1.f:1.f);
         const float z=massing==TowerMassing::Prow?-.245f:.094f;
         section.width=lower.width*ratio;

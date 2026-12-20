@@ -44,10 +44,10 @@ Color asphaltFinish(V3 p,float wear,float shoulder,float rural,float drainage,fl
     const float dust=shoulder*(.25f+.57f*rural)*(.43f+.57f*binder);
     const float polished=wear*(.68f+.32f*binder)*(1.f-.62f*patch);
     const float aggregate=asphaltWeather(p.x*.122f+p.z*.083f,p.z*.18f-p.x*.06f,71237u);
-    const float fade=(age-.5f)*.186f+(binder-.5f)*.055f+(aggregate-.5f)*.071f;
-    const float tar=.026f*seam*(.4f+.6f*aggregate);
+    const float fade=(age-.5f)*.156f+(binder-.5f)*.046f+(aggregate-.5f)*.052f;
+    const float tar=.065f*seam*(.4f+.6f*aggregate);
     const float runoff=drainage*(.56f+.44f*binder);
-    const float lightness=1.f+surfaceAge+fade-.208f*patch-tar-.19f*polished-.027f*shoulder-.17f*runoff;
+    const float lightness=1.f+surfaceAge+fade-.188f*patch-tar-.235f*polished-.027f*shoulder-.17f*runoff;
     // Opaque asphalt uses vertex alpha for large-scale water collection. A value
     // of one stays neutral for old meshes and opaque materials without a field.
     const float catchment=std::clamp(.42f+.23f*aggregate+.14f*binder+.27f*seam+
@@ -61,7 +61,7 @@ gfx::Vertex roadPaintVertex(V3 point,V3 normal,Color paint,float abrasion) {
     // Keep the baked flakes and exposed asphalt fixed through curves, independent of the marking's polygons.
     const auto uv=asphaltUV(point)*(asphaltTileMetres/4.2f);
     const float wear=asphaltWeather(point.x*.057f,point.z*.061f,79163u);
-    const float survivingPaint=1.f-(.021f+.21f*abrasion)*(.25f+.75f*wear);
+    const float survivingPaint=1.f-(.052f+.33f*abrasion)*(.26f+.74f*wear);
     return {point,normal,colored(paint,survivingPaint),uv.x,uv.z};
 }
 

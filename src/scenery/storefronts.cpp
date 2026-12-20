@@ -190,7 +190,11 @@ void storefront(Art& a,float width,float depth,float height,uint32_t seed,Distri
     constexpr std::array<Color,5> paint{{
         {.74f,.31f,.17f,1},{.26f,.43f,.36f,1},{.77f,.65f,.42f,1},{.24f,.56f,.66f,1},{.56f,.59f,.31f,1}
     }};
-    const Color shopColor=colored(paint[unsigned(district)],.77f+.33f*random01(seed+53u));
+    const auto localPaint=paint[unsigned(district)];
+    const auto enamel=paint[brand%paint.size()];
+    const float variation=rf::mix(.12f,.49f,random01(seed+671u));
+    const Color shopColor=colored({rf::mix(localPaint.r,enamel.r,variation),rf::mix(localPaint.g,enamel.g,variation),
+        rf::mix(localPaint.b,enamel.b,variation),1},.77f+.33f*random01(seed+53u));
     if (width>7.f && seed%4u!=0u) {
         const float end=shopX+(seed%2u?1.f:-1.f)*shopWidth*.39f;
         const auto base=V3{end,.23f,front+.51f};
@@ -200,20 +204,41 @@ void storefront(Art& a,float width,float depth,float height,uint32_t seed,Distri
     }
     const auto frame=district==District::Westbank || district==District::Orchard?Timber:WeatheredMetal;
     const auto skirting=district==District::Foundry?RibbedConcrete:StorefrontCeramic;
-    a.cube(Charcoal,{shopX,1.37f,front},{shopWidth,2.58f,.14f},{.70f,.61f,.58f,1});
     const float paneWidth=shopWidth/5.f;
     const float entryRecess=type!=2u && paneWidth>1.16f?.108f:0.f;
+    // Keep the backing behind a recessed entrance. A solid slab spanning
+    // the shop used to hide the door insert and bleed through its panels.
+    const float half=shopWidth*.50f,jamb=paneWidth*.42f;
+    const auto backing=[&](float x,float z,float y){return V3{shopX+x,y,front+.07f-z};};
+    auto& liner=a.bucket[Charcoal];
+    const Color lining{.70f,.61f,.58f,1};
+    const auto panel=[&](float l,float r,float z) {
+        liner.quad(backing(l,z,.08f),backing(r,z,.08f),backing(r,z,2.66f),backing(l,z,2.66f),
+            lining,{0,0,1});
+    };
+    if (entryRecess==0.f) panel(-half,half,0.f);
+    else {
+        panel(-half,-jamb,0.f);
+        panel(jamb,half,0.f);
+        panel(-jamb,jamb,entryRecess);
+        for (const float side:{-1.f,1.f}) {
+            const float edge=side*jamb;
+            liner.quad(backing(edge,0,.08f),backing(edge,entryRecess,.08f),backing(edge,entryRecess,2.66f),
+                backing(edge,0,2.66f),colored(lining,.58f),{-side,0,0});
+        }
+    }
     for (int i=-2;i<=2;++i) {
         const float x=shopX+paneWidth*float(i);
         const bool display=(i==1 || (i==-1 && type%2u==0u && displayType!=StoreDisplay::Cycles)) && paneWidth>.83f;
         if (display) shopDisplay(a,x,front,paneWidth,displayType,seed+unsigned(i+2)*911u);
         else shopPane(a,x,front-(i==0?entryRecess:0.f),paneWidth,i==0,district);
         a.cube(frame,{x+paneWidth*.46f,1.39f,front+.13f},{.074f,2.35f,.093f},shopColor);
-        a.cube(frame,{x,2.12f,front+.141f},{paneWidth*.90f,.052f,.058f},shopColor);
-        a.cube(frame,{x,.47f,front+.138f},{paneWidth*.90f,.23f,.092f},shopColor);
+        const float windowFront=front-(i==0?entryRecess:0.f);
+        a.cube(frame,{x,2.12f,windowFront+.141f},{paneWidth*.90f,.052f,.058f},shopColor);
+        a.cube(frame,{x,.47f,windowFront+.138f},{paneWidth*.90f,.23f,.092f},shopColor);
         const auto glazedHead=type%2u?WeatheredMetal:frame;
         a.cube(glazedHead,{x,2.486f,front+.156f},{paneWidth*.885f,.056f,.092f},shopColor);
-        a.cube(WeatheredMetal,{x,2.454f,front+.174f},{paneWidth*.906f,.019f,.048f},colored(shopColor,.73f));
+        a.cube(WeatheredMetal,{x,2.454f,front+.192f},{paneWidth*.906f,.019f,.048f},colored(shopColor,.73f));
         if (i!=0) {
             a.cube(skirting,{x,.187f,front+.114f},{paneWidth*.905f,.247f,.214f},colored(shopColor,1.31f));
             a.cube(AnodizedTrim,{x,.305f,front+.226f},{paneWidth*.892f,.016f,.032f},
@@ -231,17 +256,22 @@ void storefront(Art& a,float width,float depth,float height,uint32_t seed,Distri
             }
             const float open=.28f+.45f*random01(seed+unsigned(i+2)*357u);
             const float shutter=1.02f-open*.62f;
-            a.cube(Charcoal,{x,2.08f-shutter*.5f,front+.122f},{paneWidth*.83f,shutter,.017f},
-                {.82f,.66f,.48f,1});
-            for (int row=0;row<3;++row)
-                a.cube(frame,{x,2.04f-float(row)*shutter*.28f,front+.134f},
-                    {paneWidth*.83f,.024f,.027f},colored(shopColor,.76f));
+            const float blind=paneWidth*.415f;
+            const auto corner=[&](float u,float v,float z){return V3{x+u,v,front+z};};
+            liner.quad(corner(-blind,2.08f,.122f),corner(blind,2.08f,.122f),
+                corner(blind,2.08f-shutter,.122f),corner(-blind,2.08f-shutter,.122f),
+                {.82f,.66f,.48f,1},{0,0,1});
+            for (int row=0;row<3;++row) {
+                const float y=2.04f-float(row)*shutter*.31f;
+                a.bucket[frame].quad(corner(-blind,y,.123f),corner(blind,y,.123f),
+                    corner(blind,y-.032f,.155f),corner(-blind,y-.032f,.155f),colored(shopColor,.76f),{0,0,1});
+            }
             a.cube(FoundryStone,{x,.55f,front+.177f},{paneWidth*.90f,.10f,.15f},{.81f,.77f,.70f,1});
         } else {
             a.rounded(AnodizedTrim,{x+paneWidth*.27f,1.19f,front+.24f-entryRecess},
                 {.057f,.28f,.067f},{.83f,.82f,.66f,1});
             a.cube(FoundryStone,{x,.25f,front+.38f},{paneWidth*.84f,.17f,.59f},{.78f,.75f,.66f,1});
-            a.cube(frame,{x,.444f,front+.179f},{paneWidth*.77f,.199f,.056f},shopColor);
+            a.cube(frame,{x,.444f,windowFront+.179f},{paneWidth*.77f,.199f,.056f},shopColor);
             a.cube(Steel,{x,.378f,front+.248f},{paneWidth*.83f,.033f,.142f},{.82f,.79f,.71f,1});
             a.cube(Charcoal,{x,.344f,front+.398f},{paneWidth*.68f,.016f,.168f},{.64f,.63f,.57f,1});
             if (entryRecess>0.f) {

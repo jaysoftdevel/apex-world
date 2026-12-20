@@ -61,6 +61,24 @@ V3 meridian(float rise) {
 }
 
 float dailyOrbit(float hours) { return (hours-6.f)*(rf::pi/12.f); }
+
+// Keep the water retained on the road distinct from drops falling this frame.
+// Integrate each interval analytically so a long frame drains the same amount
+// as a series of short frames under the same conditions.
+double advanceFilm(double wet,double dt,float rain,float cloud,float wind,float fog,float hours) {
+    const double target=wetnessTarget(rain);
+    if (wet==target) return wet;
+    if (wet<target) {
+        const double fill=.029+.079*rain;
+        return wet+(wet-target)*std::expm1(-fill*dt);
+    }
+    // Runoff is proportional to excess water. Evaporation continues even
+    // when the film is thin, so the dry state is reached in finite time.
+    const double sun=std::max(0.f,std::sin(dailyOrbit(hours)));
+    const double evaporation=(.0024+.00019*wind+.00285*sun*(1.-cloud))*(1.-.52*fog);
+    constexpr double drainage=.0032;
+    return std::max(target,wet+(wet-target+evaporation/drainage)*std::expm1(-drainage*dt));
+}
 }
 
 std::string_view weatherName(Weather weather) { return forecasts[unsigned(weather)].name; }
@@ -102,6 +120,18 @@ void WorldWeather::updateForecast() {
     next_=selectNextWeather(current_,preview);
 }
 
+#ifndef NDEBUG
+void WorldWeather::setDebugWeather(std::optional<Weather> weather) {
+    // A rain preset can still preview a flooded road immediately. Switching
+    // to clear skies or back to live weather must let the same road dry out.
+    if (weather) {
+        const double preset=wetnessTarget(forecasts[unsigned(*weather)].rain);
+        debugWetness_=std::max(debugWetness_.value_or(wetness_),preset);
+    }
+    debugWeather_=weather;
+}
+#endif
+
 void WorldWeather::toggleDayNight() {
 #ifndef NDEBUG
     // Keep the older fixed time selector in sync if a developer locked the clock.
@@ -130,18 +160,18 @@ WeatherFrame WorldWeather::sample() const {
     double local=std::fmod(clock,dayDuration);
     if (halfDayShifted_) local+=local<dayDuration*.5?dayDuration*.5:-dayDuration*.5;
     WeatherFrame frame{current_,seconds_,float(local*(24./dayDuration)),
-        rf::mix(a.cloud,b.cloud,t),rf::mix(a.rain,b.rain,t),rf::mix(a.fog,b.fog,t),wetness_,
+        rf::mix(a.cloud,b.cloud,t),rf::mix(a.rain,b.rain,t),rf::mix(a.fog,b.fog,t),float(wetness_),
         {wind*std::cos(heading),0,wind*std::sin(heading)},next_,float(length_-age_),days};
 #ifndef NDEBUG
     // Sample debug overrides without changing the saved timeline or its generator.
     if (debugTime_!=DebugTimeOfDay::Live) frame.hours=timePresets[unsigned(debugTime_)].hour;
+    if (debugWetness_) frame.wetness=float(*debugWetness_);
     if (debugWeather_) {
         const auto& preset=forecasts[unsigned(*debugWeather_)];
         frame.kind=frame.nextKind=*debugWeather_;
         frame.cloud=preset.cloud;
         frame.rain=preset.rain;
         frame.fog=preset.fog;
-        frame.wetness=wetnessTarget(preset.rain);
         frame.wind={preset.wind*std::cos(heading),0,preset.wind*std::sin(heading)};
         frame.secondsUntilChange=-1.f;
     }
@@ -162,16 +192,32 @@ void WorldWeather::advance(double seconds) {
     while (seconds>0.) {
         const double untilEvent=std::min(seconds,length_-age_);
         const double blendDuration=std::min(transition,length_);
-        // Once the blend is complete, the wetness target and rate stay constant until the next event.
-        const double dt=age_<blendDuration?std::min({untilEvent,blendDuration-age_,.25}):untilEvent;
+        // Sample weather transitions more often than the slow solar cycle.
+        // Preview controls never change the saved timeline's subdivision.
+        const double dt=age_<blendDuration?std::min({untilEvent,blendDuration-age_,.25}):
+            std::min(untilEvent,1.);
         const auto& a=forecasts[unsigned(previous_)];
         const auto& b=forecasts[unsigned(current_)];
         const float t=smooth(float((age_+dt*.5)/blendDuration));
         const float rain=rf::mix(a.rain,b.rain,t);
         const float cloud=rf::mix(a.cloud,b.cloud,t);
-        const float target=wetnessTarget(rain);
-        const float rate=rf::mix(.010f+.018f*(1.f-cloud),.029f+.079f*rain,smooth(rain/.16f));
-        wetness_=rf::mix(target,wetness_,float(std::exp(-dt*rate)));
+        const float wind=rf::mix(a.wind,b.wind,t);
+        const float fog=rf::mix(a.fog,b.fog,t);
+        const float hour=float(std::fmod(offset_+dayDuration+seconds_+.5*dt,dayDuration)*(24./dayDuration));
+        wetness_=advanceFilm(wetness_,dt,rain,cloud,wind,fog,hour);
+#ifndef NDEBUG
+        if (debugWetness_) {
+            if (debugWeather_) {
+                const auto& preset=forecasts[unsigned(*debugWeather_)];
+                const float previewHour=debugTime_==DebugTimeOfDay::Live?
+                    hour+(halfDayShifted_?12.f:0.f):timePresets[unsigned(debugTime_)].hour;
+                debugWetness_=advanceFilm(*debugWetness_,dt,preset.rain,preset.cloud,preset.wind,preset.fog,previewHour);
+            } else {
+                debugWetness_=advanceFilm(*debugWetness_,dt,rain,cloud,wind,fog,hour);
+                if (std::abs(*debugWetness_-wetness_)<.00001) debugWetness_.reset();
+            }
+        }
+#endif
         seconds_+=dt;
         age_+=dt;
         seconds-=dt;
@@ -275,7 +321,7 @@ void WeatherSurface::applyWeather(SurfaceContact& m) const {
         m.compaction=rf::clamp(m.compaction+wet*.16f);
         m.grip*=1.f-.13f*wet*wet;
         m.rolling*=1.f+.12f*wet;
-        m.waterDepth+=.00028f*wet*weather_.rain;
+        m.waterDepth+=.00028f*wet*wet*wet;
         return;
     }
     const bool paved=m.surface==Surface::Asphalt || m.surface==Surface::Wet;
@@ -295,7 +341,9 @@ void WeatherSurface::applyWeather(SurfaceContact& m) const {
     m.peakRatio*=rf::mix(low.peakRatio,high.peakRatio,film)/old.peakRatio;
     m.peakAngle*=rf::mix(low.peakAngle,high.peakAngle,film)/old.peakAngle;
     m.slidingGrip*=rf::mix(low.slidingGrip,high.slidingGrip,film)/old.slidingGrip;
-    m.waterDepth=m.waterDepth*wet*wet+(.00022f+.0015f*weather_.rain)*film;
+    // Tire spray and rolling resistance follow retained water even after
+    // the last rain particle. A puddle drains faster than the damp asphalt.
+    m.waterDepth=m.waterDepth*wet*wet+(.00022f+.0015f*wet*wet)*film;
     m.surface=wet>.33f?wetSurface:dry;
 }
 }

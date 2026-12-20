@@ -133,6 +133,7 @@ void HighwayPanel::publish(unsigned owner) {
     auto& batch=art_.art.batches.back();
     batch.roadsideSign=owner;
     batch.highwayPanel=true;
+    if (owner!=~0u) art_.art.roadsideSigns[owner].supportsHighwayPanel=true;
 }
 
 } // namespace relay::scenery

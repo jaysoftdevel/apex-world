@@ -4,6 +4,7 @@
 
 namespace relay::scenery {
 
+void laneStud(MeshBuilder& mesh,V3 center,V3 tangent,V3 normal,Color lens,bool bidirectional=false);
 void stockCrate(Art& a,V3 base,float yaw,float size,Finish finish=Timber);
 void pavementBench(Art& a,V3 base,float yaw,Color wood);
 void roadsideBench(Art& a,V3 base,float yaw,Color wood);

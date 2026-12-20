@@ -1,4 +1,5 @@
 #include "roads.hpp"
+#include "street_optics.hpp"
 #include "road_surface.hpp"
 #include "signs.hpp"
 #include "furniture.hpp"
@@ -13,7 +14,7 @@ namespace relay::scenery {
 namespace {
 // Curved, double-sided woven pennants on the mast. The brackets share its
 // damage ID so a knocked-down streetlight cannot leave a floating banner.
-void regattaStandard(Art& a,V3 foot,V3 lateral,V3 along,float yaw,unsigned owner,unsigned seed) {
+void regattaStandard(Art& a,V3 foot,V3 lateral,V3 along,float yaw,unsigned owner,unsigned seed,bool coral) {
     constexpr V3 up{0,1,0};
     const Color zinc{.67f,.81f,.86f,1};
     for (float h:{3.97f,6.21f}) {
@@ -21,20 +22,36 @@ void regattaStandard(Art& a,V3 foot,V3 lateral,V3 along,float yaw,unsigned owner
         a.beam(Galvanized,corner,corner+lateral*1.38f,.072f,.071f,zinc);
         a.cube(FlutedZinc,corner,{.28f,.22f,.28f},zinc,yaw);
     }
-    const auto cloth=[&](float u,float v,V3 face)->gfx::Vertex {
+    const auto cloth=[&](float u,float v)->gfx::Vertex {
         const float bow=std::sin(v*rf::pi)*(.095f+.041f*std::sin(u*9.f+float(seed%7u)+v*3.f));
         const V3 pos=foot+up*(3.994f+2.192f*v)+lateral*(.165f+u*1.148f)+along*bow;
-        return {pos,face,{.95f,.97f,1.f,1.f},u,v};
+        const float hem=1.f-.18f*std::sin(v*rf::pi);
+        return {pos,along,{.95f*hem,.97f*hem,hem,1.f},u,v};
     };
-    for (auto face:{along,along*(-1.f)}) {
-        for (int j=0;j<4;++j) for (int k=0;k<4;++k) {
-            const float u=float(j)*.25f,v=float(k)*.25f;
-            a.bucket[RegattaCanvas].smoothQuad(cloth(u,v,face),cloth(u+.25f,v,face),
-                cloth(u+.25f,v+.25f,face),cloth(u,v+.25f,face));
-        }
+    // One two-sided textile. Duplicate coplanar faces waste depth and
+    // shadow work and disagree on the surface normal in a reflection.
+    for (int j=0;j<4;++j) for (int k=0;k<4;++k) {
+        const float u=float(j)*.25f,v=float(k)*.25f;
+        a.bucket[RegattaCanvas].smoothQuad(cloth(u,v),cloth(u+.25f,v),
+            cloth(u+.25f,v+.25f),cloth(u,v+.25f));
     }
-    a.cube(CoolDiffuser,foot+up*6.156f+lateral*.74f,{1.14f,.041f,.076f},{.32f,.92f,.97f,1},yaw);
+    const Color accent=coral?Color{1.f,.084f,.235f,1}:Color{.04f,.69f,1.f,1};
+    const auto top=foot+up*6.156f+lateral*.74f;
+    a.cube(CoolDiffuser,top,{1.14f,.045f,.084f},accent,yaw);
+    a.cube(CoolDiffuser,foot+up*3.925f+lateral*.74f,{1.14f,.047f,.084f},accent,yaw);
+    const auto start=a.art.batches.size();
     a.flushRoadside(owner);
+    for (auto i=start;i<a.art.batches.size();++i) {
+        auto& part=a.art.batches[i];
+        if (part.lampDiffuser) part.material.emissive=colored(accent,2.1f);
+    }
+    // A real, narrow strip below the bottom rail. Uses the finite nearby
+    // sign light budget and the mast's breakaway ID. No extra street pool.
+    auto wash=stripLight(foot+up*3.875f+lateral*.74f,rf::normalized(lateral*.74f-up),
+        lateral*.53f,.042f,coral?155.f:246.f,11.8f,.42f,1.02f,accent);
+    wash.fogScattering=0.f;
+    wash.contactShadowReach=0.f;
+    a.roadsideLight(wash,owner);
 }
 
 // A paired harbour entrance light mounted on the existing crash barrier.
@@ -173,14 +190,8 @@ void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigne
         }
         art.flush(SceneryLayer::SurfaceDetail);
     }
-    static const std::array districtLampColors{
-        gfx::lightColorTemperature(3050.f),gfx::lightColorTemperature(2710.f),
-        gfx::lightColorTemperature(4010.f),gfx::lightColorTemperature(4600.f),gfx::lightColorTemperature(2880.f)
-    };
     const bool airportRoad=street.airportAccess;
-    const auto lampColor=airportRoad?gfx::lightColorTemperature(3920.f):districtLampColors[unsigned(district)];
-    const Finish diffuser=airportRoad?NeutralDiffuser:district==District::Eastbank?CoolDiffuser:
-        district==District::Civic?NeutralDiffuser:WarmDiffuser;
+    const auto districtLamp=streetOptic(district,false,airportRoad);
     const float lightsStart=std::min(city.junctions()[street.junctions[0]].radius+4.5f,street.length*.50f);
     const float lightsEnd=std::max(street.length-city.junctions()[street.junctions[1]].radius-4.2f,street.length*.50f);
     const float lightsSpacing=street.airportExpress?33.f:airportRoad?24.f:orchard?71.f:broad?24.f:29.f;
@@ -220,8 +231,11 @@ void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigne
             {.20f,fixtureHeight,.20f},yaw,RoadsideKind::StreetLight);
         const auto transform=objectBasis(foot,yaw);
         const float sine=std::abs(std::sin(yaw)),cosine=std::abs(std::cos(yaw));
+        const bool dock=waterfront && (side>0.f || street.kind==StreetKind::Bridge);
+        const auto optic=dock?StreetOptic{CoolDiffuser,{.34f,.78f,.98f,1.f}}:
+            waterfront?StreetOptic{WarmDiffuser,{.99f,.63f,.34f,1}}:districtLamp;
         for (auto part:lamps[unsigned(broad)*2u+unsigned(side>0.f)]) {
-            if (part.lampDiffuser) part.material=art.finish[diffuser];
+            if (part.lampDiffuser) part.material=optic.diffuser(art);
             part.model=transform;
             part.center=rf::transformPoint(transform,part.center);
             const auto e=part.halfExtent;
@@ -232,13 +246,12 @@ void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigne
         const unsigned slot=unsigned(std::lround((s-lightsStart)/lightsSpacing));
         if (promenade && street.sidewalk>2.91f && (waterfront || slot%3u!=1u) &&
             clearAboveRoad(city.highway(),foot-across*1.37f,6.45f))
-            regattaStandard(art,foot,across*(-1.f),tangent,yaw,appearance,id+slot);
+            regattaStandard(art,foot,across*(-1.f),tangent,yaw,appearance,id+slot,
+                !waterfront && (district==District::Eastbank || id%3u==0u));
         // Give the port a cool navigational light broken by warmer landward pools.
-        const bool dock=waterfront && (side>0.f || street.kind==StreetKind::Bridge);
-        const auto spectrum=dock?Color{.34f,.78f,.98f,1.f}:waterfront?Color{.99f,.63f,.34f,1}:lampColor;
         auto lamp=stripLight(head-V3{0,.132f,0},V3{0,-1,0}-across*.47f,tangent*(housingLength*.37f),.11f,
             street.airportExpress?3410.f:broad?3110.f:orchard?1560.f:2360.f,
-            street.airportExpress?58.f:broad?44.f:37.f,.62f,1.10f,spectrum);
+            street.airportExpress?58.f:broad?44.f:37.f,.62f,1.10f,optic.spectrum);
         if (dock) {
             lamp.intensity*=1.24f;
             lamp.fogScattering=.92f;
@@ -361,7 +374,7 @@ void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigne
                     {.094f,.032f,.59f},{.88f,.90f,.80f,1},yaw);
                 art.art.lights.push_back(stripLight(mount+inward*.137f-V3{0,.106f,0},
                     V3{0,-.6f,0}+inward*.80f,street.direction*.27f,.045f,105.f,6.2f,.35f,1.02f,
-                    districtLampColors[0]));
+                    streetOptic(District::Westbank,false,false).spectrum));
             }
             const unsigned colliders=std::max(1u,unsigned(std::ceil((far-s)/3.2f)));
             for (unsigned piece=0;piece<colliders;++piece) {

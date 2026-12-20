@@ -62,10 +62,10 @@ void roadTextures(Art& a,const std::filesystem::path& assets) {
     // the local mix across road pieces, intersections, ramps and airfields.
     const auto asphalt=stagePaving(a,PavingMix::Asphalt);
     a.material(CityAsphalt,{.97f,.99f,1.f,1.f},.98f,false);
-    bindFinish(a,CityAsphalt,asphalt,aggregateMetres,.81f,{115.f,.076f,.086f,.11f});
+    bindFinish(a,CityAsphalt,asphalt,aggregateMetres,.69f,{115.f,.056f,.062f,.092f});
     auto& road=a.finish[CityAsphalt];
     road.projection=gfx::TextureProjection::Pavement;
-    road.wetness=.91f;
+    road.wetness=.94f;
     road.wetnessVariation=.94f;
     road.clearcoatRoughness=.39f;
     road.macroVariation=0.f;
@@ -155,6 +155,7 @@ void streetFinishes(Art& a,const std::filesystem::path& assets) {
     setts.depthBias=.8f;
     a.material(RegattaCanvas,{1.f,.99f,.98f,1},.94f);
     auto& fabric=a.finish[RegattaCanvas];
+    fabric.doubleSided=true;
     preparedFinish(a,assets/"materials","regatta-canvas",false,128).surface.bind(fabric);
     fabric.projection=gfx::TextureProjection::UV;
     fabric.textureScale=1.f;
@@ -181,11 +182,11 @@ void streetFinishes(Art& a,const std::filesystem::path& assets) {
     paint.projection=gfx::TextureProjection::WeatheredUV;
     paint.textureScale=1.66f;
     // The paint maps already contain aggregate chips, bead relief and differentiated roughness.
-    paint.normalScale=.31f;
-    paint.roughness=.73f;
-    paint.wetness=.19f;
+    paint.normalScale=.43f;
+    paint.roughness=.68f;
+    paint.wetness=.37f;
     paint.wetnessVariation=.86f;
-    paint.clearcoatRoughness=.49f;
+    paint.clearcoatRoughness=.36f;
 
     const auto sheeting=preparedFinish(a,assets/"materials","sign-sheeting",false,128,false).surface;
     for (const auto slot:{GuideBoard,RouteBlue,SignWhite,SignYellow}) {

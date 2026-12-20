@@ -1,4 +1,5 @@
 #include "materials.hpp"
+#include "vegetation_maps.hpp"
 #include "paving_material.hpp"
 #include "art.hpp"
 #include "road_surface.hpp"
@@ -222,19 +223,19 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
     a.material(TreeSprays,{.94f,.99f,.94f,1},.82f);
     auto& leaves=a.finish[TreeSprays];
     leaves.alphaMode=gfx::AlphaMode::Mask;
-    leaves.alphaCutoff=.28f;
-    auto image=jsd::loadImage(root/"tree-sprays.png");
+    leaves.alphaCutoff=.35f;
+    auto image=canopyAtlas();
     leaves.albedoTexture=a.uploadToRenderer([&](auto& renderer) {
-        return stageSurfaceMap(renderer,std::move(image),SurfaceMapChannel::Cutout,64,leaves.alphaCutoff);
+        return stageSurfaceMap(renderer,std::move(image),SurfaceMapChannel::Cutout,128,leaves.alphaCutoff);
     });
     a.art.preparedTextures.push_back(leaves.albedoTexture);
     leaves.doubleSided=true;
-    leaves.diffuseWrap=.23f;
-    leaves.subsurface=.15f;
+    leaves.diffuseWrap=.29f;
+    leaves.subsurface=.061f;
     leaves.subsurfaceRadius=.012f;
     leaves.subsurfaceColor={.37f,.59f,.18f,1};
-    leaves.thinTransmission=.22f;
-    leaves.sheen=.076f;
+    leaves.thinTransmission=.125f;
+    leaves.sheen=.024f;
     leaves.windStrength=.049f;
     leaves.windWeightFromAlpha=true;
     leaves.temporalReactive=true;
@@ -408,13 +409,15 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
                 a.art.facadeAtlases.push_back(m.albedoTexture);
             if (group==unsigned(FacadeGroup::District)) {
                 // Coverage lives in the same mip as the pane roughness, never in the frame colour.
-                m.glassReflectance=finish<=FacadeAurum?.31f:finish<=FacadeModular?.242f:.162f;
+                constexpr std::array paneReflection{.32f,.29f,.265f,.30f};
+                m.glassReflectance=finish<=FacadeAurum?paneReflection[finish-FacadeGlacier]:
+                    finish<=FacadeModular?.19f:.149f;
                 m.filterDistantEmission=true;
                 m.wetnessVariation=0.f;
             }
             m.normalScale=response.normal;
             m.detail=response.detail;
-            m.indirectSpecular=response.environmentSpecular;
+            m.indirectSpecular=response.environmentSpecular*(finish>=FacadeGlacier && finish<=FacadeModular?.83f:1.f);
             m.occlusionStrength=response.occlusion;
             m.emissive={response.nightRadiance,response.nightRadiance,response.nightRadiance,1};
             // The packed map separates dielectric panes and masonry from exposed metal.
@@ -427,7 +430,10 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
         auto& m=a.finish[room.finish];
         maps.surface.bind(m);
         m.emissiveTexture=maps.emission;
-        m.emissive={1.96f,1.52f,1.19f,1};
+        const bool cool=room.finish==StudioRoom || room.finish==ServerRoom ||
+            room.finish==ConferenceRoom || room.finish==WorkRoom;
+        const bool amber=room.finish==LoungeRoom || room.finish==CafeRoom || room.finish==ReadingRoom;
+        m.emissive=cool?Color{1.31f,1.84f,2.29f,1}:amber?Color{2.32f,1.52f,.87f,1}:Color{1.88f,1.70f,1.39f,1};
         m.normalScale=.20f;
         m.occlusionStrength=.72f;
         m.interiorDepthMetres=.80f;

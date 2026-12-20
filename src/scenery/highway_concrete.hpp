@@ -76,9 +76,33 @@ inline Color highwayConcreteColor(V3 p,Color cement,float drainage) {
         cement.b*shade*(1.055f-.094f*pour-.037f*drainage),cement.a};
 }
 
+// A pressed reflector shoe with two inclined, flush lenses. Form each
+// lens between the lips of the casting so it never overlaps the metal.
+inline void barrierReflector(MeshBuilder& casting,MeshBuilder& white,MeshBuilder& amber,
+                             V3 origin,V3 tangent) {
+    const V3 lateral=rf::normalized(rf::cross(V3{0,1,0},tangent));
+    const V3 up=rf::normalized(rf::cross(tangent,lateral));
+    const auto at=[&](float side,float end,float rise) {
+        return origin+lateral*(side*.078f)+tangent*(end*(.092f-.048f*rise))+up*(.128f*rise-.009f);
+    };
+    const float age=concreteWeatherField(origin,.51f,1987u);
+    const Color zinc=colored({.64f,.69f,.72f,1},.74f+.33f*age);
+    casting.quad(at(-1,-1,1),at(1,-1,1),at(1,1,1),at(-1,1,1),zinc,up);
+    casting.quad(at(-1,-1,0),at(1,-1,0),at(1,1,0),at(-1,1,0),colored(zinc,.48f),up*-1.f);
+    for (float sign:{-1.f,1.f}) {
+        casting.quad(at(sign,-1,0),at(sign,1,0),at(sign,1,1),at(sign,-1,1),zinc,lateral*sign);
+        const auto band=[&](MeshBuilder& mesh,float low,float high,Color color) {
+            mesh.quad(at(-1,sign,low),at(1,sign,low),at(1,sign,high),at(-1,sign,high),color,tangent*sign);
+        };
+        band(casting,0,.24f,colored(zinc,.61f));
+        band(sign>0.f?white:amber,.24f,.89f,colored({1,1,1,1},.86f+.14f*age));
+        band(casting,.89f,1,zinc);
+    }
+}
+
 inline void highwayConcreteQuad(MeshBuilder& mesh,const std::array<V3,4>& positions,V3 normal,Color cement,
                                const std::array<UV,4>& coordinates,const std::array<float,4>& drainage,
-                               const std::array<V3,4>& normals={}) {
+                               const std::array<V3,4>& normals={},float jointFraction=0.f) {
     std::array<Color,4> colors;
     for (unsigned i=0;i<positions.size();++i)
         colors[i]=highwayConcreteColor(positions[i],cement,drainage[i]);
@@ -97,8 +121,47 @@ inline void highwayConcreteQuad(MeshBuilder& mesh,const std::array<V3,4>& positi
             if (rf::dot(vertex->n,face)<=0.f) vertex->n=face/area;
         mesh.vertices.insert(mesh.vertices.end(),{a,b,c});
     };
-    triangle(vertex(0),vertex(1),vertex(2));
-    triangle(vertex(0),vertex(2),vertex(3));
+    auto a=vertex(0),b=vertex(1),c=vertex(2),d=vertex(3);
+    if (jointFraction!=0.f) {
+        // Cut the joint into the span instead of overlaying a coplanar
+        // decal. Use the same fraction on every face around the crown.
+        if (jointFraction<0.f) { std::swap(a,b); std::swap(c,d); }
+        const auto split=[](gfx::Vertex start,const gfx::Vertex& end,float t) {
+            start.p=rf::mix(start.p,end.p,t);
+            start.u=rf::mix(start.u,end.u,t);
+            start.v=rf::mix(start.v,end.v,t);
+            start.n=rf::normalized(rf::mix(start.n,end.n,t));
+            return start;
+        };
+        const float fraction=std::abs(jointFraction);
+        auto e=split(a,b,fraction),f=split(d,c,fraction);
+        a.c=colored(a.c,.48f);
+        d.c=colored(d.c,.48f);
+        auto lip=e;
+        auto edge=f;
+        lip.c=colored(lip.c,.68f);
+        edge.c=colored(edge.c,.68f);
+        triangle(a,lip,edge);
+        triangle(a,edge,d);
+        // Dark mineral runoff fans out beside older seals. Cut the stain
+        // into the same face so there are no translucent/depth overlaps.
+        // Match the sampling position on both sides of each folded edge.
+        const auto bleed=[&](gfx::Vertex& edge,const gfx::Vertex& far) {
+            const float age=concreteWeatherField(edge.p,.38f,2819u);
+            const float spread=1.6f+6.f*age*age;
+            const auto dry=split(edge,far,fraction*spread);
+            edge.c=colored(edge.c,.92f-.32f*age);
+            return dry;
+        };
+        const auto g=bleed(e,b),h=bleed(f,c);
+        triangle(e,g,h);
+        triangle(e,h,f);
+        a=g;
+        d=h;
+        if (jointFraction<0.f) { std::swap(a,b); std::swap(c,d); }
+    }
+    triangle(a,b,c);
+    triangle(a,c,d);
 }
 
 } // namespace relay::scenery

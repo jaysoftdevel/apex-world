@@ -86,6 +86,10 @@ void terrain(Art& art,const CityLayout& city) {
                 resolution[cell]=finest;
                 samples->bridge[cell]=g.kind==StreetKind::Bridge;
             } else if (city.waterDistance(p.x,p.z)<diagonal+24.f) resolution[cell]=3;
+            // The ring road looks across the verges from above. Keep 6 m
+            // sampling for their plant roots and colour, including the first
+            // resident mesh, without turning whole tiles into curb meshes.
+            else if (city.highway().reserves(p,84.f)) resolution[cell]=3;
             else if (g.verge<diagonal+25.f) {
                 // Resolve roadside embankments without adding vertices across flat lots.
                 const float rise=city.landElevation(p.x+dx*.38f,p.z+dz*.38f)-
@@ -264,11 +268,12 @@ void terrain(Art& art,const CityLayout& city) {
                 return gfx::Vertex{s.p,s.normal,road,uv.x,uv.z};
             }
             const float broad=pattern(x*.0023f,z*.0023f,11,2143);
+            auto normal=s.normal;
             Color color;
             float uv=1.f/3.45f;
             if (ground) {
                 constexpr std::array<V3,static_cast<unsigned>(LandUse::Airport)+1u> colors{{
-                    {.41f,.54f,.297f},{.37f,.39f,.35f},{.48f,.48f,.40f},{.50f,.57f,.278f},{.40f,.51f,.31f}
+                    {.368f,.439f,.224f},{.37f,.39f,.35f},{.405f,.406f,.292f},{.452f,.477f,.239f},{.40f,.51f,.31f}
                 }};
                 const float shade=.83f+.22f*broad+.15f*pattern(x*.0027f,z*.0027f,33,4119);
                 const float shore=city.waterDistance(x,z);
@@ -282,11 +287,34 @@ void terrain(Art& art,const CityLayout& city) {
                 if ((use==LandUse::City || use==LandUse::Civic) && shore>3.f && shore<70.f) {
                     const float park=smooth((shore-3.f)/9.f)*(1.f-smooth((shore-44.f)/26.f))*
                         (.58f+.42f*smooth((city.urbanDensity(s.p)-.15f)/.43f));
-                    tint=rf::mix(tint,{.29f,.62f,.255f},park);
+                    tint=rf::mix(tint,{.215f,.421f,.188f},park);
                 }
                 // Keep the erosion and sediment bands in world space so the
                 // coarse rim and newly published terrain share their colour.
                 const float contour=pattern(x*.014f+z*.003f,z*.017f,13,7081);
+                // Open parcels between the ring road and town read mostly
+                // through vertex colour once the soil texture reaches its
+                // last mip. Use continuous, world-space pasture bands on
+                // both terrain meshes without a second ground overlay.
+                if (use==LandUse::City || use==LandUse::Meadow) {
+                    const float pasture=smooth((s.verge-2.f)/11.f)*smooth((shore-8.f)/21.f)*
+                        (1.f-exposed)*(1.f-.84f*s.shelter);
+                    if (pasture>0.f) {
+                        const float swale=pattern(.0016f*x+.00058f*z,.0011f*z-.00074f*x,5,15781);
+                        // Warp the long grain of the field with drainage.
+                        // Warm, sparse grass gives way to dense growth in
+                        // hollows. The small-scale slope changes only the
+                        // lighting normal, so road and tire heights still agree.
+                        const float bank=pattern(.0052f*x-.0017f*z+.032f*broad,
+                            .0047f*z+.0034f*x+.025f*swale,13,7103);
+                        const float growth=smooth((.51f*swale+.28f*broad+.21f*bank-.29f)/.42f);
+                        const auto blades=rf::mix(V3{.417f,.364f,.167f},V3{.108f,.235f,.112f},growth);
+                        const float cover=smooth((bank+.23f*contour-.23f)/.44f);
+                        const auto grass=rf::mix(V3{.328f,.251f,.146f},blades,.55f+.45f*cover);
+                        tint=rf::mix(tint,grass*(.72f+.29f*cover+.20f*contour),pasture*.96f);
+                        normal=rf::normalized(normal+V3{bank-.5f,0.f,contour-.5f}*(.18f*pasture));
+                    }
+                }
                 const float scuff=(1.f-smooth(s.verge/3.6f))*smooth((contour-.25f)/.52f);
                 const float sediment=wet*(1.f-wet)*4.f*(.35f+.65f*contour);
                 tint=rf::mix(tint,{.38f,.294f,.19f},.39f*scuff+.33f*sediment);
@@ -310,7 +338,7 @@ void terrain(Art& art,const CityLayout& city) {
                 uv=1.f/2.8f;
             }
             color=colored(color,1.f-.56f*s.shelter);
-            return gfx::Vertex{s.p,s.normal,color,x*uv,z*uv};
+            return gfx::Vertex{s.p,normal,color,x*uv,z*uv};
         };
         const float shore=city.waterDistance(mid.x,mid.z);
         const auto use=city.landUse(mid);

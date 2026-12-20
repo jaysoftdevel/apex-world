@@ -1,7 +1,9 @@
 #include "vegetation.hpp"
+#include "vegetation_maps.hpp"
 #include "roads.hpp"
 #include "signs.hpp"
 #include "coastal_landscape.hpp"
+#include "highway_groves.hpp"
 #include "materials.hpp"
 #include "city_queue.hpp"
 
@@ -562,6 +564,174 @@ void tree(Art& a,V3 p,float height,float seed,bool fruit,SceneryLayer layer) {
     } else treeShape(a,p,height,seed,species);
 }
 
+void highwayGroves(Art& art,const CityLayout& city,const Parcels& lots) {
+    // Keep the entire branching silhouette and trunk resident. The close
+    // mesh reuses those same branches and adds the younger outer growth.
+    constexpr float cell=128.f;
+    const auto tile=[&](V3 p){ return std::pair{int(std::floor(p.x/cell)),int(std::floor(p.z/cell))}; };
+    const auto radial=[](float turn){ return V3{std::cos(turn),0.f,std::sin(turn)}; };
+    std::map<std::pair<int,int>,std::vector<GroveTree>> groves;
+    std::map<std::pair<int,int>,std::vector<VergePatch>> drifts;
+    planHighwayGroves(city,lots,[&](GroveTree tree) {
+        const auto p=tree.foot;
+        const float radius=tree.height*.64f+.6f;
+        if (!art.clearOfStreetWalks(p,radius)) return false;
+        tree.foot.y=art.pavingGrid.elevation(city,p);
+        groves[tile(p)].push_back(tree);
+        if (random01(tree.seed+57u)<.58f)
+            drifts[tile(p)].push_back({p,radius,tree.seed+463u});
+        return true;
+    });
+    for (const auto& entry:groves) {
+        MeshBuilder bark,leaves,nearLeaves;
+        for (const auto& [p,h,seed]:entry.second) {
+            const float habit=random01(seed+17u);
+            const auto species=habit<.26f?TreeSpecies::Birch:habit<.41f?TreeSpecies::Willow:
+                habit<.68f?TreeSpecies::Orchard:TreeSpecies::Plane;
+            const bool narrow=species==TreeSpecies::Birch;
+            const bool open=species==TreeSpecies::Orchard;
+            const auto leaf=colored(narrow?Color{.99f,.94f,.84f,1}:Color{.89f,.99f,.95f,1},
+                .78f+.37f*random01(seed+43u));
+            const V3 up{0,h,0};
+            const float phase=random01(seed+7u)*6.28f;
+            const V3 lean=radial(phase)*((.018f+.04f*random01(seed+31u))*h);
+            const float join=(open?.24f:.31f)+.14f*random01(seed+68u);
+            const auto fork=p+up*join+lean*.33f;
+            const auto leader=p+up*(open?.70f:.79f)+lean;
+            const auto tint=colored({.67f,.60f,.51f,1},.74f+.22f*random01(seed+41u));
+            taperedWood(bark,std::array{p-V3{0,.68f,0},fork,leader},h*(narrow?.015f:.021f),.005f*h,5,tint);
+            const float spread=narrow?.205f:open?.352f:.30f;
+            const auto first=leaves.vertices.size(),nearFirst=nearLeaves.vertices.size();
+            leafSpray(leaves,rf::mix(fork,leader,.56f),p+up+lean,h*spread*.68f,species,seed,leaf,2);
+            for (unsigned i=0;i<7;++i) {
+                const auto key=seed+193u*i;
+                const float a=2.399963f*float(i)+phase+.41f*random01(key+41u);
+                const V3 side=radial(a);
+                const auto base=rf::mix(fork,leader,.102f*float(i));
+                const float reach=h*spread*(.79f+.21f*random01(key+53u))*(1.f-.043f*float(i));
+                const auto tip=base+up*(.17f+.15f*random01(key+47u))+side*reach;
+                const auto elbow=rf::mix(base,tip,.44f)-up*.034f;
+                // Keep the branch visible through gaps in both crown LODs.
+                taperedWood(bark,std::array{base,elbow},(.0095f-.0006f*float(i))*h,.0035f*h,3,tint);
+                const auto color=colored(leaf,.71f+.046f*float(i));
+                leafSpray(leaves,rf::mix(base,elbow,.67f),tip,h*spread*.59f,species,key+73u,color,2);
+                // Smaller sprays turn away from the stem on either side
+                // and overlap, breaking up the edges of the larger sprays.
+                for (float sign:{-1.f,1.f}) {
+                    const auto spur=radial(a+.69f*sign);
+                    const auto end=rf::mix(tip,elbow,.28f)+spur*reach*.36f+
+                        up*(sign*.057f+.073f*random01(key+61u));
+                    leafSpray(nearLeaves,elbow,end,h*spread*.36f,species,key+(sign<0?91u:23u),
+                        colored(color,1.05f+.13f*sign),1);
+                }
+            }
+            const auto core=std::span(leaves.vertices).subspan(first);
+            for (auto& vertex:core) vertex.c.a=treeWindWeight(vertex.p,p,h);
+            for (auto& vertex:std::span(nearLeaves.vertices).subspan(nearFirst)) vertex.c.a=treeWindWeight(vertex.p,p,h);
+            nearLeaves.vertices.insert(nearLeaves.vertices.end(),core.begin(),core.end());
+        }
+        const auto [low,high]=Art::limits(nearLeaves.vertices);
+        const auto [base,top]=Art::limits(bark.vertices);
+        const V3 lo{std::min(base.x,low.x),std::min(base.y,low.y),std::min(base.z,low.z)};
+        const V3 hi{std::max(top.x,high.x),std::max(top.y,high.y),std::max(top.z,high.z)};
+        auto stems=gfx::indexTriangleSoup(bark.vertices),far=gfx::indexTriangleSoup(leaves.vertices),
+             close=gfx::indexTriangleSoup(nearLeaves.vertices);
+        const auto handles=art.uploadToRenderer([&](auto& device) {
+            return std::array{device.createIndexedMesh(stems.vertices,stems.indices),
+                device.createIndexedMesh(far.vertices,far.indices),
+                device.stageIndexedMesh(std::move(close.vertices),std::move(close.indices))};
+        });
+        auto wood=art.finish[PlaneBark];
+        wood.windStrength=0.f;
+        wood.windWeightFromAlpha=false;
+        auto canopy=art.finish[TreeSprays];
+        wood.castLocalShadow=canopy.castLocalShadow=false;
+        art.art.batches.push_back({handles[0],wood,(lo+hi)*.5f,(hi-lo)*.5f,{},1120.f});
+        art.art.batches.push_back({handles[2],canopy,(lo+hi)*.5f,(hi-lo)*.5f,handles[1],1120.f,
+            SceneryLayer::Main,ReflectiveSurface::None,165.f,false,true});
+    }
+
+    planVergePatches(city,lots,[&](VergePatch patch){
+        if (art.clearOfStreetWalks(patch.foot,patch.radius)) drifts[tile(patch.foot)].push_back(patch);
+    });
+    if (drifts.empty()) return;
+    auto scrub=art.finish[TreeSprays];
+    scrub.castLocalShadow=false;
+    auto grass=scrub;
+    grass.castShadow=false;
+    grass.windStrength=.031f;
+    grass.alphaCutoff=.31f;
+    auto grassImage=meadowAtlas();
+    grass.albedoTexture=art.uploadToRenderer([&](auto& renderer) {
+        return stageSurfaceMap(renderer,std::move(grassImage),SurfaceMapChannel::Cutout,128,grass.alphaCutoff);
+    });
+    art.art.preparedTextures.push_back(grass.albedoTexture);
+    for (const auto& entry:drifts) {
+        MeshBuilder hedges,fringe;
+        for (const auto& [p,radius,seed]:entry.second) {
+            const float phase=random01(seed+35u)*6.28f;
+            const auto bank=radial(phase),across=radial(phase+rf::pi*.5f);
+            const auto soil=[&](unsigned key,float reach) {
+                auto root=p+(bank*(random01(key)-.5f)*1.69f+across*(random01(key+1)-.5f))*reach;
+                root.y=art.pavingGrid.elevation(city,root);
+                return root;
+            };
+            const float lushness=random01(seed+37u);
+            const auto pigment=colored({1.02f,.95f,.78f,1},.79f+.33f*lushness);
+            const auto species=seed%3u==0u?TreeSpecies::Plane:TreeSpecies::Orchard;
+            const unsigned clumps=unsigned(4.99f*lushness);
+            for (unsigned i=0;i<clumps;++i) {
+                const auto key=seed+961u*i;
+                const auto root=soil(key,radius*.53f)-V3{0,.13f,0};
+                const float h=std::min(radius*.45f,1.12f+2.6f*random01(key+3u));
+                const auto first=hedges.vertices.size();
+                for (unsigned j=0;j<5;++j) {
+                    const auto id=key+j*331u;
+                    const float t=float(j)*.25f;
+                    const auto dir=radial(phase+2.399963f*float(j));
+                    const auto end=root+(dir*(.55f*t)+V3{0,.86f+.23f*random01(id+5u)-.31f*t,0})*h;
+                    leafSpray(hedges,root,end,.34f*h,species,id+13u,colored(pigment,1.f-.17f*t),1);
+                }
+                for (auto& vertex:std::span(hedges.vertices).subspan(first))
+                    vertex.c.a=smooth((vertex.p.y-root.y)/h);
+            }
+            // Clusters are aligned along the bank, with tufts and seed heads
+            // growing at individual sampled terrain elevations.
+            const float tall=.54f+.70f*random01(seed+11u);
+            for (unsigned i=0;i<14u;++i) {
+                const auto key=seed+3769u*i;
+                const auto root=soil(key,.77f*radius)-V3{0,.09f,0};
+                const float h=tall*(.55f+.64f*random01(key+17u));
+                const float w=.42f+.45f*random01(key+21u);
+                const float angle=phase+random01(key+31u)*rf::pi;
+                const float u0=.5f*float((key>>4u)&1u),v0=.5f*float((key>>5u)&1u);
+                const auto tip=root+V3{.097f*h,h,0};
+                for (float turn:{angle,angle+rf::pi*.5f}) {
+                    const auto right=radial(turn)*w;
+                    const auto normal=rf::normalized(V3{-std::sin(turn),.62f,std::cos(turn)});
+                    auto baseColor=colored(pigment,.57f);
+                    baseColor.a=0.f;
+                    fringe.smoothQuad({root-right,normal,baseColor,u0+.011f,v0+.491f},
+                        {root+right,normal,baseColor,u0+.489f,v0+.491f},
+                        {tip+right,normal,pigment,u0+.489f,v0+.009f},
+                        {tip-right,normal,pigment,u0+.011f,v0+.009f});
+                }
+            }
+        }
+        const auto publish=[&](MeshBuilder& plants,const gfx::Material& material,float distance) {
+            if (plants.vertices.empty()) return;
+            const auto [low,high]=Art::limits(plants.vertices);
+            const auto mesh=gfx::indexTriangleSoup(plants.vertices);
+            const auto handle=art.uploadToRenderer([&](auto& device) {
+                return device.createIndexedMesh(mesh.vertices,mesh.indices);
+            });
+            art.art.batches.push_back({handle,material,(low+high)*.5f,(high-low)*.5f,{},distance});
+        };
+        publish(hedges,scrub,480.f);
+        publish(fringe,grass,134.f);
+    }
+}
+
 // Secondary public-space furniture follows the actual curb and uses the
 // existing pedestrian access, collision and service-entrance reservations.
 namespace {
@@ -734,8 +904,14 @@ void downtownTrees(Art& a,const CityLayout& city) {
         const bool avenue=road.kind==StreetKind::Avenue;
         const auto mid=road.at(road.length*.5f);
         const bool quay=avenue && !road.airportAccess && !road.outskirts && city.waterDistance(mid.x,mid.z)<110.f;
-        const bool downtown=quay || city.urbanDensity(mid)>(avenue?.51f:.76f);
+        const float density=city.urbanDensity(mid);
+        const bool downtown=quay || density>(avenue?.51f:.76f);
         if (!downtown || road.kind==StreetKind::Bridge || road.kind==StreetKind::Orchard || road.sidewalk<3.15f) continue;
+        // A whole frontage shares a species. Reuse existing tree wells
+        // and the batched palm canopy instead of adding another prop row.
+        const bool boulevard=avenue && !road.airportAccess && !road.outskirts && !road.rampDirection &&
+            road.sidewalk>=3.80f && density>.57f &&
+            random01(road.junctions[0]*473u+road.junctions[1]*3529u)<.42f;
         const float first=city.junctions()[road.junctions[0]].radius+10.8f;
         const float last=road.length-city.junctions()[road.junctions[1]].radius-9.5f;
         for (float side:{-1.f,1.f}) {
@@ -770,7 +946,8 @@ void downtownTrees(Art& a,const CityLayout& city) {
                 const auto root=center+V3{0,.091f,0};
                 const float coast=city.waterDistance(center.x,center.z);
                 const bool coastalAvenue=avenue && coast<118.f && pattern%4u!=0u;
-                if (!coastalAvenue || !coastalPalm(a,root,height,pattern))
+                const float palmHeight=rf::mix(6.9f,quay?9.8f:8.7f,random01(pattern+501u));
+                if (!(coastalAvenue || boulevard) || !coastalPalm(a,root,palmHeight,pattern))
                     tree(a,root,height,random01(pattern+73u));
                 for (float sideOfTree:{-1.f,1.f}) {
                     const V3 stake=center+along*(sideOfTree*.41f);

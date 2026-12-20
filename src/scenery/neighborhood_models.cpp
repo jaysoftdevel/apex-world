@@ -28,7 +28,153 @@ void buildRearWing(Art& a,float w,float d,const BuildingDesign& design,unsigned 
     }
 }
 
-void neighborhoodBuilding(Art& a,float width,float depth,const BuildingDesign& design,unsigned seed,bool compact) {
+// The solid details below live in shared, indexed prototype meshes. Only
+// suite colours and the atlas coordinates are expanded into the street tile.
+// Keep the lower shell solid behind every reveal for conservative occlusion.
+void infillElevation(MeshBuilder& windows,MeshBuilder& stone,MeshBuilder& metal,
+                     const Mesh& unit,const BuildingDesign& design,const InfillEnvelope& form) {
+    using Shape=InfillEnvelope;
+    constexpr Color shadow{.18f,.22f,.24f,1},rail{.31f,.42f,.47f,1},rim{.83f,.89f,.91f,1};
+    constexpr Color pale{1.18f,1.10f,.94f,1},clay{1.14f,.63f,.39f,1},brass{1.21f,.91f,.58f,1};
+    const bool loggia=form.style==Shape::Loggia,screen=form.style==Shape::BriseSoleil;
+    const bool ribbon=form.style==Shape::Ribbon;
+    const auto trim=design.family==FacadeFamily::Glass?brass:rim;
+    const auto tier=[&](V3 origin,float width,float depth,int floor,int levels) {
+        const float foot=BuildingDesign::base+float(floor)*infillFloor;
+        const float height=float(levels)*infillFloor;
+        const float head=foot+height;
+        const bool recessed=floor>0;
+        const float apron=form.apron(recessed);
+        const auto slab=[&](MeshBuilder& out,float y,float h,float extra,Color tone) {
+            out.box(unit,origin+V3{0,y,0},{width+2.f*extra,h,depth+2.f*extra},tone);
+        };
+        // Offset fascia, shadow reveal, coping. Projecting courses extend
+        // around the corner as one element rather than intersecting strips.
+        slab(stone,head+.082f,.30f,apron+.075f,screen?clay:pale);
+        slab(metal,head-.146f,.158f,apron+.008f,shadow);
+        slab(metal,head+.25f,.065f,apron+.11f,rim);
+        for (int level=1;level<levels;++level) {
+            const float y=foot+infillFloor*float(level);
+            if (ribbon || loggia || level==1) {
+                slab(stone,y-.018f,ribbon?.37f:.225f,apron,pale);
+                slab(metal,y-(ribbon?.24f:.17f),.104f,apron-.035f,shadow);
+            } else if (screen || level%2==0) {
+                slab(metal,y,.16f,apron*.82f,screen?rail:trim);
+            }
+        }
+        for (unsigned side=0;side<4u;++side) {
+            const float sign=side%2u==0u?1.f:-1.f;
+            const bool front=side<2u;
+            const V3 normal=front?V3{0,0,sign}:V3{sign,0,0};
+            const auto across=rf::cross(V3{0,1,0},normal);
+            const float span=front?width:depth;
+            const auto face=origin+normal*((front?depth:width)*.5f);
+            const auto at=[&](float x,float y,float z) { return face+across*x+V3{0,y,0}+normal*z; };
+            const auto block=[&](MeshBuilder& out,float x,float y,float z,float w,float h,float d,Color tone) {
+                out.box(unit,at(x,y,z),front?V3{w,h,d}:V3{d,h,w},tone);
+            };
+            // Align piers to the actual atlas boundaries. A fascia's
+            // contact shadow is baked into the top of each window bay so
+            // it remains visible beyond the last directional shadow cascade.
+            const int bays=recessed?3:screen?6:4;
+            const float step=span/float(bays);
+            const int suiteWidth=screen?2:loggia?1:2;
+            for (int level=0;level<levels;++level) {
+                const float y=foot+float(level)*infillFloor;
+                const auto sill=colored(Color{},recessed?.85f:rf::mix(.63f,1.f,float(level)/float(levels)));
+                const auto lintel=colored(sill,loggia?.48f:ribbon?.56f:screen?.74f:.69f);
+                for (int bay=0;bay<bays;bay+=suiteWidth) {
+                    const float u=float(bay),v=float(std::min(bay+suiteWidth,bays));
+                    const float x=-span*.5f+step*u,right=-span*.5f+step*v;
+                    windows.smoothQuad({at(x,y,0),normal,sill,u,0},{at(right,y,0),normal,sill,v,0},
+                        {at(right,y+infillFloor,0),normal,lintel,v,1},{at(x,y+infillFloor,0),normal,lintel,u,1});
+                }
+                if (!recessed && level>0 && loggia) {
+                    // Deep paired balconies with offset returns, dark inset
+                    // balustrade glass, bright rails and dividing posts.
+                    const float center=(side%2u==0u?-.5f:.5f)*step;
+                    const float half=step*1.41f;
+                    block(stone,center,y,.38f,half*2.f+.14f,.245f,.87f,pale);
+                    block(metal,center,y+.506f,.737f,half*2.f,.76f,.057f,
+                        level%3==0?rail:Color{.55f,.76f,.74f,1});
+                    block(metal,center,y+1.016f,.74f,half*2.f+.09f,.074f,.095f,rim);
+                    for (int k=0;k<4;++k) {
+                        const float x=center+half*(float(k)*2.f/3.f-1.f);
+                        block(metal,x,y+.55f,.78f,.069f,.94f,.066f,shadow);
+                        if (k==0 || k==3) block(metal,x,y+.57f,.352f,.075f,.87f,.71f,rail);
+                    }
+                }
+            }
+            if (recessed) {
+                for (int k=0;k<=bays;++k)
+                    block(metal,step*float(k)-span*.5f,foot+height*.5f,.14f,.115f,height,.318f,trim);
+                continue;
+            }
+            const float start=foot+infillFloor;
+            const float rise=head-start;
+            const float mid=start+.5f*rise;
+            // Keep the ground-floor storefront and independently dressed
+            // approach open. Vertical elements spring from the first slab.
+            if (screen) {
+                for (int k=0;k<=bays;++k) {
+                    const float x=step*float(k)-span*.5f;
+                    const bool deep=k%3==0;
+                    block(metal,x,mid,.193f,deep?.235f:.097f,rise,deep?.518f:.425f,deep?trim:rim);
+                }
+                const float spine=step*(front?1.5f:-1.5f);
+                block(stone,spine,mid,.219f,step-.16f,rise+.16f,.47f,clay);
+                for (int k=-1;k<=1;++k)
+                    block(metal,spine+float(k)*.35f,mid,.46f,.11f,rise-.11f,.144f,brass);
+            } else if (ribbon) {
+                const float x=(front?1.f:-1.f)*span*.31f;
+                block(metal,x,mid,.084f,step*.91f,rise,.232f,rail);
+                for (int level=1;level<levels;++level) {
+                    const float y=foot+infillFloor*float(level)+infillFloor*.54f;
+                    for (int l=-1;l<=1;++l)
+                        block(metal,x,y+.23f*float(l),.276f,step*.79f,.103f,.21f,trim);
+                }
+            } else {
+                for (int k=0;k<=bays;++k) {
+                    const float x=step*float(k)-span*.5f;
+                    if (loggia && k!=0 && k!=bays) continue;
+                    const bool wide=k==1 || k==bays;
+                    block(stone,x,mid,.187f,wide?.51f:.273f,rise+.17f,.481f,pale);
+                    if (wide) block(metal,x,mid,.436f,.16f,rise,.07f,loggia?trim:rail);
+                }
+                if (!loggia) {
+                    const float x=(front?-1.f:1.f)*step*.5f;
+                    block(stone,x,mid,.229f,step-.34f,rise,.534f,clay);
+                    block(metal,x,mid,.51f,step*.45f,rise,.069f,shadow);
+                    for (int level=1;level<levels;++level)
+                        block(metal,x,foot+float(level)*infillFloor+.08f,.557f,step*.55f,.186f,.123f,trim);
+                }
+            }
+        }
+    };
+    tier({},infillWidth,infillDepth,0,form.lower);
+    if (form.lower<design.floors)
+        tier(form.offset,form.width,form.depth,form.lower,design.floors-form.lower);
+    // Mechanical penthouse with weather cap and louvred intake. The longest
+    // side faces vary by profile instead of being identical small roof boxes.
+    const auto cap=form.head+V3{0,form.size.y*.5f,0};
+    stone.box(unit,form.head,form.size,screen?clay:rim);
+    metal.box(unit,cap,{form.size.x+.23f,.16f,form.size.z+.23f},rail);
+    for (float sign:{-1.f,1.f}) {
+        const V3 grille=form.head+V3{0,.10f,sign*(form.size.z*.5f+.027f)};
+        const float w=form.size.x*.81f,h=form.size.y*.54f;
+        metal.box(unit,grille,{w,h,.078f},shadow);
+        for (int row=-1;row<=1;++row)
+            metal.box(unit,grille+V3{0,h*.27f*float(row),sign*.064f},{w,.069f,.099f},rim);
+    }
+    if (screen || loggia) {
+        const V3 mast=cap+V3{form.size.x*.28f,0,0};
+        metal.box(unit,mast+V3{0,.18f,0},{.43f,.34f,.45f},shadow);
+        metal.box(unit,mast+V3{0,1.16f,0},{.078f,2.24f,.078f},rim);
+        metal.box(unit,mast+V3{-.19f,1.87f,0},{.52f,.075f,.069f},rail);
+    }
+}
+
+void neighborhoodBuilding(Art& a,float width,float depth,const BuildingDesign& design,unsigned seed,bool compact,unsigned style) {
     const auto kind=design.kind;
     const bool home=kind==BuildingKind::House;
     const bool industrial=kind==BuildingKind::Workshop;
@@ -43,6 +189,17 @@ void neighborhoodBuilding(Art& a,float width,float depth,const BuildingDesign& d
     a.cube(BuildingPlinth,{0,(base-design.foundation)*.5f,0},
         {width+.08f,base+design.foundation,depth+.08f},colored(coat,.75f));
     a.obstacle({0,(height-design.foundation)*.5f,0},{width,height+design.foundation,depth});
+    if (infillMidrise(design)) {
+        const InfillEnvelope form(design,style,width,depth);
+        infillElevation(a.bucket[Facade],a.bucket[BuildingPlinth],a.bucket[TowerBand],a.box,design,form);
+        a.obstacle(form.head,form.size);
+        for (const V3 normal:{V3{0,0,1},V3{0,0,-1},V3{1,0,0},V3{-1,0,0}}) {
+            const auto across=rf::cross(V3{0,1,0},normal)*(normal.z!=0.f?width:depth);
+            const auto corner=normal*((normal.z!=0.f?depth:width)*.5f)+V3{0,base,0}-across*.5f;
+            a.art.opaqueFacades.push_back({corner,across,{0,form.shoulder-base,0},normal});
+        }
+        return;
+    }
     for (unsigned side=0;side<4u;++side) {
         const float sign=side%2u==0u?1.f:-1.f;
         const V3 normal=side<2u?V3{0,0,sign}:V3{sign,0,0};

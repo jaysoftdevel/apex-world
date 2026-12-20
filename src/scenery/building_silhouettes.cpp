@@ -1,4 +1,5 @@
 #include "architecture.hpp"
+#include "building_infill.hpp"
 #include "parcels.hpp"
 #include "skyline_windows.hpp"
 #include "tower_massing.hpp"
@@ -8,19 +9,30 @@ namespace {
 
 float windowShape(float x,float y,unsigned room) {
     const unsigned floor=room/skylineWindowCells;
-    const float width=rf::mix(.56f,.86f,random01(room+1273u));
-    const float height=rf::mix(.43f,.73f,random01(floor+2777u));
+    // Keep architectural proportions consistent across an office floor.
+    // Variation comes from tenants and blinds rather than random bay widths.
+    const unsigned column=room%skylineWindowCells;
+    // The west half of the same atlas represents continuous curtain walls.
+    // The east half has paired openings, inset piers and narrower punched bays.
+    // Colour and illumination share this footprint through the mip chain.
+    const bool curtain=column<skylineWindowCells/2;
+    const bool ribbon=floor/4u%2u==0u;
+    const bool pier=column%4u==3u;
+    const float width=curtain?(pier?.81f:.98f):ribbon?(pier?.57f:.86f):.53f;
+    const float height=curtain?(ribbon?.64f:.85f):ribbon?.49f:.72f;
     const float center=rf::mix(.46f,.55f,random01(floor+281u));
     const float horizontal=width*.50f-std::abs(x-.50f);
     const float vertical=height*.50f-std::abs(y-center);
     return smooth(std::min(horizontal,vertical)*13.f+.5f);
 }
 
-void wallWindows(std::span<gfx::Vertex> vertices,V3 origin,V3 wall,float floorHeight,float spacing,unsigned seed) {
+void wallWindows(std::span<gfx::Vertex> vertices,V3 origin,V3 wall,float floorHeight,float spacing,
+                 unsigned seed,bool glazed) {
     const float span=rf::length(wall);
     const float bays=std::max(1.f,std::round(span/spacing));
     const float acrossScale=bays/(span*span);
-    const float column=std::floor(random01(seed+157u)*float(skylineWindowCells));
+    constexpr float half=skylineWindowCells*.5f;
+    const float column=(glazed?0.f:half)+std::floor(random01(seed+157u)*std::max(1.f,half+1.f-bays));
     const float row=std::floor(random01(seed+1253u)*float(skylineWindowCells));
     for (auto& vertex:vertices) {
         vertex.u=(column+rf::dot(vertex.p-origin,wall)*acrossScale)/float(skylineWindowCells);
@@ -28,25 +40,36 @@ void wallWindows(std::span<gfx::Vertex> vertices,V3 origin,V3 wall,float floorHe
     }
 }
 
-void boxWindows(Mesh& vertices,const BuildingDesign& design,float width,float depth,unsigned seed) {
-    const float spacing=design.kind==BuildingKind::Workshop?5.4f:3.4f;
+void boxWindows(std::span<gfx::Vertex> vertices,const BuildingDesign& design,float width,float depth,unsigned seed) {
+    const bool glazed=design.family==FacadeFamily::Glass;
+    const float spacing=(design.kind==BuildingKind::Workshop?4.65f:design.kind==BuildingKind::House?3.60f:
+        glazed?3.14f:3.53f)*rf::mix(.86f,1.17f,random01(seed+1321u));
     for (std::size_t first=0;first<vertices.size();first+=3) {
-        auto triangle=std::span(vertices).subspan(first,3);
+        auto triangle=vertices.subspan(first,3);
         const auto normal=triangle.front().n;
         if (std::abs(normal.y)>.5f) {
             clearSkylineWindowUvs(triangle);
-        } else if (std::abs(normal.z)>.5f) {
+            continue;
+        }
+        // Occlusion from the street canyon and neighbouring buildings fades
+        // towards the roof. Interpolate on the four original side faces.
+        for (auto& vertex:triangle) {
+            const float altitude=rf::clamp(vertex.p.y/design.height());
+            vertex.c=colored(vertex.c,rf::mix(glazed?.57f:.67f,1.01f,altitude));
+        }
+        if (std::abs(normal.z)>.5f) {
             wallWindows(triangle,{-width*.5f,0,0},{width,0,0},design.floorHeight,
-                spacing,seed+(normal.z>0.f?1u:223u));
+                spacing,seed+(normal.z>0.f?1u:223u),glazed);
         } else {
             wallWindows(triangle,{0,0,-depth*.5f},{0,0,depth},design.floorHeight,
-                spacing,seed+(normal.x>0.f?631u:947u));
+                spacing,seed+(normal.x>0.f?631u:947u),glazed);
         }
     }
 }
 
 void towerSection(MeshBuilder& mesh,std::span<const TowerCorner> outline,V3 offset,float width,float depth,
-                  float bottom,float top,Color color,float floorHeight=0.f,unsigned seed=0u,bool curved=false) {
+                  float bottom,float top,Color color,float floorHeight=0.f,unsigned seed=0u,bool curved=false,
+                  bool glazed=true) {
     const auto at=[&](std::size_t i,float y) {
         return offset+V3{outline[i].x*width,y,outline[i].z*depth};
     };
@@ -62,12 +85,14 @@ void towerSection(MeshBuilder& mesh,std::span<const TowerCorner> outline,V3 offs
         };
         const auto nl=cornerNormal(side),nr=cornerNormal(next);
         const auto first=mesh.vertices.size();
-        mesh.smoothQuad({left,nl,color,0,0},{right,nr,color,0,0},
-            {at(next,top),nr,color,0,0},{at(side,top),nl,color,0,0});
+        const auto head=colored(color,curved?1.f:rf::mix(.80f,1.05f,random01(seed+unsigned(side)*193u)));
+        const auto shade=colored(head,.72f);
+        mesh.smoothQuad({left,nl,shade,0,0},{right,nr,shade,0,0},
+            {at(next,top),nr,head,0,0},{at(side,top),nl,head,0,0});
         const auto wall=std::span(mesh.vertices).subspan(first);
         if (floorHeight>0.f && !wall.empty())
-            wallWindows(wall,left,right-left,floorHeight,3.0f,
-                seed+unsigned(side)*193u);
+            wallWindows(wall,left,right-left,floorHeight,glazed?3.34f:4.12f,
+                seed+unsigned(side)*193u,glazed);
         mesh.triangle(roof,at(side,top),at(next,top),colored(color,.81f),{0,1,0});
     }
 }
@@ -170,7 +195,7 @@ std::vector<unsigned char> makeSkylineWindowMask() {
                 const float u=(float(x)+.5f)/float(cell),v=(float(y)+.5f)/float(cell);
                 const float reveal=windowShape(u,v,unsigned(row*skylineWindowCells+column));
                 const bool curtain=(seed%5u==0u && u>.57f) || (seed%4u==1u && v>.52f);
-                const float shade=curtain?.35f:rf::mix(.66f,1.f,v);
+                const float shade=curtain?.24f:rf::mix(.61f,1.f,v);
                 for (std::size_t channel=0;channel<color.size();++channel)
                     pixels[pixel+channel]=static_cast<unsigned char>(float(color[channel])*light*reveal*shade);
             }
@@ -185,14 +210,29 @@ std::vector<unsigned char> makeSkylineColorMap() {
     for (int y=0;y<skylineColorEdge;++y) for (int x=0;x<skylineColorEdge;++x) {
         const int u=x%cell,v=y%cell;
         const unsigned room=unsigned(y/cell*skylineWindowCells+x/cell);
+        const unsigned level=room/skylineWindowCells;
         const float relief=random01(room+617u);
+        const float coating=random01(level*17u+(room%skylineWindowCells)/3u+1473u);
         const float glass=windowShape((float(u)+.5f)/float(cell),(float(v)+.5f)/float(cell),room);
-        const float sill=v==0 || (v==cell-1 && room%3u!=0u)?.80f:1.f;
-        const float shade=rf::mix(rf::mix(.92f,1.f,relief)*sill,rf::mix(.63f,.83f,relief)*
-            rf::mix(.90f,1.06f,float(v)/float(cell)),glass);
+        // Encode recessed heads and a narrow mullion directly in the
+        // resident texture. Mip filtering integrates them at a distance.
+        const bool curtain=room%skylineWindowCells<skylineWindowCells/2;
+        const unsigned bay=room%skylineWindowCells;
+        const bool service=level%11u==5u;
+        const float sill=v==0?.58f:v==cell-1?.84f:1.f;
+        const float jamb=(u==0 && bay%4u==0u)?.69f:1.f;
+        const float mullion=(u==cell/2 && level/4u%2u==0u)?.63f:1.f;
+        // A shaded spandrel, overhanging transom and banks of part-closed
+        // blinds survive minification without any extra layers or geometry.
+        const float blind=relief>.66f && v>=3+int(3.f*coating)?1.21f:1.f;
+        const float pane=rf::mix(.43f,.79f,coating)*rf::mix(.80f,1.f,relief)*
+            rf::mix(.74f,1.08f,float(v)/float(cell))*mullion*blind;
+        const float cladding=curtain?(bay%4u==3u?.83f:.65f):.98f;
+        const float shade=rf::mix(cladding*(service?.61f:1.f)*sill*jamb,
+            std::min(pane,service?.39f:.94f),glass);
         const auto pixel=(std::size_t(y)*skylineColorEdge+x)*4u;
-        pixels[pixel]=static_cast<unsigned char>(255.f*shade*(1.f-.17f*glass));
-        pixels[pixel+1u]=static_cast<unsigned char>(255.f*shade*(1.f-.063f*glass));
+        pixels[pixel]=static_cast<unsigned char>(255.f*shade*(1.f-(curtain?.10f:.20f)*glass));
+        pixels[pixel+1u]=static_cast<unsigned char>(255.f*shade*(1.f-.047f*glass));
         pixels[pixel+2u]=static_cast<unsigned char>(255.f*shade);
     }
     return pixels;
@@ -204,10 +244,12 @@ void addBuildingSilhouette(Art& a,const Parcel& plot,const BuildingDesign& desig
     const unsigned facadeSeed=appearance.seed+(wing?17461u:0u);
     const float w=plot.width,d=plot.depth;
     const bool tower=!wing && design.kind==BuildingKind::Tower;
-    const float h=wing?BuildingDesign::base+design.floorHeight*rf::mix(.71f,.91f,random01(seed+4723u)):
+    const bool midrise=!wing && infillMidrise(design);
+    const InfillEnvelope block(design,appearance.seed,w,d);
+    const float h=midrise?block.shoulder:wing?BuildingDesign::base+design.floorHeight*rf::mix(.71f,.91f,random01(seed+4723u)):
         tower?BuildingDesign::base+design.floorHeight*float(towerPodium(design,seed)):design.height();
     const bool glazed=!wing && design.family==FacadeFamily::Glass;
-    const Color coat=colored(appearance.color,glazed?.74f:design.kind==BuildingKind::House?.81f:.72f);
+    const Color coat=colored(appearance.color,glazed?.88f:design.kind==BuildingKind::House?.81f:.70f);
     local.box(a.box,{0,(h-design.foundation)*.5f,0},{w,h+design.foundation,d},coat);
     boxWindows(local.vertices,design,w,d,facadeSeed);
 
@@ -231,13 +273,13 @@ void addBuildingSilhouette(Art& a,const Parcel& plot,const BuildingDesign& desig
         const auto outline=towerOutline(massing);
         const auto sections=towerSections(w,d,design,towerPodium(design,seed),seed);
         const Color glassTint=tint(appearance.color,glazed?
-            Color{.33f,.54f,.665f,1}:Color{.55f,.61f,.63f,1});
+            Color{.52f,.70f,.81f,1}:Color{.57f,.60f,.62f,1});
         for (const auto& section:sections) {
             if (section.floors<=0) continue;
             const float bottom=BuildingDesign::base+float(section.start)*design.floorHeight;
             towerSection(local,outline,section.offset,section.width,section.depth,bottom,
                 bottom+float(section.floors)*design.floorHeight+.38f,glassTint,design.floorHeight,
-                facadeSeed+unsigned(section.start)*2837u,curvedTower(massing));
+                facadeSeed+unsigned(section.start)*2837u,curvedTower(massing),glazed);
         }
         const auto crown=local.vertices.size();
         const auto tip=towerCrown(local,a.box,design,sections.back(),massing,seed,colored(coat,.88f));
@@ -247,25 +289,80 @@ void addBuildingSilhouette(Art& a,const Parcel& plot,const BuildingDesign& desig
         if (tip) a.art.obstructionLights.push_back(rf::transformPoint(basis,*tip+V3{0,.14f,0}));
         // Trace selected cornices around the real footprint, including setbacks
         // and chamfers. One static mesh per cell and colour serves every range.
-        if (design.height()>46.f && random01(seed+2287u)<.39f) {
+        if (design.height()>46.f && random01(seed+2287u)<.52f) {
             const auto& cap=sections.back();
             const auto top=cap.offset+V3{0,design.height(),0};
             const Finish hue=std::array{BlueLamp,Glow,AmberLamp,BlueLamp,MagentaLamp}[seed%5u];
             auto& trim=a.crownLights[{int(std::floor(plot.center.x/320.f)),int(std::floor(plot.center.z/320.f)),hue}];
             const auto corner=[&](TowerCorner p) {
-                return rf::transformPoint(basis,top+V3{p.x*(cap.width+.34f),-.45f,p.z*(cap.depth+.34f)});
+                return rf::transformPoint(basis,top+V3{p.x*(cap.width+.52f),-.25f,p.z*(cap.depth+.52f)});
             };
-            const V3 rise{0,.92f,0};
+            const V3 rise{0,.62f,0};
             for (std::size_t edge=0;edge<outline.size();++edge) {
                 const V3 l=corner(outline[edge]),r=corner(outline[(edge+1u)%outline.size()]);
                 trim.quad(l,r,r+rise,l+rise,{.54f,.56f,.59f,1},rf::normalized(rf::cross(r-l,rise)));
+                if (design.towerStyle==TowerStyle::OpenCrown && cap.floors>=4) {
+                    // Twin light coves on the cap. They stay in the same
+                    // spatial colour batch and survive the skyline LOD swap.
+                    const V3 drop{0,design.floorHeight,0};
+                    const auto h=rise*.42f;
+                    trim.quad(l-drop,r-drop,r-drop+h,l-drop+h,{.41f,.49f,.56f,1},rf::normalized(rf::cross(r-l,rise)));
+                }
             }
         }
         if (massing==TowerMassing::RoundedShoulder) {
             const auto& section=sections.back();
             towerSection(local,outline,section.offset,section.width*roundedCrownWidth,section.depth*roundedCrownDepth,
-                h+roundedCrownBottom,h+roundedCrownTop,glassTint,2.38f,facadeSeed+4193u,true);
+                design.height()+roundedCrownBottom,design.height()+roundedCrownTop,glassTint,2.38f,
+                facadeSeed+4193u,true);
         }
+    } else if (midrise) {
+        if (block.lower<design.floors) {
+            const auto start=local.vertices.size();
+            local.box(a.box,{0,(h+design.height())*.5f,0},
+                {block.width,design.height()-h,block.depth},colored(coat,.85f));
+            auto attic=std::span(local.vertices).subspan(start);
+            boxWindows(attic,design,block.width,block.depth,facadeSeed+961u);
+            for (auto& vertex:attic) vertex.p+=block.offset;
+        }
+        const auto roofStart=local.vertices.size();
+        const bool screen=block.style==InfillEnvelope::BriseSoleil;
+        const Color cap=screen?tint(coat,{1.14f,.63f,.39f,1}):colored(coat,.78f);
+        local.box(a.box,block.head,block.size,cap);
+        // A ribbon around each real shoulder keeps the horizontal profile
+        // visible without resident geometry for each individual balcony.
+        const auto fascia=[&](V3 origin,float width,float depth,float apron,float elevation) {
+            const float ex=apron*w/infillWidth,ez=apron*d/infillDepth;
+            const float y=elevation-.068f*block.scaleY;
+            const V3 up{0,.30f*block.scaleY,0};
+            for (const V3 normal:{V3{0,0,1},V3{0,0,-1},V3{1,0,0},V3{-1,0,0}}) {
+                const auto across=rf::cross(V3{0,1,0},normal)*(normal.z!=0.f?width*.5f+ex:depth*.5f+ez);
+                const auto foot=origin+normal*(normal.z!=0.f?depth*.5f+ez:width*.5f+ex)+V3{0,y,0};
+                local.quad(foot-across,foot+across,foot+across+up,foot-across+up,cap,normal);
+            }
+        };
+        fascia({},w,d,block.apron(false)+.075f,h);
+        if (block.lower<design.floors)
+            fascia(block.offset,block.width,block.depth,block.apron(true)+.075f,design.height());
+        // Retain broad opaque service risers in front of the same bays.
+        // Narrow rails, blades and joints use only the shared near model.
+        if (block.style!=InfillEnvelope::Loggia) {
+            const float start=(BuildingDesign::base+infillFloor)*block.scaleY;
+            const V3 rise{0,h-start,0};
+            const bool ribbon=block.style==InfillEnvelope::Ribbon;
+            const auto ink=ribbon?tint(coat,{.38f,.46f,.49f,1}):tint(coat,{.92f,.59f,.38f,1});
+            for (const V3 normal:{V3{0,0,1},V3{0,0,-1},V3{1,0,0},V3{-1,0,0}}) {
+                const bool front=normal.z!=0.f;
+                const auto across=rf::cross(V3{0,1,0},normal)*(front?w:d);
+                const float dist=front?d:w;
+                const float center=(front?1.f:-1.f)*(screen?.25f:ribbon?.31f:-.125f);
+                const auto foot=normal*dist*(.5f+(ribbon?.20f:.46f)/(front?infillDepth:infillWidth))
+                    +across*center+V3{0,start,0};
+                const auto edge=across*(screen?.076f:.108f);
+                local.quad(foot-edge,foot+edge,foot+edge+rise,foot-edge+rise,ink,normal);
+            }
+        }
+        clearSkylineWindowUvs(std::span(local.vertices).subspan(roofStart));
     } else {
         const auto roofStart=local.vertices.size();
         const RoofPlan roof=wing?RoofPlan{design.kind==BuildingKind::Workshop?RoofForm::Gable:RoofForm::Shed,
@@ -273,14 +370,7 @@ void addBuildingSilhouette(Art& a,const Parcel& plot,const BuildingDesign& desig
         if (slopedRoof(roof)) {
             buildSlopedRoof(a,w,d,h,Roof,coat,seed,roof,false,&local);
         } else {
-            const bool terrace=roof.form==RoofForm::Terrace;
-            const float width=w*rf::mix(.29f,terrace?.60f:.43f,random01(seed+1271u));
-            const float depth=d*rf::mix(.28f,terrace?.53f:.41f,random01(seed+1831u));
-            const float rise=terrace?rf::mix(2.46f,3.52f,random01(seed+137u)):
-                rf::mix(1.11f,1.96f,random01(seed+137u));
-            local.box(a.box,{(w-width)*roof.offset,h+rise*.5f,
-                (d-depth)*(terrace?-.34f:rf::mix(-.30f,.24f,random01(seed+2491u)))},
-                {width,rise,depth},colored(coat,.83f));
+            roofPavilion(local,nullptr,w,d,h,coat,{.67f,.72f,.73f,1},seed,roof);
         }
         clearSkylineWindowUvs(std::span(local.vertices).subspan(roofStart));
     }

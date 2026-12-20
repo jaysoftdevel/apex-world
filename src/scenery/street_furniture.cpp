@@ -164,7 +164,12 @@ void lightSidewalks(Art& a,const CityLayout& city) {
     const auto first=a.art.batches.size();
     a.cyl(CastIron,{0,.12f,0},{.21f,.24f,.21f});
     a.cyl(CastIron,{0,1.56f,0},{.098f,3.12f,.098f});
+    constexpr Color powder{.43f,.52f,.55f,1};
+    a.cyl(CastIron,{0,.278f,0},{.154f,.079f,.154f},powder);
+    a.cyl(CastIron,{0,3.024f,0},{.136f,.147f,.136f},powder);
+    a.beam(CastIron,{0,2.857f,0},{0,3.17f,.128f},.046f,.041f,powder);
     a.rounded(CastIron,lens+V3{0,.064f,-.13f},{.25f,.095f,.63f});
+    a.cube(CastIron,lens+V3{0,.114f,-.136f},{.21f,.031f,.527f},powder);
     a.cube(WarmDiffuser,lens+V3{0,.013f,0},{.19f,.021f,.34f});
     a.flushRoadside(~0u);
     std::vector<StaticBatch> model(a.art.batches.begin()+first,a.art.batches.end());
@@ -386,12 +391,30 @@ void sidewalkFurniture(Art& a,const CityLayout& city) {
             a.cyl(Vermilion,at+V3{0,.29f,0},{.228f,.57f,.228f},{.89f,.70f,.59f,1});
             a.cyl(CastIron,at+V3{0,.045f,0},{.292f,.081f,.291f});
             a.rounded(Vermilion,at+V3{0,.58f,0},{.249f,.139f,.249f},{.94f,.79f,.62f,1},yaw);
-            a.beam(CastIron,at-front*.167f+V3{0,.40f,0},at+front*.213f+V3{0,.40f,0},.103f,.107f);
+            const auto right=rf::cross({0,1,0},front);
+            a.cyl(Vermilion,at+V3{0,.495f,0},{.273f,.044f,.273f});
+            a.cyl(CastIron,at+V3{0,.66f,0},{.061f,.063f,.061f});
+            const auto barrel=at+V3{0,.345f,0};
+            a.beam(Vermilion,barrel-front*.071f,barrel+front*.149f,.161f,.159f);
+            a.beam(CastIron,barrel+front*.142f,barrel+front*.193f,.133f,.133f);
+            for (float flank:{-1.f,1.f}) {
+                const auto outlet=barrel+V3{0,.065f,0};
+                a.beam(Vermilion,outlet+right*(flank*.065f),outlet+right*(flank*.16f),.10f,.10f);
+                a.beam(CastIron,outlet+right*(flank*.151f),outlet+right*(flank*.19f),.113f,.113f);
+            }
             a.obstacle(at+V3{0,.31f,0},{.38f,.62f,.38f},yaw);
         } else if (i%6u==2u) {
             a.rounded(PressedSteel,at+V3{0,.50f,0},{.595f,.954f,.411f},{.66f,.80f,.67f,1},yaw);
             a.cube(Charcoal,at+front*.218f+V3{0,.63f,0},{.257f,.019f,.032f},{.56f,.65f,.56f,1},yaw);
             a.cube(Galvanized,at+V3{0,.055f,0},{.653f,.092f,.459f},{.70f,.71f,.66f,1},yaw);
+            const auto face=at+front*.212f;
+            const auto across=rf::cross({0,1,0},front);
+            a.cube(Galvanized,at+V3{0,.972f,0},{.636f,.049f,.456f},{.63f,.68f,.65f,1},yaw);
+            a.cube(PressedSteel,face+V3{0,.364f,0},{.459f,.459f,.026f},{.59f,.69f,.57f,1},yaw);
+            a.cube(Charcoal,face+across*.147f+V3{0,.413f,0},{.026f,.111f,.052f},{.67f,.72f,.70f,1},yaw);
+            for (unsigned vent=0;vent<5u;++vent)
+                a.cube(PressedSteel,face+V3{0,.71f+float(vent)*.041f,0},
+                    {.381f,.024f,.038f},{.38f,.46f,.38f,1},yaw);
             a.obstacle(at+V3{0,.48f,0},{.60f,.96f,.42f},yaw);
         } else {
             const auto right=rf::cross({0,1,0},front);

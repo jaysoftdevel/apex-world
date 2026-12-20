@@ -2,6 +2,25 @@
 
 namespace relay::scenery {
 
+// Cast-in road stud with an inclined retroreflective face toward traffic.
+// The foot is buried, so there is no coplanar bottom face or separate light.
+void laneStud(MeshBuilder& mesh,V3 center,V3 tangent,V3 normal,Color lens,bool bidirectional) {
+    const auto side=rf::normalized(rf::cross(normal,tangent));
+    const auto along=rf::normalized(rf::cross(side,normal));
+    const auto base=center-normal*.006f,top=center+normal*.037f;
+    const auto left=side*.076f,lip=side*.058f;
+    constexpr Color casing{.35f,.38f,.37f,1},cap{.72f,.73f,.68f,1};
+    for (float end:{-1.f,1.f}) {
+        const auto offset=along*(end*.071f),rim=along*(end*.034f);
+        mesh.quad(base+offset-left,base+offset+left,top+rim+lip,top+rim-lip,
+            end<0 || bidirectional?lens:casing,offset);
+        const auto low=base+left*end,high=top+lip*end;
+        mesh.quad(low-offset,low+offset,high+rim,high-rim,casing,left*end);
+    }
+    const auto rim=along*.034f;
+    mesh.quad(top-lip-rim,top+lip-rim,top+lip+rim,top-lip+rim,cap,normal);
+}
+
 void stockCrate(Art& a,V3 base,float yaw,float size,Finish finish) {
     const V3 up{0,1,0},forward{std::sin(yaw),0,std::cos(yaw)},right{forward.z,0,-forward.x};
     const Color side{.82f,.72f,.55f,1};

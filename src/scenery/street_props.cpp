@@ -272,9 +272,25 @@ StreetLampMeshes streetLampMeshes(Art& art) {
             }
         };
         art.rounded(Cement,{0,.11f,0},{.42f,.24f,.43f},{.69f,.69f,.64f,1});
-        art.beam(WeatheredMetal,{},post-V3{0,.38f,0},.122f,.127f,{.55f,.61f,.63f,1});
-        const std::array arm{post-V3{0,.42f,0},post+V3{0,.04f,0}-across*.16f,
-            head+across*.38f+V3{0,.11f,0},head};
+        constexpr V3 up{0,1,0};
+        constexpr Color powder{.55f,.61f,.63f,1},zinc{.72f,.77f,.76f,1};
+        // These four mast variants are shared by every district. A folded
+        // tapered pole catches a narrow specular line as the camera passes.
+        auto& mast=art.bucket[WeatheredMetal];
+        for (unsigned i=0;i<10u;++i) {
+            const auto spoke=[](unsigned n) {
+                const float a=float(n%10u)*(2.f*rf::pi/10.f);
+                return V3{std::sin(a),0,std::cos(a)};
+            };
+            const auto a=spoke(i),b=spoke(i+1u);
+            const auto tip=post-up*.41f;
+            mast.quad(up*.232f+a*.102f,up*.232f+b*.102f,tip+b*.049f,tip+a*.049f,powder,a+b);
+        }
+        art.cyl(WeatheredMetal,up*.254f,{.316f,.068f,.316f},colored(powder,.73f));
+        art.cyl(Charcoal,up*.322f,{.238f,.116f,.238f},zinc);
+        art.cyl(WeatheredMetal,post-up*.438f,{.125f,.177f,.125f},zinc);
+        const std::array arm{post-up*.44f,post-up*.253f-across*.041f,post-up*.112f-across*.137f,
+            post-across*.342f,head+across*.40f+up*.04f,head};
         art.pipe(WeatheredMetal,arm,.046f,{.63f,.69f,.71f,1});
         art.rounded(Charcoal,head,{.38f,.135f,housingLength},{.67f,.72f,.74f,1});
         art.rounded(WeatheredMetal,head+V3{0,-.071f,0},{.337f,.038f,housingLength*.92f},{.69f,.72f,.69f,1});
@@ -286,10 +302,14 @@ StreetLampMeshes streetLampMeshes(Art& art) {
         for (float alignment:{-.27f,0.f,.27f})
             art.cube(Charcoal,head+tangent*(alignment*housingLength)-V3{0,.108f,0},{.258f,.012f,.014f},
                 {.70f,.72f,.72f,1});
-        const auto hatch=across*.068f+V3{0,1.02f,0};
-        art.cube(WeatheredMetal,hatch,{.019f,.31f,.086f},{.66f,.63f,.58f,1});
-        art.cube(CastIron,hatch+across*.012f+V3{0,.097f,0},{.014f,.027f,.041f},{.74f,.76f,.78f,1});
-        art.beam(WeatheredMetal,post-V3{0,.41f,0},post-across*.56f,.048f,.052f,{.58f,.62f,.64f,1});
+        for (float x:{-.109f,.109f}) for (float z:{-.109f,.109f})
+            art.cyl(CastIron,{x,.279f,z},{.039f,.048f,.039f},zinc);
+        const auto hatch=across*.095f+up*1.02f;
+        art.rounded(WeatheredMetal,hatch,{.025f,.384f,.114f},colored(powder,.78f));
+        art.cube(WeatheredMetal,hatch+across*.012f,{.011f,.34f,.096f},zinc);
+        for (float y:{-.13f,.13f})
+            art.cube(CastIron,hatch+across*.019f+up*y,{.015f,.024f,.027f},zinc);
+        art.beam(WeatheredMetal,post-up*.67f,post-across*.72f+up*.082f,.043f,.044f,powder);
         uploadParts(SceneryLayer::ArchitectureDetail);
         auto& model=models[unsigned(broad)*2u+unsigned(side>0.f)];
         model.assign(art.art.batches.begin()+first,art.art.batches.end());
