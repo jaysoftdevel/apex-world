@@ -44,13 +44,17 @@ MixSample materialSample(PavingMix mix,float u,float v,float grit) {
     const float pore=smooth((tileNoise(u,v,271,249,371u)-.72f)*4.5f);
     if (asphalt) {
         const float chip=mineral.cover*(.86f+.28f*fines);
-        const float value=72.f+18.f*grit+21.f*sand+12.f*fines-23.f*pore+
-            chip*(mineral.mineral*66.f-16.f);
-        const float warmth=mineral.tilt*chip*17.f;
-        const float h=.00108f*chip-.00089f*pore+.00062f*sand+.00038f*grit+.00039f*fines;
-        return {{value-2.f+warmth,value,value+2.f-warmth},h,
-            .855f-.19f*chip+.109f*sand+.094f*pore,.978f-.29f*pore-.042f*(1.f-chip),
-            .77f+.19f*fines-.24f*chip+.16f*pore};
+        // Keep contrast in resolvable pieces of stone. Bright exposed
+        // faces shed water and polish more than the surrounding binder.
+        // Avoid uncorrelated white flecks on the finest mip.
+        const float polish=chip*(.30f+.70f*mineral.mineral);
+        const float value=73.f+4.f*grit+13.f*sand+17.f*fines-29.f*pore+
+            chip*(mineral.mineral*68.f-15.f);
+        const float warmth=mineral.tilt*chip*23.f+fines*4.f;
+        const float h=.00124f*chip-.00104f*pore+.00048f*sand+.00011f*grit+.00048f*fines;
+        return {{value+1.f+warmth,value,value-1.f-warmth},h,
+            .868f-.291f*polish+.095f*sand+.113f*pore,.978f-.35f*pore-.049f*(1.f-chip),
+            .77f+.235f*fines-.295f*chip+.19f*pore};
     }
 
     // Cast concrete has pinholes and form streaks. Sidewalk slabs have a
@@ -111,17 +115,22 @@ SurfaceMaps stagePaving(Art& art,PavingMix mix) {
     const int edge=std::min(art.textureSourceLimit,mix==PavingMix::Asphalt?2048:1024);
     auto maps=makePavingMaps(mix,edge,art.loadHeartbeat);
     const int resident=std::min(edge,mix==PavingMix::Asphalt?512:128);
-    const auto upload=[&](jsd::Image& image,SurfaceMapChannel layer) {
+    const auto stage=[&](auto submit) {
         if (art.loadHeartbeat) art.loadHeartbeat();
-        auto id=art.uploadToRenderer([&](auto& renderer) {
-            if (layer==SurfaceMapChannel::Normal)
-                return renderer.stageTexture(edge,edge,image.rgba,false,gfx::TextureBlocks::BC5Normal,resident);
-            return stageSurfaceMap(renderer,std::move(image),layer,resident);
-        });
+        const auto id=art.uploadToRenderer(submit);
         art.art.preparedTextures.push_back(id);
         return id;
     };
-    return {upload(maps.color,SurfaceMapChannel::Albedo),upload(maps.normal,SurfaceMapChannel::Normal),
-        upload(maps.orm,SurfaceMapChannel::Orm)};
+    const auto color=stage([&](auto& renderer) {
+        return stageSurfaceMap(renderer,std::move(maps.color),SurfaceMapChannel::Albedo,resident);
+    });
+    auto mips=prepareSurfaceRelief(std::move(maps.normal),std::move(maps.orm));
+    const auto normal=stage([&](auto& renderer) {
+        return renderer.stageTextureMips(edge,edge,std::move(mips.normal),false,gfx::TextureBlocks::BC5Normal,resident);
+    });
+    const auto orm=stage([&](auto& renderer) {
+        return renderer.stageTextureMips(edge,edge,std::move(mips.orm),false,false,resident);
+    });
+    return {color,normal,orm};
 }
 }

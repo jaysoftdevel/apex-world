@@ -7,9 +7,10 @@ namespace relay::scenery {
 namespace {
 
 float windowShape(float x,float y,unsigned room) {
-    const float width=rf::mix(.47f,.84f,random01(room+1273u));
-    const float height=rf::mix(.33f,.71f,random01(room+2777u));
-    const float center=rf::mix(.44f,.56f,random01(room+281u));
+    const unsigned floor=room/skylineWindowCells;
+    const float width=rf::mix(.56f,.86f,random01(room+1273u));
+    const float height=rf::mix(.43f,.73f,random01(floor+2777u));
+    const float center=rf::mix(.46f,.55f,random01(floor+281u));
     const float horizontal=width*.50f-std::abs(x-.50f);
     const float vertical=height*.50f-std::abs(y-center);
     return smooth(std::min(horizontal,vertical)*13.f+.5f);
@@ -71,12 +72,12 @@ void towerSection(MeshBuilder& mesh,std::span<const TowerCorner> outline,V3 offs
     }
 }
 
-void towerCrown(MeshBuilder& mesh,const Mesh& unit,const BuildingDesign& design,const TowerSection& crown,
-                TowerMassing massing,unsigned seed,Color color) {
+std::optional<V3> towerCrown(MeshBuilder& mesh,const Mesh& unit,const BuildingDesign& design,
+                             const TowerSection& crown,TowerMassing massing,unsigned seed,Color color) {
     const auto summit=crown.offset+V3{0,design.height(),0};
     const float w=crown.width/.75f,d=crown.depth/.75f;
     mesh.box(unit,summit+V3{0,1.35f,0},{w*.37f,2.10f,d*.38f},color);
-    if (massing==TowerMassing::RoundedShoulder) return;
+    if (massing==TowerMassing::RoundedShoulder) return std::nullopt;
     if (sweptRoof(massing)) {
         const auto points=towerOutline(massing);
         const auto at=[&](TowerCorner q,float y){return summit+V3{q.x*crown.width*.92f,y,q.z*crown.depth*.92f};};
@@ -115,6 +116,7 @@ void towerCrown(MeshBuilder& mesh,const Mesh& unit,const BuildingDesign& design,
             const auto left=corners[side],right=corners[(side+1u)%corners.size()];
             mesh.triangle(left,right,peak,color,rf::cross(right-left,V3{0,1,0}));
         }
+        return peak;
     } else if (massing==TowerMassing::Lantern) {
         towerSection(mesh,towerOutline(massing),summit,crown.width*.80f,crown.depth*.80f,2.40f,7.15f,color);
     } else if (design.towerStyle==TowerStyle::OpenCrown) {
@@ -135,34 +137,42 @@ void towerCrown(MeshBuilder& mesh,const Mesh& unit,const BuildingDesign& design,
         }
         const float mast=rf::mix(5.2f,14.f,random01(seed+1967u));
         mesh.box(unit,summit+V3{0,(2.1f+mast)*.5f,0},{.20f,mast-2.1f,.20f},color);
+        return summit+V3{0,mast,0};
     }
+    return std::nullopt;
 }
 
 } // namespace
 
 std::vector<unsigned char> makeSkylineWindowMask() {
     constexpr std::array<std::array<unsigned char,3>,4> colors{{
-        {255,186,114},{242,219,171},{173,207,242},{250,232,207}
+        {255,148,65},{254,213,147},{124,184,255},{217,240,255}
     }};
     constexpr int edge=skylineWindowMaskEdge;
     constexpr int cell=skylineWindowCellPixels;
     std::vector<unsigned char> pixels(std::size_t(edge)*edge*4u);
     for (std::size_t alpha=3;alpha<pixels.size();alpha+=4) pixels[alpha]=255;
     for (int row=0;row<skylineWindowCells;++row) {
-        const float occupied=rf::mix(.27f,.73f,random01(unsigned(row)+2207u));
+        // Light adjacent bays as suites. Dark service floors and occupied
+        // offices remain legible as distinct groups even at coarse mips.
+        const float occupied=row%11==5?.055f:rf::mix(.15f,.59f,random01(unsigned(row)+2207u));
+        const int run=2+int(random01(unsigned(row)+1831u)*4.f);
         for (int column=0;column<skylineWindowCells;++column) {
             const unsigned seed=unsigned(row*skylineWindowCells+column)+9767u;
-            if (random01(seed)>occupied) continue;
-            const auto& color=colors[unsigned(random01(seed+43u)*float(colors.size()))];
-            const float light=rf::mix(.52f,1.f,random01(seed+8011u));
+            if ((row==0 || row==skylineWindowCells-1) && (column==0 || column==skylineWindowCells-1)) continue;
+            const unsigned suite=unsigned(row*83+(column+row%run)/run)+16543u;
+            const bool lit=random01(suite)<occupied;
+            if (random01(seed)>(lit?.91f:.055f)) continue;
+            const auto& color=colors[(suite+unsigned(row)*17u)%colors.size()];
+            const float light=rf::mix(.33f,1.f,random01(suite+8011u))*rf::mix(.74f,1.f,random01(seed+53u));
             for (int y=0;y<cell;++y) for (int x=0;x<cell;++x) {
                 const auto pixel=std::size_t((row*cell+y)*edge+column*cell+x)*4u;
                 const float u=(float(x)+.5f)/float(cell),v=(float(y)+.5f)/float(cell);
                 const float reveal=windowShape(u,v,unsigned(row*skylineWindowCells+column));
                 const bool curtain=(seed%5u==0u && u>.57f) || (seed%4u==1u && v>.52f);
-                const float shade=curtain?.42f:rf::mix(.74f,1.f,v);
+                const float shade=curtain?.35f:rf::mix(.66f,1.f,v);
                 for (std::size_t channel=0;channel<color.size();++channel)
-                pixels[pixel+channel]=static_cast<unsigned char>(float(color[channel])*light*reveal*shade);
+                    pixels[pixel+channel]=static_cast<unsigned char>(float(color[channel])*light*reveal*shade);
             }
         }
     }
@@ -177,12 +187,12 @@ std::vector<unsigned char> makeSkylineColorMap() {
         const unsigned room=unsigned(y/cell*skylineWindowCells+x/cell);
         const float relief=random01(room+617u);
         const float glass=windowShape((float(u)+.5f)/float(cell),(float(v)+.5f)/float(cell),room);
-        const float sill=v==2u || (v==13u && room%3u!=0u)?.86f:1.f;
+        const float sill=v==0 || (v==cell-1 && room%3u!=0u)?.80f:1.f;
         const float shade=rf::mix(rf::mix(.92f,1.f,relief)*sill,rf::mix(.63f,.83f,relief)*
             rf::mix(.90f,1.06f,float(v)/float(cell)),glass);
         const auto pixel=(std::size_t(y)*skylineColorEdge+x)*4u;
-        pixels[pixel]=static_cast<unsigned char>(255.f*shade*(1.f-.08f*glass));
-        pixels[pixel+1u]=static_cast<unsigned char>(255.f*shade*(1.f-.03f*glass));
+        pixels[pixel]=static_cast<unsigned char>(255.f*shade*(1.f-.17f*glass));
+        pixels[pixel+1u]=static_cast<unsigned char>(255.f*shade*(1.f-.063f*glass));
         pixels[pixel+2u]=static_cast<unsigned char>(255.f*shade);
     }
     return pixels;
@@ -230,8 +240,27 @@ void addBuildingSilhouette(Art& a,const Parcel& plot,const BuildingDesign& desig
                 facadeSeed+unsigned(section.start)*2837u,curvedTower(massing));
         }
         const auto crown=local.vertices.size();
-        towerCrown(local,a.box,design,sections.back(),massing,seed,colored(coat,.88f));
+        const auto tip=towerCrown(local,a.box,design,sections.back(),massing,seed,colored(coat,.88f));
         clearSkylineWindowUvs(std::span(local.vertices).subspan(crown));
+        // Anchor an obstruction light to each real mast or wedge peak.
+        // Keep these positions outside both LODs so a swap cannot double them.
+        if (tip) a.art.obstructionLights.push_back(rf::transformPoint(basis,*tip+V3{0,.14f,0}));
+        // Trace selected cornices around the real footprint, including setbacks
+        // and chamfers. One static mesh per cell and colour serves every range.
+        if (design.height()>46.f && random01(seed+2287u)<.39f) {
+            const auto& cap=sections.back();
+            const auto top=cap.offset+V3{0,design.height(),0};
+            const Finish hue=std::array{BlueLamp,Glow,AmberLamp,BlueLamp,MagentaLamp}[seed%5u];
+            auto& trim=a.crownLights[{int(std::floor(plot.center.x/320.f)),int(std::floor(plot.center.z/320.f)),hue}];
+            const auto corner=[&](TowerCorner p) {
+                return rf::transformPoint(basis,top+V3{p.x*(cap.width+.34f),-.45f,p.z*(cap.depth+.34f)});
+            };
+            const V3 rise{0,.92f,0};
+            for (std::size_t edge=0;edge<outline.size();++edge) {
+                const V3 l=corner(outline[edge]),r=corner(outline[(edge+1u)%outline.size()]);
+                trim.quad(l,r,r+rise,l+rise,{.54f,.56f,.59f,1},rf::normalized(rf::cross(r-l,rise)));
+            }
+        }
         if (massing==TowerMassing::RoundedShoulder) {
             const auto& section=sections.back();
             towerSection(local,outline,section.offset,section.width*roundedCrownWidth,section.depth*roundedCrownDepth,

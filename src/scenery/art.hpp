@@ -38,6 +38,8 @@ public:
     std::array<gfx::Material,Count> finish;
     WorldArt art;
     std::map<std::tuple<int,int,SceneryLayer,unsigned,unsigned>,Mesh> clusters;
+    // Per district and lamp finish, shared by both architectural detail levels.
+    std::map<std::tuple<int,int,Finish>,MeshBuilder> crownLights;
     std::map<std::pair<int,int>,std::vector<MapStreetAccess>> streetWalks;
     std::vector<std::vector<gfx::MeshId>> terrainFallbackMeshes;
     std::vector<unsigned> builtTerrainTiles;

@@ -243,6 +243,15 @@ unsigned Art::buildingTile(V3 position) {
 }
 
 void Art::finishBuildingLods() {
+    for (auto& [key,trim]:crownLights) {
+        if (trim.vertices.empty()) continue;
+        const auto [low,high]=limits(trim.vertices);
+        upload(trim.vertices,std::get<2>(key),SceneryLayer::Buildings,low,high,false,~0u);
+        auto& strip=art.batches.back().material;
+        strip.castShadow=strip.castLocalShadow=false;
+        strip.emissive=colored(strip.emissive,1.14f);
+    }
+    crownLights.clear();
     // Building placement flushes its other clusters in small sweeps. Keep the
     // inexpensive façade panels together until all buildings in a cell are known.
     while (!facadeClusters_.empty()) {

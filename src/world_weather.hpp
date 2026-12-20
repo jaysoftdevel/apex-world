@@ -2,6 +2,7 @@
 
 #include "open_world.hpp"
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <random>
 
@@ -23,7 +24,10 @@ struct WeatherFrame {
     // A negative countdown means the conditions were set manually.
     float secondsUntilChange=-1.f;
     unsigned elapsedDays{};
-    int minuteOfDay() const { return std::clamp(int(hours*60.f),0,1439); }
+    int minuteOfDay() const {
+        // A whole minute such as 01:03 can round one float below its boundary.
+        return std::clamp(int(std::nextafter(hours*60.f,1440.f)),0,1439);
+    }
     V3 sunDirection() const;
     V3 moonDirection() const;
     Mat4 starOrientation() const;
@@ -35,6 +39,7 @@ public:
     explicit WorldWeather(uint32_t seed,double startHour=15.2);
     WeatherFrame sample() const;
     void advance(double seconds);
+    void toggleDayNight();
     void write(std::ostream&) const;
     bool read(std::istream&);
 #ifndef NDEBUG
@@ -51,6 +56,7 @@ private:
     double offset_,seconds_{},age_{},length_{};
     Weather previous_=Weather::Clear,current_=Weather::Clear,next_=Weather::Clear;
     float wetness_{};
+    bool halfDayShifted_{}; // A live preview, deliberately excluded from saves.
 #ifndef NDEBUG
     DebugTimeOfDay debugTime_=DebugTimeOfDay::Live;
     std::optional<Weather> debugWeather_;

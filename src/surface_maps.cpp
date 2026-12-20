@@ -32,6 +32,7 @@ std::vector<unsigned char> lowerLevel(std::span<const unsigned char> input,int w
     const int w=std::max(1,width/2),h=std::max(1,height/2);
     std::vector<unsigned char> result(std::size_t(w)*h*4);
     const bool cutout=channel==SurfaceMapChannel::Cutout;
+    const bool packed=channel==SurfaceMapChannel::Orm;
     const auto& srgb=srgbValues();
     for (int y=0;y<h;++y) for (int x=0;x<w;++x) {
         const int left=x*width/w,right=(x+1)*width/w,top=y*height/h,bottom=(y+1)*height/h;
@@ -44,7 +45,7 @@ std::vector<unsigned char> lowerLevel(std::span<const unsigned char> input,int w
             const float sampleWeight=cutout?alpha:1.f;
             for (unsigned c=0;c<3;++c) {
                 const float value=cutout?srgb[pixel[c]]:float(pixel[c])/255.f;
-                total[c]+=!cutout && c==1?value*value:value*sampleWeight;
+                total[c]+=packed && c==1?value*value:value*sampleWeight;
             }
             total[3]+=alpha;
             weight+=sampleWeight;
@@ -52,7 +53,7 @@ std::vector<unsigned char> lowerLevel(std::span<const unsigned char> input,int w
         auto* pixel=result.data()+(std::size_t(y)*w+x)*4u;
         for (unsigned c=0;c<3;++c) {
             const float mean=total[c]/std::max(weight,.00001f);
-            pixel[c]=cutout?srgbByte(mean):surfaceByte(c==1?std::sqrt(mean):mean);
+            pixel[c]=cutout?srgbByte(mean):surfaceByte(packed && c==1?std::sqrt(mean):mean);
         }
         pixel[3]=surfaceByte(total[3]/count);
     }
@@ -154,6 +155,25 @@ void preserveCompressedNormalRoughness(gfx::PreparedMipChain& orm,const gfx::Pre
         }
         edge/=2;
     }
+}
+
+SurfaceReliefMips prepareSurfaceRelief(jsd::Image normal,jsd::Image orm) {
+    // BC5 reconstructs unit normals. Carry the lost slope variance in the
+    // roughness mip at the same scale before the two maps stream separately.
+    const int edge=normal.width;
+    if (edge<=0 || edge>4096 || (edge&(edge-1)) || normal.height!=edge ||
+        orm.width!=edge || orm.height!=edge || normal.rgba.size()!=std::size_t(edge)*edge*4 ||
+        orm.rgba.size()!=normal.rgba.size())
+        throw std::invalid_argument("Surface relief requires matched square power-of-two RGBA maps");
+    SurfaceReliefMips mips;
+    mips.normal.push_back(std::move(normal.rgba));
+    mips.orm.push_back(std::move(orm.rgba));
+    for (int size=edge;size>1;size/=2) {
+        mips.normal.push_back(lowerLevel(mips.normal.back(),size,size,SurfaceMapChannel::Normal));
+        mips.orm.push_back(lowerLevel(mips.orm.back(),size,size,SurfaceMapChannel::Orm));
+    }
+    preserveCompressedNormalRoughness(mips.orm,mips.normal,edge);
+    return mips;
 }
 
 gfx::TextureId stageSurfaceMap(gfx::Renderer& renderer,jsd::Image image,SurfaceMapChannel channel,

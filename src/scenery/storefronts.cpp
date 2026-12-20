@@ -41,16 +41,17 @@ void illuminatedPortico(Art& a,float x,float front,float width,float height,
     const Color trim=colored(mixColor({.67f,.69f,.70f,1},.72f),.88f);
     a.rounded(finish,{x,height,edge-.21f},{span+.24f,.18f,.61f},trim);
     a.cube(Charcoal,{x,height-.097f,edge-.039f},{span,.041f,.12f},{.79f,.75f,.72f,1});
-    a.cube(Glow,{x,height-.124f,edge+.014f},{span*.93f,.034f,.036f},colored(color,.81f));
+    const Finish lamp=std::array{MagentaLamp,AmberLamp,BlueLamp,BlueLamp,AmberLamp}[neighbourhood];
+    a.cube(lamp,{x,height-.124f,edge+.018f},{span*.93f,.059f,.046f},colored(color,.81f));
     for (float side:{-1.f,1.f}) {
         const float left=x+side*(half+.068f);
         a.rounded(finish,{left,height-.48f,front+.23f},{.19f,1.08f,.23f},trim);
-        a.cube(Glow,{left,height-.55f,front+.356f},{.039f,.76f,.023f},colored(color,.65f));
+        a.cube(lamp,{left,height-.55f,front+.356f},{.052f,.76f,.032f},colored(color,.65f));
         if (design%2u==0u)
             a.beam(AnodizedTrim,{left,height-.53f,front+.19f},{left,height-.078f,edge-.09f},.054f,.062f,trim);
     }
-    auto wash=stripLight({x,height-.159f,edge+.008f},{0,-.94f,.34f},{span*.43f,0,0},.081f,
-        span*101.f,13.8f,.42f,1.01f,mixColor({.90f,.83f,.77f,1},.25f));
+    auto wash=stripLight({x,height-.159f,edge+.008f},{0,-.79f,.61f},{span*.43f,0,0},.081f,
+        span*163.f,17.f,.42f,1.01f,mixColor({.90f,.83f,.77f,1},.08f));
     wash.stableDirectLighting=true;
     wash.contactShadowReach=0.f;
     wash.fogScattering=.34f;
@@ -555,10 +556,10 @@ void neighborhoodStorefronts(Art& art,const CityLayout& city) {
             }
         }
         art.flush(SceneryLayer::ArchitectureDetail);
-        const auto light=nightVenue?Color{.56f,.29f,.96f,1}:kind==Pharmacy?Color{.24f,.89f,.96f,1}:
-            kind==Bookshop?Color{.45f,.68f,.99f,1}:gfx::lightColorTemperature(3070.f);
+        const auto light=nightVenue?Color{.97f,.055f,.42f,1}:kind==Pharmacy?Color{.05f,.79f,.96f,1}:
+            kind==Bookshop?Color{.11f,.43f,.99f,1}:gfx::lightColorTemperature(3070.f);
         art.art.lights.push_back(stripLight(at(0.f,2.34f,.72f),front*.77f+V3{0,-1,0},
-            right*(signWidth*.28f),.055f,nightVenue?695.f:564.f,9.7f,.42f,1.06f,light));
+            right*(signWidth*.28f),.055f,nightVenue?985.f:686.f,14.7f,.42f,1.06f,light));
         shops.push_back(plot.center);
         ++districtCount;
         ++art.art.streetBusinessCounts[kind];

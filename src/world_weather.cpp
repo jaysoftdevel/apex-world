@@ -102,6 +102,20 @@ void WorldWeather::updateForecast() {
     next_=selectNextWeather(current_,preview);
 }
 
+void WorldWeather::toggleDayNight() {
+#ifndef NDEBUG
+    // Keep the older fixed time selector in sync if a developer locked the clock.
+    switch (debugTime_) {
+    case DebugTimeOfDay::Dawn: debugTime_=DebugTimeOfDay::Dusk; return;
+    case DebugTimeOfDay::Dusk: debugTime_=DebugTimeOfDay::Dawn; return;
+    case DebugTimeOfDay::Noon: debugTime_=DebugTimeOfDay::Night; return;
+    case DebugTimeOfDay::Night: debugTime_=DebugTimeOfDay::Noon; return;
+    default: break;
+    }
+#endif
+    halfDayShifted_=!halfDayShifted_;
+}
+
 WeatherFrame WorldWeather::sample() const {
     const auto& a=forecasts[unsigned(previous_)];
     const auto& b=forecasts[unsigned(current_)];
@@ -111,7 +125,11 @@ WeatherFrame WorldWeather::sample() const {
     const double start=offset_+dayDuration;
     const double clock=seconds_+start;
     const auto days=unsigned(std::floor(clock/dayDuration)-std::floor(start/dayDuration));
-    WeatherFrame frame{current_,seconds_,float(std::fmod(clock,dayDuration)*(24./dayDuration)),
+    // Shift only local time. Simulation seconds, the forecast, elapsed days,
+    // traffic signal phases and the save timeline keep running independently.
+    double local=std::fmod(clock,dayDuration);
+    if (halfDayShifted_) local+=local<dayDuration*.5?dayDuration*.5:-dayDuration*.5;
+    WeatherFrame frame{current_,seconds_,float(local*(24./dayDuration)),
         rf::mix(a.cloud,b.cloud,t),rf::mix(a.rain,b.rain,t),rf::mix(a.fog,b.fog,t),wetness_,
         {wind*std::cos(heading),0,wind*std::sin(heading)},next_,float(length_-age_),days};
 #ifndef NDEBUG

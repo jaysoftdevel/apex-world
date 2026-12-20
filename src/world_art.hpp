@@ -192,6 +192,7 @@ struct WorldArt {
     std::vector<unsigned char> fineTerrainTiles;
     std::vector<StaticBatch> batches;
     std::vector<BuildingLod> buildingLods;
+    std::vector<V3> obstructionLights;
     std::vector<gfx::MeshId> preparedMeshes;
     std::vector<gfx::TextureId> preparedTextures;
     std::vector<gfx::TextureId> facadeAtlases;

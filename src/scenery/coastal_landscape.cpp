@@ -41,11 +41,15 @@ bool coastalPalm(Art& art,V3 base,float height,unsigned seed) {
         const V3 outward=radial(around),side=rf::cross(outward,up);
         const float length=height*rf::mix(.31f,.54f,random01(seed+117u+frond*613u));
         const float droop=rf::mix(.80f,1.52f,random01(seed+681u+frond*157u));
-        const float lift=frond<5u?.46f:.64f;
+        // A crown carries a skirt of old leaves and taller new growth.
+        // The near mesh and the skyline ribbon share every rib sample.
+        const float age=1.f-float(frond)/11.f;
+        const float lift=rf::mix(.81f,.25f,age)+.11f*(random01(seed+frond*223u)-.5f);
         const auto rib=[&](float t) {
             return crown+(outward*t+up*(lift*t-droop*t*t*t*.67f))*length;
         };
-        const Color green=colored({.48f,.65f,.34f,1},.75f+random01(seed+frond*41u)*.31f);
+        const Color green=colored({.55f+.31f*age,.83f-.15f*age,.32f-.054f*age,1},
+            .76f+random01(seed+frond*41u)*.32f);
         // All twelve seeded fronds survive at distance. Replace individual
         // leaflets with a bent ribbon through the same root, arch and tip.
         const auto ribbon=[&](float t,float sign) {
@@ -62,16 +66,19 @@ bool coastalPalm(Art& art,V3 base,float height,unsigned seed) {
             const float s=float(segment)/10.f,t=float(segment+1u)/10.f;
             const float fan=std::sin((s+.065f)*rf::pi)*length*.242f*(1.f-s*.34f);
             const auto inner=rib(s),outer=rib(t);
-            const auto normal=rf::normalized(rf::cross(side,outer-inner));
             for (float polarity:{-1.f,1.f}) {
-                const auto tip=outer+side*(fan*polarity)-up*fan*.27f;
-                const auto split=rf::mix(inner,outer,.51f)+side*(fan*.49f*polarity)-up*fan*.097f;
+                const unsigned key=seed+frond*911u+segment*127u+(polarity>0?53u:0u);
+                const float span=fan*rf::mix(.74f,1.10f,random01(key));
+                const float fall=rf::mix(.27f,.67f,random01(key+5u))+.23f*age;
+                const auto tip=outer+(side*polarity-up*fall+outward*.18f)*span;
+                const auto split=rf::mix(inner,tip,.61f)-outward*(length*.038f)+up*(span*.099f);
+                const auto normal=rf::normalized(rf::cross(side-up*(fall*polarity),outer-inner));
                 const auto draw=[&](V3 p,V3 q,V3 r,Color tint) {
                     if (rf::dot(rf::cross(q-p,r-p),normal)<0.f) std::swap(q,r);
                     canopy.triangle(p,q,r,tint,normal,{.0f,s},{.48f,t},{1.f,t});
                 };
-                draw(inner,split,tip,colored(green,.91f));
-                draw(inner,tip,outer,green);
+                draw(inner,split,tip,colored(green,.82f+.15f*random01(key+17u)));
+                draw(inner,tip,outer,colored(green,.92f+.20f*random01(key+31u)));
             }
         }
     }
@@ -98,7 +105,11 @@ void Art::finishPalms() {
             const auto coarse=uploadToRenderer([&](auto& device) {
                 return device.createIndexedMesh(distant.vertices,distant.indices);
             });
-            art.batches.push_back({fine,finish[slot],(low+high)*.5f,(high-low)*.5f,coarse,
+            auto material=finish[slot];
+            // Fronds have no thickness. Their undersides must survive
+            // backface culling in the road camera and the reflection view.
+            if (slot==Foliage) material.doubleSided=true;
+            art.batches.push_back({fine,material,(low+high)*.5f,(high-low)*.5f,coarse,
                 0.f,SceneryLayer::Main,ReflectiveSurface::None,165.f});
         };
         publish(Bark,trees.bark,trees.farBark);

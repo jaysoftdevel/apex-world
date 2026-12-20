@@ -4,12 +4,13 @@
 
 namespace relay::scenery {
 
-inline constexpr int skylineWindowCells=16;
-inline constexpr int skylineWindowCellPixels=4;
-// Keep the full mask resident even with the 64-pixel texture limit of the lowest preset.
+// One resident atlas shared by every district. At the 64px texture limit
+// the four corner bays still have two texels each to protect unlit roofs.
+inline constexpr int skylineWindowCells=32;
+inline constexpr int skylineWindowCellPixels=8;
 inline constexpr int skylineWindowMaskEdge=skylineWindowCells*skylineWindowCellPixels;
-inline constexpr int skylineColorEdge=skylineWindowCells*16;
-inline constexpr Color skylineWindowRadiance{1.95f,1.95f,1.95f,1.f};
+inline constexpr int skylineColorEdge=skylineWindowCells*8;
+inline constexpr Color skylineWindowRadiance{2.15f,2.15f,2.15f,1.f};
 
 std::vector<unsigned char> makeSkylineWindowMask();
 std::vector<unsigned char> makeSkylineColorMap();
