@@ -1,7 +1,9 @@
+#include "northstar.hpp"
 #include "terrain.hpp"
 #include "city_queue.hpp"
 #include "road_surface.hpp"
 #include "city/forecourt.hpp"
+#include "city/southern_ridge.hpp"
 #include "roads.hpp"
 
 #include <algorithm>
@@ -13,8 +15,20 @@ namespace relay::scenery {
 
 void uploadTerrainSurface(Art& art,TerrainSurface& surface) {
     const bool repair=surface.finish==RoadRepair || surface.finish==StreetInlay;
-    art.upload(surface.vertices,surface.finish,repair?SceneryLayer::SurfaceDetail:SceneryLayer::Main,
+    // Let the whole mountain carry the lettering at long range. Include the
+    // cut road surfaces so there are no holes in the silhouette, but never
+    // extend the reach of repair decals or request the fine terrain early.
+    const bool ridge=surface.high.y>12.f && southern::inHills(surface.low.x,surface.low.z);
+    const auto layer=repair?SceneryLayer::SurfaceDetail:ridge?SceneryLayer::Ridge:SceneryLayer::Main;
+    art.upload(surface.vertices,surface.finish,layer,
         surface.low,surface.high,surface.finish!=RoadRepair,~0u,&surface.indexed);
+    // Publish only here on the scene thread. A queued or coarse tile has no
+    // visible casting, and a background meshing job must never edit WorldArt.
+    if (!surface.manholeVents.empty()) {
+        auto& vents=art.art.manholeVents;
+        vents.insert(vents.end(),surface.manholeVents.begin(),surface.manholeVents.end());
+        surface.manholeVents.clear();
+    }
     if (surface.fineVertices.empty()) return;
 
     auto& batch=art.art.batches.back();
@@ -52,19 +66,19 @@ void terrain(Art& art,const CityLayout& city) {
         float road,verge,kerb;
         float polished{},rural{},bridgeEdge{};
         const CityStreet* bridge{};
-        float shelter{},forecourt{},surfaceAge{};
+        float shelter{},forecourt{},surfaceAge{},course{50.f};
     };
     struct CachedSample { Sample point; bool ready{}; };
     constexpr int sideSamples=cells*finest+1;
     struct TileSamples {
         std::vector<unsigned char> resolution;
-        std::vector<unsigned char> bridge;
+        std::vector<unsigned char> lockedRim;
         std::vector<std::vector<AsphaltRepair>> repairs;
     };
     auto samples=std::make_shared<TileSamples>();
     auto& resolution=samples->resolution;
     resolution.assign(std::size_t(nx)*nz,1);
-    samples->bridge.resize(resolution.size());
+    samples->lockedRim.resize(resolution.size());
     samples->repairs.resize(std::size_t(tilesX)*tilesZ);
     const auto tileIndex=[tilesX](int x,int z) { return std::size_t(z)*tilesX+x; };
     const auto tileAt=[](float p,float origin,float span,int count) {
@@ -82,19 +96,26 @@ void terrain(Art& art,const CityLayout& city) {
             const auto p=center(x,static_cast<int>(row));
             const auto g=city.paving(p.x,p.z);
             const auto cell=row*std::size_t(nx)+x;
-            if (g.verge<diagonal+2.6f || g.driveway) {
+            if (northstar::reserved(p,diagonal) && northstar::pavementEdge(p)<diagonal+6.f) {
+                // Both terrain tiers cut the same opening beneath the racing ribbon.
                 resolution[cell]=finest;
-                samples->bridge[cell]=g.kind==StreetKind::Bridge;
+                samples->lockedRim[cell]=1;
+            } else if (g.verge<diagonal+2.6f || g.driveway) {
+                resolution[cell]=finest;
+                samples->lockedRim[cell]=g.kind==StreetKind::Bridge;
             } else if (city.waterDistance(p.x,p.z)<diagonal+24.f) resolution[cell]=3;
             // The ring road looks across the verges from above. Keep 6 m
             // sampling for their plant roots and colour, including the first
             // resident mesh, without turning whole tiles into curb meshes.
             else if (city.highway().reserves(p,84.f)) resolution[cell]=3;
+            // The crest and sign escarpment need closer contours even in
+            // the middle of unpaved blocks. Leave distant foothills coarse.
+            else if (std::abs(p.x+3050.f)<561.f && std::abs(p.z+3000.f)<452.f) resolution[cell]=3;
             else if (g.verge<diagonal+25.f) {
                 // Resolve roadside embankments without adding vertices across flat lots.
                 const float rise=city.landElevation(p.x+dx*.38f,p.z+dz*.38f)-
                     city.landElevation(p.x-dx*.38f,p.z-dz*.38f);
-                if (std::abs(rise)>1.30f) resolution[cell]=3;
+                if (std::abs(rise)>1.30f || southern::inHills(p.x,p.z)) resolution[cell]=3;
             }
         }
     };
@@ -107,7 +128,7 @@ void terrain(Art& art,const CityLayout& city) {
     std::vector<const CityStreet*> bridges;
     for (const auto& street:city.streets())
         if (street.kind==StreetKind::Bridge) bridges.push_back(&street);
-    const auto tiled=[&city,&paving,samples,center,divisions,index,tileIndex,bridges,x0,z0,dx,dz]
+    const auto tiled=[&city,&paving,samples,center,divisions,index,tileIndex,tileAt,tilesX,tilesZ,bridges,x0,z0,dx,dz]
                      (int tx,int tz,bool full,bool recordPaving,bool emitGeometry) {
         TerrainTile tile{static_cast<unsigned>(tileIndex(tx,tz)),{}};
         std::array<CachedSample,sideSamples*sideSamples> sampleCache{};
@@ -153,6 +174,7 @@ void terrain(Art& art,const CityLayout& city) {
             const V3 normal=rf::normalized({city.elevation(x-normalStep,z)-city.elevation(x+normalStep,z),
                 2.f*normalStep,city.elevation(x,z-normalStep)-city.elevation(x,z+normalStep)});
             Sample result{{x,g.elevation+.012f,z},normal,g.road,g.verge,g.kerb};
+            if (northstar::reserved(result.p,7.f)) result.course=northstar::pavementEdge(result.p);
             result.shelter=shelter(result.p);
             result.forecourt=city_detail::forecourtEdge(city,result.p,g.verge);
             if (g.kind==StreetKind::Bridge) result.bridge=g.street;
@@ -203,7 +225,7 @@ void terrain(Art& art,const CityLayout& city) {
                 rf::mix(a.road,b.road,t),rf::mix(a.verge,b.verge,t),rf::mix(a.kerb,b.kerb,t),
                 rf::mix(a.polished,b.polished,t),rf::mix(a.rural,b.rural,t),
                 rf::mix(a.bridgeEdge,b.bridgeEdge,t),bridge,rf::mix(a.shelter,b.shelter,t),rf::mix(a.forecourt,b.forecourt,t),
-                rf::mix(a.surfaceAge,b.surfaceAge,t)};
+                rf::mix(a.surfaceAge,b.surfaceAge,t),rf::mix(a.course,b.course,t)};
         };
         struct Polygon {
             std::array<Sample,10> points{};
@@ -318,6 +340,18 @@ void terrain(Art& art,const CityLayout& city) {
                 const float scuff=(1.f-smooth(s.verge/3.6f))*smooth((contour-.25f)/.52f);
                 const float sediment=wet*(1.f-wet)*4.f*(.35f+.65f*contour);
                 tint=rf::mix(tint,{.38f,.294f,.19f},.39f*scuff+.33f*sediment);
+                // Blend the rock and vegetation at each shared vertex. A
+                // per-face material cutoff creates a staircase at the toe.
+                if (southern::inHills(x,z) && s.p.y>46.f && s.normal.y<.96f) {
+                    const float along=.73f*x-.68f*z;
+                    const float bed=s.p.y+.073f*along+1.9f*std::sin(.037f*along);
+                    const float fold=pattern(along*.026f,bed*.064f,71,3277);
+                    const float veins=pattern(x*.062f,z*.062f,51,777);
+                    const float seam=.95f+.13f*std::sin(.48f*bed+fold)+.27f*(fold-.5f);
+                    const float bare=smooth((.96f-s.normal.y)/.43f)*smooth((s.p.y-46.f)/28.f);
+                    const auto rock=rf::mix(V3{.42f,.34f,.27f},V3{.66f,.59f,.52f},veins);
+                    tint=rf::mix(tint,rock*seam,bare);
+                }
                 const float light=shade*(1.f-.13f*sediment-.086f*scuff);
                 color={tint.x*light,tint.y*light,tint.z*light,1};
                 uv=.10f;
@@ -354,6 +388,8 @@ void terrain(Art& art,const CityLayout& city) {
                 const bool ground=finish==soil;
                 const auto surface=[&](const Sample& sample) {
                     auto point=vertex(sample,finish,ground);
+                    if (ground && sample.course<3.f)
+                        point.p.y-=.028f*smooth((3.f-sample.course)/3.f)*smooth(sample.verge*.5f);
                     if (curbFrame) {
                         const auto uv=curbFrame->sidewalkUV(point.p,mid);
                         point.u=uv.x;
@@ -385,7 +421,12 @@ void terrain(Art& art,const CityLayout& city) {
                 if (face.count<3) return;
                 const auto points=std::span(face.points).first(face.count);
                 const auto [low,high]=std::ranges::minmax_element(points,{},&Sample::forecourt);
-                if (low->forecourt>=0.f) emit(soil,face,refine);
+                // Do not render a second, almost coplanar lawn under the track.
+                // Leave a narrow overlap for the curved edges and the entry taper.
+                if (northstar::reserved(mid,10.f)) {
+                    const auto turf=clip(face,&Sample::course,-1.45f,false);
+                    emit(soil,turf,false);
+                } else if (low->forecourt>=0.f) emit(soil,face,refine);
                 else if (high->forecourt<=0.f) emit(PlazaTerrazzo,face);
                 else {
                     emit(PlazaTerrazzo,clip(face,&Sample::forecourt,0.f,true));
@@ -497,7 +538,7 @@ void terrain(Art& art,const CityLayout& city) {
             const auto detailLevel=[&](int a,int b) {
                 const int level=divisions(a,b);
                 // Keep the bridge pavement silhouette and railing footings identical in both LODs.
-                return full || samples->bridge[index(a,b)]?level:std::min(level,3);
+                return full || samples->lockedRim[index(a,b)]?level:std::min(level,3);
             };
             const int levels=detailLevel(x,z),step=finest/levels;
             const auto edgeStep=[&](int a,int b) {
@@ -539,17 +580,28 @@ void terrain(Art& art,const CityLayout& city) {
         }
         if (!emitGeometry) return tile;
 
+        std::vector<V3> vents;
         for (const auto& repair:samples->repairs[tile.tile]) {
             // The distant fallback needs no second copy of near-only geometry.
             if (repair.inlay() && !full) continue;
-            projectAsphaltRepair(surfaces[repair.inlay()?StreetInlay:RoadRepair],surfaces[CityAsphalt],repair);
+            auto& out=surfaces[repair.inlay()?StreetInlay:RoadRepair];
+            const auto first=out.size();
+            projectAsphaltRepair(out,surfaces[CityAsphalt],repair);
+            if (!ventedCasting(repair.atlasTile)) continue;
+            // A lid may straddle up to four tiles. Only the tile containing
+            // its centre owns the plume, independent of tile loading order.
+            const auto p=(repair.low+repair.high)*.5f;
+            if (tx!=tileAt(p.x,x0,cells*dx,tilesX) || tz!=tileAt(p.z,z0,cells*dz,tilesZ)) continue;
+            if (auto vent=projectedManholeVent(std::span(out).subspan(first),repair))
+                vents.push_back(*vent);
         }
         const auto build=[&](Finish finish) {
             auto& mesh=surfaces[finish];
             if (mesh.empty()) return;
             auto [low,high]=Art::limits(mesh);
             auto indexed=mesh.size()>=96u?gfx::indexTriangleSoup(mesh):gfx::IndexedTriangles{};
-            tile.surfaces.push_back({finish,std::move(mesh),{},std::move(indexed),{},low,high});
+            tile.surfaces.push_back({finish,std::move(mesh),{},std::move(indexed),{},low,high,{}});
+            if (finish==StreetInlay) tile.surfaces.back().manholeVents=std::move(vents);
             if (finish!=soil || !refinedSoil) return;
             auto& surface=tile.surfaces.back();
             const auto [fineLow,fineHigh]=Art::limits(fineTerrain);

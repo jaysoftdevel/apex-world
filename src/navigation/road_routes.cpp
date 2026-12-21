@@ -63,6 +63,15 @@ struct Network {
         for (unsigned index=0;index<roads.size();++index) {
             const auto& road=roads[index];
             if (road.access!=CityStreet::AirportAccess::Public) continue;
+            // Narrow side streets feeding the raceway arterial have short
+            // sight lines and driveway turns. Estimate their moving speed
+            // separately from the district-wide posted speed limit.
+            const bool sideStreet=road.outskirts && (road.kind==StreetKind::Local || road.kind==StreetKind::Orchard) &&
+                !road.rampDirection && road.halfWidth<6.5f && std::ranges::any_of(road.junctions,[&](unsigned j) {
+                    return std::ranges::any_of(city.junctions()[j].streets,[&](unsigned id) {
+                        return roads[id].northstarDirection!=0;
+                    });
+                });
             auto& time=streetTimes[index];
             const unsigned steps=std::max(1u,unsigned(std::ceil(road.length/12.f)));
             time.sampleWidth=road.length/float(steps);
@@ -73,7 +82,7 @@ struct Network {
                 const auto before=road.heading(along-7.f,true),after=road.heading(along+7.f,true);
                 const float turn=std::acos(rf::clamp(rf::dot(before,after),-1.f,1.f));
                 const float curveSpeed=std::sqrt(38.f/std::max(.012f,turn));
-                const float speed=std::min(posted*.93f,curveSpeed);
+                const float speed=std::min(posted*.93f,sideStreet?std::min(curveSpeed,30.f/3.6f):curveSpeed);
                 time.cumulative[step+1u]=time.cumulative[step]+time.sampleWidth/speed;
             }
             for (const bool forward:{true,false}) {

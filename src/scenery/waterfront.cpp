@@ -270,14 +270,13 @@ void riverPromenade(Art& a,const CityLayout& city,const Parcels& lots) {
                 if (n%10u==3u) {
                     const auto curb=at(5.73f);
                     a.rounded(FoundryStone,curb+V3{0,.20f,0},{1.77f,.41f,1.25f},stone,yaw);
-                    a.obstacle(curb+V3{0,.205f,0},{1.77f,.41f,1.25f},yaw);
-                    a.obstacle(curb+V3{0,1.12f,0},{.32f,1.48f,.32f},yaw);
                     a.cube(BankGrass,curb+V3{0,.403f,0},{1.60f,.049f,1.12f},green,yaw);
                     const auto seed=unsigned(i)*22937u+unsigned(sign>0.f)*1879u;
                     const auto root=curb+V3{0,.42f,0};
                     const float height=4.75f+random01(seed)*1.45f;
                     if (roomIndex%4u==2u || !coastalPalm(a,root,height,seed))
                         tree(a,root,height,random01(seed+4391u));
+                    a.obstacle(curb+V3{0,.205f,0},{1.77f,.41f,1.25f},yaw);
                 }
                 if (n%13u==10u && rf::flatDistance(s.rim,t.rim)>7.f) {
                     const V3 patio=at(4.27f,.021f);
@@ -400,8 +399,7 @@ void riverPromenade(Art& a,const CityLayout& city,const Parcels& lots) {
                         const auto root=ground(at(across+(random01(key+9u)-.5f)*4.5f)+along*(random01(key+3u)-.5f)*3.1f,-.08f);
                         const float height=4.6f+random01(key+71u)*3.1f;
                         if (!freeSite(root,height*1.04f,height*1.04f)) continue;
-                        tree(a,root,height,random01(key));
-                        ++a.art.riverParkTrees;
+                        if (tree(a,root,height,random01(key))) ++a.art.riverParkTrees;
                     }
                 }
                 a.flush(SceneryLayer::ArchitectureDetail);

@@ -102,7 +102,7 @@ void buildMonumentLights(Art& art,const CityDestination& site) {
         case DestinationKind::Hotel:
         case DestinationKind::Mall:
         case DestinationKind::Airport:
-        case DestinationKind::RailStation:
+        case DestinationKind::MotorPark: case DestinationKind::RidgeSign: case DestinationKind::RailStation:
             return;
         }
     }

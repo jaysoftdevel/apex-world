@@ -17,7 +17,7 @@ void roadGuideGantry(Art& a,const CityLayout& city,unsigned from,unsigned juncti
     const V3 up{0,1,0};
     const float shoulder=approach.halfWidth+std::min(1.94f,approach.sidewalk*.69f);
     std::array<V3,2> feet{};
-    float station=0.f;
+    float station=0.f,highest=0.f;
     for (float t:{.53f,.61f,.44f,.68f}) {
         const float at=approach.length*(forward?t:1.f-t);
         const auto left=approach.at(at,-shoulder),right=approach.at(at,shoulder);
@@ -35,6 +35,20 @@ void roadGuideGantry(Art& a,const CityLayout& city,unsigned from,unsigned juncti
             }
         }
         if (!clear || !clearAboveRoad(city.highway(),{right.x,city.elevation(right.x,right.z),right.z},8.35f)) continue;
+        // The beam and hanging panel can intersect a crossing or another arm
+        // even when both footings are completely clear.
+        highest=-1.e9f;
+        for (float offset:{-1.f,-.5f,0.f,.5f,1.f})
+            highest=std::max(highest,city.streetElevation(approach,at,approach.halfWidth*offset));
+        const auto barA=V3{left.x,highest+6.70f,left.z};
+        const auto barB=V3{right.x,highest+6.70f,right.z};
+        if (!a.spanFits(barA,barB,1.04f)) continue;
+        for (auto foot:{left,right}) {
+            foot.y=city.elevation(foot.x,foot.z);
+            clear&=a.fixtureFits(foot,.45f,highest+7.61f-foot.y);
+        }
+        if (!clear) continue;
+        a.reserveSpan(barA,barB,1.04f);
         feet={left,right};
         station=at;
         break;
@@ -45,9 +59,6 @@ void roadGuideGantry(Art& a,const CityLayout& city,unsigned from,unsigned juncti
     const auto right=rf::cross(up,normal);
     const float yaw=std::atan2(normal.x,normal.z);
     const float span=rf::flatDistance(feet[0],feet[1]);
-    float highest=-1.e9f;
-    for (float across:{-1.f,-.5f,0.f,.5f,1.f})
-        highest=std::max(highest,city.streetElevation(approach,station,approach.halfWidth*across));
     const float beamHeight=highest+7.14f;
     constexpr Color zinc{.76f,.82f,.82f,1},brace{.56f,.65f,.68f,1};
     std::array<V3,2> heads{};
@@ -55,6 +66,7 @@ void roadGuideGantry(Art& a,const CityLayout& city,unsigned from,unsigned juncti
         auto foot=feet[side];
         foot.y=city.elevation(foot.x,foot.z);
         heads[side]={foot.x,beamHeight,foot.z};
+        a.reserveFixture(foot,.45f,beamHeight+.47f-foot.y);
         a.cube(FoundryStone,foot+up*.13f,{.61f,.42f,.62f},zinc,yaw);
         a.cube(WeatheredMetal,foot+up*.365f,{.53f,.075f,.54f},zinc,yaw);
         a.beam(WeatheredMetal,foot+up*.34f,heads[side]+up*.37f,.268f,.282f,zinc);
@@ -75,8 +87,9 @@ void roadGuideGantry(Art& a,const CityLayout& city,unsigned from,unsigned juncti
     }
     auto mid=approach.at(station,(forward?1.f:-1.f)*approach.laneWidth()*float(approach.lanesPerDirection())*.55f);
     mid.y=highest+6.48f;
+    mid+=normal*.235f;
     const float width=std::clamp(float(branch.name.size())*.407f+.73f,3.9f,7.4f);
-    a.cube(WeatheredMetal,mid,{width+.15f,1.39f,.152f},zinc,yaw);
+    signTray(a,mid+normal*.026f,normal,width,1.27f);
     a.cube(SignWhite,mid+normal*.082f,{width,1.27f,.028f},{},yaw);
     for (float edge:{-.572f,.572f})
         a.cube(SignBlack,mid+normal*.103f+up*edge,{width-.115f,.026f,.014f},{},yaw);
@@ -311,13 +324,24 @@ void advanceDirectionSigns(Art& art,const CityLayout& city) {
                     const V3 up{0,1,0};
                     const float height=(directions==2u?1.40f:1.04f)+(nearbyEntrance?.36f:0.f);
                     const auto center=foot+up*(2.45f+height*.50f);
+                    const auto edge=right*(width*.50f);
+                    const auto support=[&](float x) {
+                        auto p=foot+right*x-normal*.13f;
+                        p.y=city.elevation(p.x,p.z);
+                        return p;
+                    };
+                    const auto leftPost=support(-.94f),rightPost=support(.94f);
+                    const float top=center.y+height*.33f;
+                    if (!art.spanFits(center-edge,center+edge,height*.52f) ||
+                        !art.fixtureFits(leftPost,.15f,top-leftPost.y) ||
+                        !art.fixtureFits(rightPost,.15f,top-rightPost.y)) continue;
+                    art.reserveSpan(center-edge,center+edge,height*.52f);
+                    for (auto p:{leftPost,rightPost}) art.reserveFixture(p,.15f,top-p.y);
                     art.flush();
                     float bottom=foot.y;
-                    for (float x:{-.94f,.94f}) {
-                        auto post=foot+right*x;
-                        post.y=city.elevation(post.x,post.z);
+                    for (const auto post:{leftPost,rightPost}) {
                         bottom=std::min(bottom,post.y);
-                        signPost(art,post,center.y+height*.33f-post.y,false);
+                        signPost(art,post,top-post.y,false);
                     }
                     const auto panel=roadPanel(art,center,normal,width,height,SignWhite,SignBlack);
                     const auto driverRight=rf::cross(V3{0,1,0},entering*-1.f);
@@ -351,7 +375,7 @@ void advanceDirectionSigns(Art& art,const CityLayout& city) {
                     ++art.art.streetSigns;
                     const float supportHeight=center.y+height*.50f-bottom;
                     const float yaw=std::atan2(normal.x,normal.z);
-                    art.flushRoadside(art.roadsideProp({foot.x,bottom+supportHeight*.50f,foot.z},
+                    art.flushRoadside(art.roadsideProp(V3{foot.x,bottom+supportHeight*.50f,foot.z}-normal*.13f,
                         {2.01f,supportHeight,.18f},yaw,RoadsideKind::Sign));
                     installed=true;
                     break;

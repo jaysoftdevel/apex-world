@@ -97,10 +97,10 @@ PreparedFinish registerFinish(Art& art,FinishTexture request,jsd::MaterialMipmap
         if (channel==0 && request.compressColor) format=prepared.albedoBlocks;
         if (channel==1 && !blocks.empty()) format=gfx::TextureBlocks::BC5Normal;
         if (format==gfx::TextureBlocks::None) blocks.clear();
-        // Share a readable window layout across the city before driving starts. The renderer
-        // still caps the base mip to the selected quality and streams finer material detail.
-        const int baseEdge=request.occupancy.columns && channel==0?std::max(request.coarseEdge,512):
-            request.occupancy.columns && channel==3?std::max(request.coarseEdge,128):request.coarseEdge;
+        // Keep at least ten colour texels per storey, including at the
+        // skyline. Keep the integrated night mask independently of daytime
+        // residency. High-frequency relief can arrive behind colour.
+        const int baseEdge=facadeResidentEdge(request.coarseEdge,request.occupancy.rows,channel);
         const auto texture=art.uploadToRenderer([&](auto& renderer) {
             return renderer.stageTextureMips(edge,edge,std::move(levels),channel==0,format,
                 baseEdge,std::move(blocks));

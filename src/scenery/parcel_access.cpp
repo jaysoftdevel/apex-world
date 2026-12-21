@@ -34,6 +34,72 @@ void paveStreetAccess(Art& a,const CityLayout& city,const Frontage& access,Finis
     const auto [door,curb]=access.line;
     const auto& walk=access.walk;
     const bool forecourt=surface==PlazaTerrazzo && walk.width>3.9f;
+    // Climbing a raised foundation with a single quad leaves a floating
+    // ribbon. Cut equal risers, spread the remaining run between the two
+    // landings and bury the stair sides in the actual hillside.
+    const bool residential=surface==YardPavers;
+    const float rise=door.y-curb.y;
+    if (residential && rise>.25f && walk.depth>1.42f) {
+        const int steps=int(std::ceil(rise/.173f));
+        // Descend at the street end of the walk. Centring the flight can
+        // put the bottom treads inside the bank on a convex road cut.
+        const float run=std::min(.36f,(walk.depth-1.42f)/float(steps-1));
+        const float landing=walk.depth-run*(steps-1)-.58f;
+        const float yaw=std::atan2(walk.front.x,walk.front.z);
+        const auto station=[&](int i) {
+            return i==0?0.f:landing+(float(i)-1.f)*run;
+        };
+        const auto tread=[&](int i,float distance) {
+            return door+walk.front*distance-V3{0,rise*float(i)/steps,0};
+        };
+        for (int i=0;i<steps;++i) {
+            const float near=station(i),far=station(i+1);
+            const auto top=tread(i,(near+far)*.5f);
+            float bottom=top.y-.22f;
+            const int samples=int(std::ceil(far-near));
+            for (int j=0;j<=samples;++j) for (float x:{-.5f,.5f}) {
+                const auto p=tread(i,rf::mix(near,far,float(j)/samples))+walk.right*(x*walk.width);
+                bottom=std::min(bottom,a.pavingGrid.elevation(city,p)-.12f);
+            }
+            const float depth=top.y-bottom;
+            a.cube(surface,top-V3{0,depth*.5f,0},{walk.width,depth,far-near},{.92f,.89f,.83f,1},yaw);
+        }
+        // Continue the sidewalk crossfall over the bottom landing so its
+        // uphill corner stays visible and its downhill edge stays grounded.
+        const auto foot=[&](float side,float distance) {
+            auto p=tread(steps,distance)+walk.right*(side*.5f*walk.width);
+            p.y=a.pavingGrid.elevation(city,p)+.018f;
+            return p;
+        };
+        const auto left=foot(-1.f,station(steps)),right=foot(1.f,station(steps));
+        const auto endLeft=foot(-1.f,walk.depth),endRight=foot(1.f,walk.depth);
+        const auto normal=rf::normalized(rf::cross(endLeft-left,right-left));
+        a.bucket[surface].quad(left,endLeft,endRight,right,{.92f,.89f,.83f,1},normal);
+        if (steps>=4) {
+            const V3 up{0,.92f,0};
+            const auto rail=[&](int i,float distance) {
+                const auto p=tread(i,distance)+walk.right*(walk.width*.5f-.075f);
+                a.cube(AnodizedTrim,p+up*.5f,{.046f,.92f,.046f},{},yaw);
+                return p+up;
+            };
+            const auto corner=rail(0,landing-.1f);
+            auto last=corner;
+            const int sections=int(std::ceil((landing-.35f)/1.6f));
+            for (int j=1;j<=sections;++j) {
+                const auto next=rail(0,rf::mix(landing-.1f,.25f,float(j)/sections));
+                a.beam(AnodizedTrim,last,next,.056f,.062f);
+                last=next;
+            }
+            last=corner;
+            for (int i=1;i<steps;++i) if (i%3==0 || i==steps-1) {
+                const auto next=rail(i,station(i+1)-.10f);
+                a.beam(AnodizedTrim,last,next,.056f,.062f);
+                last=next;
+            }
+        }
+        a.flush(SceneryLayer::PublicSpace);
+        return;
+    }
     const auto point=[&](float t,float x) {
         auto p=rf::mix(door,curb,t)+walk.right*x;
         const float floor=a.pavingGrid.elevation(city,p)+rf::mix(.027f,.009f,t);
@@ -55,6 +121,13 @@ void paveStreetAccess(Art& a,const CityLayout& city,const Frontage& access,Finis
             const float x=rf::mix(-half,half,float(col)/float(columns));
             const float y=rf::mix(-half,half,float(col+1)/float(columns));
             a.bucket[surface].smoothQuad(vertex(near,x),vertex(far,x),vertex(far,y),vertex(near,y));
+        }
+        if (residential) for (float side:{-1.f,1.f}) {
+            const auto start=point(near,half*side),end=point(far,half*side);
+            auto lower=start,deep=end;
+            lower.y=a.pavingGrid.elevation(city,start)-.11f;
+            deep.y=a.pavingGrid.elevation(city,end)-.11f;
+            a.bucket[surface].quad(start,end,deep,lower,{.69f,.67f,.60f,1},walk.right*side);
         }
         if (forecourt) for (float side:{-1.f,1.f}) {
             const float x=side*(half-.19f);

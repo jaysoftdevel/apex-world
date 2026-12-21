@@ -50,7 +50,33 @@ enum Finish { Shoulder, Ground, White, Vermilion, Accent, Charcoal, Steel, Cemen
               FacadeGlacier, FacadeViridian, FacadePearl, FacadeAurum,
               FacadeLoft, FacadeGallery, FacadePortico, FacadeModular,
               FacadeDepot, FacadeLarch, FacadeHeritage, FacadeArcade,
-              HighwayCast, StreetInlay,
+              HighwayCast, StreetInlay, BrushedAluminum,
+              HearthRoom, GalleyRoom, LibraryRoom, DraftingRoom, ToolRoom,
+              LiftRoom, Boardroom, NetworkRoom, BakeryRoom, OrchidRoom,
+              StringsRoom, UtilityRoom, CinemaRoom, PantryRoom, StudyRoom,
+              Newsroom, MachineRoom, LandingRoom, LectureRoom, ElectronicsRoom,
+              EspressoRoom, NurseryRoom, MixingRoom, LaundromatRoom,
+              DarkHearthRoom, DarkGalleyRoom, DarkLibraryRoom, DarkDraftingRoom,
+              DarkToolRoom, DarkLiftRoom, DarkBoardroom, DarkNetworkRoom,
+              DarkBakeryRoom, DarkOrchidRoom, DarkStringsRoom, DarkUtilityRoom,
+              DarkCinemaRoom, DarkPantryRoom, DarkStudyRoom, DarkNewsroom,
+              DarkMachineRoom, DarkLandingRoom, DarkLectureRoom, DarkElectronicsRoom,
+              DarkEspressoRoom, DarkNurseryRoom, DarkMixingRoom, DarkLaundromatRoom,
+              QuayStratus, QuayAurora, QuayTitanium, QuayArctic,
+              QuayBrass, QuayMineral, QuayGraphite, QuayAlabaster,
+              QuayGinger, QuayFogbank, QuayCarbon, QuayIvory,
+              QuayMerlot, QuayBuff, QuayShale, QuayKiln,
+              QuayOolite, QuayCeladon, QuayOxblood, QuayButter,
+              QuayAsh, QuayTravertine, QuayChestnut, QuayLazuli,
+              QuayWillow, QuayOatmeal, QuayTeak, QuayBlush,
+              QuayMint, QuayWalnut, QuayBirch, QuayDovetail,
+              QuayFlint, QuayMarsh, QuayHoney, QuayJuniper,
+              QuayDockyard, QuayRailyard, QuaySilos, QuayIronworks,
+              QuayWarehouse, QuayMill, QuayBoilerhouse, QuaySawmill,
+              QuayTurbine, QuayWorkshop, QuayFreight, QuayFoundry,
+              QuayIcefall, QuayEstuary, QuayNacre, QuayTopaz,
+              QuayAtelier, QuayMuseum, QuayLoggia, QuayPavilion,
+              QuayHangar, QuayAspen, QuayMerchant, QuayBazaar,
               LetterWhite, LetterCharcoal, LetterCastIron, LetterAmber, LetterWarm, LetterNeutral,
               LetterFuel, LetterSignWhite, LetterSignBlack, LetterSignYellow, LetterBacklitSign, Count };
 inline constexpr std::array letterInks{White,Charcoal,CastIron,AmberLamp,WarmDiffuser,NeutralDiffuser,
@@ -60,8 +86,28 @@ static_assert(LetterWhite+letterInks.size()==Count);
 constexpr unsigned letterSource(unsigned finish) {
     return finish<LetterWhite?finish:unsigned(letterInks[finish-LetterWhite]);
 }
-static_assert(LaundryRoom-LoungeRoom<16);
+// Keep the original finish numbers stable. The two additional suites follow
+// the same family order, so a bay can reuse its matching 3D foreground props.
+inline constexpr unsigned roomFamilyCount=LaundryRoom-LoungeRoom+1u;
+inline constexpr unsigned roomStyleCount=roomFamilyCount+(LaundromatRoom-HearthRoom+1u);
+static_assert(roomStyleCount==3u*roomFamilyCount && roomStyleCount<=64u);
 static_assert(DarkLaundryRoom-DarkLoungeRoom==LaundryRoom-LoungeRoom);
+static_assert(DarkLaundromatRoom-DarkHearthRoom==LaundromatRoom-HearthRoom);
+constexpr bool litRoomFinish(unsigned finish) {
+    return (finish>=LoungeRoom && finish<=LaundryRoom) || (finish>=HearthRoom && finish<=LaundromatRoom);
+}
+constexpr unsigned roomStyleIndex(Finish lit) {
+    return lit<=LaundryRoom?unsigned(lit-LoungeRoom):roomFamilyCount+unsigned(lit-HearthRoom);
+}
+constexpr Finish roomBackdrop(unsigned index) {
+    return index<roomFamilyCount?Finish(LoungeRoom+index):Finish(HearthRoom+(index-roomFamilyCount));
+}
+constexpr Finish roomFamily(Finish lit) {
+    return Finish(LoungeRoom+roomStyleIndex(lit)%roomFamilyCount);
+}
+constexpr Finish darkRoomFinish(Finish lit) {
+    return lit<=LaundryRoom?Finish(DarkLoungeRoom+(lit-LoungeRoom)):Finish(DarkHearthRoom+(lit-HearthRoom));
+}
 
 constexpr bool roadFinish(unsigned finish) {
     return finish==CityAsphalt || finish==RoadRepair || finish==RunoffChannel;
@@ -72,15 +118,29 @@ constexpr bool pavingFinish(unsigned finish) {
            finish==Boardwalk || finish==YardPavers || finish==DrainGrating ||
            (finish>=PromenadeFlags && finish<=RibbedTactile);
 }
+// Both palettes share the same 12 district archetypes, including trim
+// profiles. Every new sheet has an 8 by 8 layout and a pane mask in ORM.a.
+inline constexpr unsigned facadePaletteWidth=12;
+constexpr bool quayFacade(unsigned finish) {
+    return finish>=QuayStratus && finish<=QuayBazaar;
+}
+constexpr Finish districtProfile(Finish finish) {
+    return finish>=QuayIcefall && finish<=QuayBazaar?
+        Finish(FacadeGlacier+(finish-QuayIcefall)):finish;
+}
+constexpr bool glazedFacade(Finish finish) {
+    const auto profile=districtProfile(finish);
+    return profile>=FacadeGlacier && profile<=FacadeAurum;
+}
 constexpr bool facadeAtlas(unsigned finish) {
     return finish==Facade || finish==FacadeBrick || finish==FacadeHome || finish==FacadeIndustrial ||
            (finish>=FacadeCurtainA && finish<=FacadeIndustrialB) ||
            (finish>=FacadeBlueSteel && finish<=FacadePrecastRibbon) ||
            (finish>=FacadeSmokedMullion && finish<=FacadeInsulatedPanel) ||
-           (finish>=FacadeGlacier && finish<=FacadeArcade);
+           (finish>=FacadeGlacier && finish<=FacadeArcade) || quayFacade(finish);
 }
 constexpr bool windowLightFinish(unsigned finish,bool includeSimpleWindows) {
-    return facadeAtlas(finish) || (finish>=LoungeRoom && finish<=LaundryRoom) ||
+    return facadeAtlas(finish) || litRoomFinish(finish) ||
         (includeSimpleWindows && (finish==WarmWindow || finish==CoolWindow));
 }
 enum class FacadeGroup { Office, Masonry, Residential, Industrial, District };
@@ -97,7 +157,19 @@ inline constexpr std::array facadeMaterials{
         FacadeMaterial{FacadeCopperFins,"facade-urban-copper-fins",CopperPanel},
         FacadeMaterial{FacadeSilverRibbon,"facade-urban-silver-ribbon",Galvanized},
         FacadeMaterial{FacadeMidnightGlass,"facade-urban-midnight-glass",AnodizedTrim},
-        FacadeMaterial{FacadePorcelainGrid,"facade-urban-porcelain-grid",LimeRender}},
+        FacadeMaterial{FacadePorcelainGrid,"facade-urban-porcelain-grid",LimeRender},
+        FacadeMaterial{QuayStratus,"facade-quay-stratus",PaintedCladding},
+        FacadeMaterial{QuayAurora,"facade-quay-aurora",PressedSteel},
+        FacadeMaterial{QuayTitanium,"facade-quay-titanium",CopperPanel},
+        FacadeMaterial{QuayArctic,"facade-quay-arctic",PressedSteel},
+        FacadeMaterial{QuayBrass,"facade-quay-brass",CopperPanel},
+        FacadeMaterial{QuayMineral,"facade-quay-mineral",OxidizedZinc},
+        FacadeMaterial{QuayGraphite,"facade-quay-graphite",MarineSteel},
+        FacadeMaterial{QuayAlabaster,"facade-quay-alabaster",BoardConcrete},
+        FacadeMaterial{QuayGinger,"facade-quay-ginger",CopperPanel},
+        FacadeMaterial{QuayFogbank,"facade-quay-fogbank",Galvanized},
+        FacadeMaterial{QuayCarbon,"facade-quay-carbon",AnodizedTrim},
+        FacadeMaterial{QuayIvory,"facade-quay-ivory",LimeRender}},
     std::array{FacadeMaterial{FacadeBrick,"facade-hd-brick-0",RedBrick},
         FacadeMaterial{FacadeBrickA,"facade-hd-brick-1",CreamBrick},
         FacadeMaterial{FacadeBrickB,"facade-hd-brick-2",SootBrick},
@@ -109,7 +181,19 @@ inline constexpr std::array facadeMaterials{
         FacadeMaterial{FacadeCreamGlazedBrick,"facade-urban-cream-glazed-brick",CreamBrick},
         FacadeMaterial{FacadeFlutedLimestone,"facade-urban-fluted-limestone",RibbedConcrete},
         FacadeMaterial{FacadeYellowStock,"facade-urban-yellow-stock",CreamBrick},
-        FacadeMaterial{FacadeBlueFaience,"facade-urban-blue-faience",BlueBrick}},
+        FacadeMaterial{FacadeBlueFaience,"facade-urban-blue-faience",BlueBrick},
+        FacadeMaterial{QuayMerlot,"facade-quay-merlot",RedBrick},
+        FacadeMaterial{QuayBuff,"facade-quay-buff",CreamBrick},
+        FacadeMaterial{QuayShale,"facade-quay-shale",SootBrick},
+        FacadeMaterial{QuayKiln,"facade-quay-kiln",RedBrick},
+        FacadeMaterial{QuayOolite,"facade-quay-oolite",RusticatedStone},
+        FacadeMaterial{QuayCeladon,"facade-quay-celadon",BlueBrick},
+        FacadeMaterial{QuayOxblood,"facade-quay-oxblood",RusticatedStone},
+        FacadeMaterial{QuayButter,"facade-quay-butter",CreamBrick},
+        FacadeMaterial{QuayAsh,"facade-quay-ash",RusticatedStone},
+        FacadeMaterial{QuayTravertine,"facade-quay-travertine",RibbedConcrete},
+        FacadeMaterial{QuayChestnut,"facade-quay-chestnut",RedBrick},
+        FacadeMaterial{QuayLazuli,"facade-quay-lazuli",BlueBrick}},
     std::array{FacadeMaterial{FacadeHome,"facade-hd-home-0",Stucco},
         FacadeMaterial{FacadeHomeA,"facade-hd-home-1",Siding},
         FacadeMaterial{FacadeHomeB,"facade-hd-home-2",BattenCladding},
@@ -121,7 +205,19 @@ inline constexpr std::array facadeMaterials{
         FacadeMaterial{FacadeIvoryRoughcast,"facade-urban-ivory-roughcast",Stucco},
         FacadeMaterial{FacadeBrickArch,"facade-urban-brick-arch",RedBrick},
         FacadeMaterial{FacadeSeafoamSiding,"facade-urban-seafoam-siding",PaintedCladding},
-        FacadeMaterial{FacadeSlateHung,"facade-urban-slate-hung",OxidizedZinc}},
+        FacadeMaterial{FacadeSlateHung,"facade-urban-slate-hung",OxidizedZinc},
+        FacadeMaterial{QuayWillow,"facade-quay-willow",Stucco},
+        FacadeMaterial{QuayOatmeal,"facade-quay-oatmeal",Siding},
+        FacadeMaterial{QuayTeak,"facade-quay-teak",BattenCladding},
+        FacadeMaterial{QuayBlush,"facade-quay-blush",PaintedCladding},
+        FacadeMaterial{QuayMint,"facade-quay-mint",LimeRender},
+        FacadeMaterial{QuayWalnut,"facade-quay-walnut",LimeRender},
+        FacadeMaterial{QuayBirch,"facade-quay-birch",Timber},
+        FacadeMaterial{QuayDovetail,"facade-quay-dovetail",BattenCladding},
+        FacadeMaterial{QuayFlint,"facade-quay-flint",Stucco},
+        FacadeMaterial{QuayMarsh,"facade-quay-marsh",LimeRender},
+        FacadeMaterial{QuayHoney,"facade-quay-honey",PaintedCladding},
+        FacadeMaterial{QuayJuniper,"facade-quay-juniper",OxidizedZinc}},
     std::array{FacadeMaterial{FacadeIndustrial,"facade-hd-industrial-0",CorrugatedMetal},
         FacadeMaterial{FacadeIndustrialA,"facade-hd-industrial-1",PressedSteel},
         FacadeMaterial{FacadeIndustrialB,"facade-hd-industrial-2",BoardConcrete},
@@ -133,7 +229,19 @@ inline constexpr std::array facadeMaterials{
         FacadeMaterial{FacadeSawtoothClerestory,"facade-urban-sawtooth-clerestory",CorrugatedMetal},
         FacadeMaterial{FacadeEnamelTrim,"facade-urban-enamel-trim",PaintedCladding},
         FacadeMaterial{FacadeSplitfaceBlock,"facade-urban-splitface-block",RusticatedStone},
-        FacadeMaterial{FacadeInsulatedPanel,"facade-urban-insulated-panel",PressedSteel}},
+        FacadeMaterial{FacadeInsulatedPanel,"facade-urban-insulated-panel",PressedSteel},
+        FacadeMaterial{QuayDockyard,"facade-quay-dockyard",CorrugatedMetal},
+        FacadeMaterial{QuayRailyard,"facade-quay-railyard",PressedSteel},
+        FacadeMaterial{QuaySilos,"facade-quay-silos",BoardConcrete},
+        FacadeMaterial{QuayIronworks,"facade-quay-ironworks",OxidizedZinc},
+        FacadeMaterial{QuayWarehouse,"facade-quay-warehouse",CorrugatedMetal},
+        FacadeMaterial{QuayMill,"facade-quay-mill",BoardConcrete},
+        FacadeMaterial{QuayBoilerhouse,"facade-quay-boilerhouse",Galvanized},
+        FacadeMaterial{QuaySawmill,"facade-quay-sawmill",WeatheredMetal},
+        FacadeMaterial{QuayTurbine,"facade-quay-turbine",CorrugatedMetal},
+        FacadeMaterial{QuayWorkshop,"facade-quay-workshop",PaintedCladding},
+        FacadeMaterial{QuayFreight,"facade-quay-freight",RusticatedStone},
+        FacadeMaterial{QuayFoundry,"facade-quay-foundry",PressedSteel}},
     std::array{FacadeMaterial{FacadeGlacier,"facade-core-glacier",SilkSpandrel},
         FacadeMaterial{FacadeViridian,"facade-core-viridian",SilkSpandrel},
         FacadeMaterial{FacadePearl,"facade-core-pearl",AnodizedTrim},
@@ -145,8 +253,21 @@ inline constexpr std::array facadeMaterials{
         FacadeMaterial{FacadeDepot,"facade-core-depot",PressedSteel},
         FacadeMaterial{FacadeLarch,"facade-core-larch",BattenCladding},
         FacadeMaterial{FacadeHeritage,"facade-core-heritage",RedBrick},
-        FacadeMaterial{FacadeArcade,"facade-core-arcade",ChampagneAlloy}},
+        FacadeMaterial{FacadeArcade,"facade-core-arcade",ChampagneAlloy},
+        FacadeMaterial{QuayIcefall,"facade-quay-icefall",SilkSpandrel},
+        FacadeMaterial{QuayEstuary,"facade-quay-estuary",SilkSpandrel},
+        FacadeMaterial{QuayNacre,"facade-quay-nacre",AnodizedTrim},
+        FacadeMaterial{QuayTopaz,"facade-quay-topaz",ChampagneAlloy},
+        FacadeMaterial{QuayAtelier,"facade-quay-atelier",HonedConcrete},
+        FacadeMaterial{QuayMuseum,"facade-quay-museum",HonedConcrete},
+        FacadeMaterial{QuayLoggia,"facade-quay-loggia",RibbedConcrete},
+        FacadeMaterial{QuayPavilion,"facade-quay-pavilion",HonedConcrete},
+        FacadeMaterial{QuayHangar,"facade-quay-hangar",PressedSteel},
+        FacadeMaterial{QuayAspen,"facade-quay-aspen",BattenCladding},
+        FacadeMaterial{QuayMerchant,"facade-quay-merchant",RedBrick},
+        FacadeMaterial{QuayBazaar,"facade-quay-bazaar",ChampagneAlloy}},
 };
+static_assert(facadeMaterials.front().size()==2u*facadePaletteWidth);
 static_assert([] {
     std::array<bool,Count> assigned{};
     for (const auto& group:facadeMaterials) for (const auto& facade:group) {

@@ -16,7 +16,7 @@ namespace relay {
 
 enum class SceneryLayer {
     Main, SurfaceDetail, Clutter, ArchitectureDetail, CloseDetail, Advertising, VegetationDetail, Billboard, PublicSpace,
-    Buildings, Skyline, Infrastructure
+    Buildings, Skyline, Infrastructure, Ridge
 };
 enum class ReflectiveSurface { None, StreetFilm, Asphalt, Pools, Waterway };
 enum class RoadsideLod { None, Mast, Bench, Bin, Count };
@@ -51,10 +51,15 @@ struct BuildingLod {
     std::vector<gfx::TextureId> colorTextures;
     std::vector<gfx::TextureId> surfaceTextures;
     std::vector<gfx::TextureId> emissionTextures;
+    // Room backdrops are much smaller on screen than wall sheets.
+    // Group the channels separately so a furnished tower cannot consume
+    // an entire block's facade forecast.
+    struct Interior { gfx::TextureId color,light,normal,orm; };
+    std::vector<Interior> interiors;
     bool detailed{};
     float detailHoldSeconds{};
 };
-struct SignalHead { V3 position; float yaw; unsigned junction; bool alternate; unsigned roadsideSign=~0u; bool overnightFlash{}; unsigned stage{},stageCount{2},street=~0u,lane{}; };
+struct SignalHead { V3 position; float yaw; unsigned junction; bool alternate; unsigned roadsideSign=~0u; bool overnightFlash{}; unsigned stage{},stageCount{2},street=~0u,lane{}; float station{}; bool horizontal{}; };
 struct IntersectionLamp { unsigned junction; V3 foot; unsigned light; };
 struct ParkingBay {
     V3 position,forward;
@@ -86,7 +91,7 @@ struct CountdownSign {
     V3 support,normal;
     bool median{};
 };
-enum class HighwayGuideKind { Departure, Confirmation, Entrance, EntranceGate };
+enum class HighwayGuideKind { Departure, Confirmation, Entrance };
 struct HighwayGuideSign {
     V3 rightSupport, normal;
     float station{}, clearance{};
@@ -105,7 +110,7 @@ struct RoadsideSignArt {
 struct StaticNode {
     V3 center, halfExtent;
     unsigned begin, end, left{}, right{};
-    bool casts{}, reflects{}, hasBuildings{};
+    bool casts:1{}, reflects:1{}, hasBuildings:1{}, hasRidge:1{};
     std::uint8_t distantMask{}; // One bit per batch in each eight-entry leaf.
 };
 struct MapBuildingWing {
@@ -161,6 +166,7 @@ struct MetroAccess {
     V3 lift,liftTop;
 };
 struct PlazaScreen { V3 position,normal; bool station; };
+struct FoodCourt { V3 center,front; };
 
 struct MetroMeshPart {
     gfx::MeshId mesh;
@@ -190,7 +196,10 @@ struct PavingGrid {
         return a+(b-a)*std::min(u,v)+(c-a)*std::abs(u-v);
     }
 };
+struct FixtureAudit { unsigned sampled{},avoided{},checked{},conflicts{}; };
+
 struct WorldArt {
+    FixtureAudit fixtureAudit;
     RainCover rainCover;
     PavingGrid pavingGrid;
     std::vector<unsigned char> fineTerrainTiles;
@@ -200,10 +209,12 @@ struct WorldArt {
     std::vector<gfx::MeshId> preparedMeshes;
     std::vector<gfx::TextureId> preparedTextures;
     std::vector<gfx::TextureId> facadeAtlases;
+    gfx::TextureId skylineColor{},skylineLight{};
     std::vector<gfx::VirtualTextureId> virtualMaterials;
     std::vector<StaticNode> visibility;
     std::vector<unsigned> visibilityRoots;
     std::vector<unsigned> planarWaterBatches;
+    SceneVisibility ventVisibility;
     SceneVisibility facadeVisibility,lampVisibility,walkwayLightVisibility,plazaLightVisibility,monumentLightVisibility,
         signalVisibility,fixtureVisibility,airportLampVisibility,airportSpotVisibility,entryLightVisibility;
     std::vector<OpaqueFacade> opaqueFacades;
@@ -260,12 +271,17 @@ struct WorldArt {
     unsigned buildings{}, outerBuildings{}, towers{}, highRises{}, refinedFronts{}, residentialYards{};
     std::array<unsigned,10> buildingRoofForms{};
     unsigned steppedTowers{};
-    uint16_t roomBackdropStyles{};
+    uint64_t roomBackdropStyles{};
     unsigned downtownTrees{}, riverParkTrees{};
     unsigned transitStops{}, wasteBins{}, streetFixtures{};
+    unsigned hydrants{}, recyclingStations{};
+    std::vector<FoodCourt> foodCourts;
     std::array<unsigned,6> streetBusinessCounts{};
     unsigned streetSigns{}, highwaySigns{};
     unsigned utilityCovers{};
+    // Appended on fine terrain upload, in world metres at the projected lid.
+    // Only drilled castings can emit and each belongs to one terrain tile.
+    std::vector<V3> manholeVents;
     float riverWalkMetres{};
     float tallestBuilding{};
     void indexBatches();
@@ -274,6 +290,7 @@ struct WorldArt {
 private:
     void indexNewFixtures();
     unsigned indexedBatches_{};
+    unsigned indexedVents_{},ventIndexAppends_{};
     unsigned indexedLights_{},indexedEntryLights_{},indexedPlazaLights_{};
     unsigned fixtureIndexAppends_{},entryIndexAppends_{},plazaIndexAppends_{};
 };

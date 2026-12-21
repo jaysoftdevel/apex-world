@@ -340,8 +340,13 @@ void landscapeDetails(Art& a,const CityLayout& city,const std::filesystem::path&
                     }
                 }
             };
-            if (a.deferred) a.deferred->add(point,renderPlants);
-            else renderPlants();
+            // Screen the whole patch while the placement index is alive.
+            // Deferred geometry workers must never query or rebuild that index.
+            const auto bed=V3{point.x,a.pavingGrid.elevation(city,point),point.z};
+            if (a.fixtureFits(bed,1.58f,1.08f)) {
+                if (a.deferred) a.deferred->add(point,renderPlants);
+                else renderPlants();
+            }
             if (seed%9u!=2u) continue;
             point+=street.lateral(s)*(side*(4.9f+11.f*random01(seed+13u)));
             const float size=.65f+1.7f*random01(seed+41u);
@@ -357,6 +362,8 @@ void landscapeDetails(Art& a,const CityLayout& city,const std::filesystem::path&
                 })) continue;
             const auto& rock=rocks[seed%rocks.size()];
             const float radius=.51f*std::hypot(rock.size.x,rock.size.z)*size,height=rock.size.y*size;
+            if (!a.fixtureFits(point,radius,height)) continue;
+            a.reserveFixture(point,radius,height);
             const auto model=objectBasis(point,rf::pi*2.f*random01(seed+7u))*rf::compose({},{},{size,size,size});
             const V3 center=point+V3{0,height*.5f,0};
             a.art.batches.push_back({rock.fine,rock.material,center,{radius,height*.51f,radius},
@@ -529,13 +536,21 @@ void treeShape(Art& a,V3 p,float height,float seed,TreeSpecies species,bool shar
     applyWind(fineLeaves,leavesStart);
     applyWind(fineWood,fineWoodStart);
 }
-void tree(Art& a,V3 p,float height,float seed,bool fruit,SceneryLayer layer) {
+bool tree(Art& a,V3 p,float height,float seed,bool fruit,SceneryLayer layer) {
     // Include the lean, limb tips and crossed leaf cards in the clearance.
-    if (a.elevatedRoads && a.elevatedRoads->reserves(p,height*.90f+.35f)) return;
+    if (a.elevatedRoads && a.elevatedRoads->reserves(p,height*.90f+.35f)) return false;
     const auto species=fruit?TreeSpecies::Orchard:cityLayout().waterDistance(p.x,p.z)<23.f && seed<.72f?TreeSpecies::Willow:
         seed>.63f?TreeSpecies::Birch:TreeSpecies::Plane;
     const bool birch=species==TreeSpecies::Birch;
     const float root=height*(birch?.026f:fruit?.033f:.044f);
+    // Give the trunk and the upper foliage separate clearance. A low
+    // kerb can sit below a crown, but a mast or a viaduct cannot.
+    const auto crownBase=p+V3{0,height*.37f,0};
+    const float spread=height*(birch?.31f:fruit?.42f:.49f);
+    if (!a.fixtureFits(p,root*1.35f,height*.60f) ||
+        !a.fixtureFits(crownBase,spread,height*.81f)) return false;
+    a.reserveFixture(p,root*1.35f,height*.60f);
+    a.reserveFixture(crownBase,spread,height*.81f);
     a.obstacle(p+V3{0,height*.28f,0},{root*2.37f,height*.56f,root*2.37f});
     if (a.deferred) {
         // The near-ground trunk is shared and visible wherever its collider exists.
@@ -562,6 +577,7 @@ void tree(Art& a,V3 p,float height,float seed,bool fruit,SceneryLayer layer) {
             a.flush(layer);
         });
     } else treeShape(a,p,height,seed,species);
+    return true;
 }
 
 void highwayGroves(Art& art,const CityLayout& city,const Parcels& lots) {
@@ -577,6 +593,8 @@ void highwayGroves(Art& art,const CityLayout& city,const Parcels& lots) {
         const float radius=tree.height*.64f+.6f;
         if (!art.clearOfStreetWalks(p,radius)) return false;
         tree.foot.y=art.pavingGrid.elevation(city,p);
+        if (!art.fixtureFits(tree.foot,radius,tree.height*1.18f)) return false;
+        art.reserveFixture(tree.foot,radius,tree.height*1.18f);
         groves[tile(p)].push_back(tree);
         if (random01(tree.seed+57u)<.58f)
             drifts[tile(p)].push_back({p,radius,tree.seed+463u});
@@ -873,6 +891,10 @@ void waterfrontGardens(Art& art,const CityLayout& city) {
                 auto bank=place(along,road.sidewalk+2.35f);
                 if (!free(bank,2.1f) || city.sidewalkClearance(bank)<1.81f ||
                     city.waterDistance(bank.x,bank.z)<5.4f || city.highway().reserves(bank,1.95f)) continue;
+                // This soft bed has no rigid-body obstacle. Keep the entire planted
+                // footprint clear when the later market and sign passes run.
+                if (!art.fixtureFits(bank,2.1f,1.7f)) continue;
+                art.reserveFixture(bank,2.1f,1.7f);
                 for (int j=0;j<12;++j) {
                     const auto rim=[&](int n,float scale) {
                         const float angle=2.f*rf::pi*float(n)/12.f;
@@ -932,9 +954,17 @@ void downtownTrees(Art& a,const CityLayout& city) {
                 });
                 if (blocked) continue;
                 center.y=a.pavingGrid.elevation(city,center);
+                // The rectangular grate extends beyond both the trunk and the planter.
+                if (!a.fixtureFits(center,1.18f,.12f)) continue;
                 const auto pattern=seed+unsigned(station*73.f);
                 const float height=rf::mix(quay?5.4f:4.6f,quay?7.04f:6.9f,random01(pattern));
                 const V3 along=road.heading(station,true),sideways=road.lateral(station);
+                const auto root=center+V3{0,.091f,0};
+                const float coast=city.waterDistance(center.x,center.z);
+                const bool coastalAvenue=avenue && coast<118.f && pattern%4u!=0u;
+                const float palmHeight=rf::mix(6.9f,quay?9.8f:8.7f,random01(pattern+501u));
+                if ((!(coastalAvenue || boulevard) || !coastalPalm(a,root,palmHeight,pattern)) &&
+                    !tree(a,root,height,random01(pattern+73u))) continue;
                 const auto tint=colored(limestone,.84f+random01(pattern+17u)*.24f);
                 a.rounded(FoundryStone,center+V3{0,.035f,0},{1.48f,.091f,1.81f},tint,yaw);
                 a.cube(Charcoal,center+V3{0,.084f,0},{1.33f,.025f,1.67f},grille,yaw);
@@ -943,16 +973,11 @@ void downtownTrees(Art& a,const CityLayout& city) {
                     a.cube(CastIron,center+sideways*(float(bar)*.160f)+V3{0,.104f,0},
                         {.038f,.024f,1.58f},grille,yaw);
                 }
-                const auto root=center+V3{0,.091f,0};
-                const float coast=city.waterDistance(center.x,center.z);
-                const bool coastalAvenue=avenue && coast<118.f && pattern%4u!=0u;
-                const float palmHeight=rf::mix(6.9f,quay?9.8f:8.7f,random01(pattern+501u));
-                if (!(coastalAvenue || boulevard) || !coastalPalm(a,root,palmHeight,pattern))
-                    tree(a,root,height,random01(pattern+73u));
                 for (float sideOfTree:{-1.f,1.f}) {
                     const V3 stake=center+along*(sideOfTree*.41f);
                     a.beam(Timber,stake,stake+V3{0,.95f,0},.057f,.052f,{.75f,.69f,.58f,1});
                 }
+                a.reserveFixture(center,1.18f,.12f);
                 ++a.art.downtownTrees;
                 a.flush();
             }

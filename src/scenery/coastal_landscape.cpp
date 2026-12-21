@@ -7,7 +7,7 @@ bool coastalPalm(Art& art,V3 base,float height,unsigned seed) {
     // Keep both parts on the same spatial key and LOD bounds. A tree must
     // never switch its crown independently of the trunk beneath it.
     constexpr float cell=53.f;
-    auto& trees=art.palms[{int(std::floor(base.x/cell)),int(std::floor(base.z/cell))}];
+
     constexpr V3 up{0,1,0};
     const float bearing=random01(seed)*rf::pi*2.f;
     const V3 lean{std::cos(bearing),0,std::sin(bearing)};
@@ -16,6 +16,13 @@ bool coastalPalm(Art& art,V3 base,float height,unsigned seed) {
     // Mature trunks lengthen much more than they widen. Keep an avenue
     // palm's footprint in its existing tree grate.
     const float girth=std::min(height,6.1f);
+    const auto crownBase=spine(1.f)-up*(height*.31f);
+    const float trunkRadius=girth*.06f+height*bend*.25f;
+    if (!art.spanFits(base,spine(1.f),trunkRadius) ||
+        !art.fixtureFits(crownBase,height*.45f,height*.62f)) return false;
+    art.reserveSpan(base,spine(1.f),trunkRadius);
+    art.reserveFixture(crownBase,height*.45f,height*.62f);
+    auto& trees=art.palms[{int(std::floor(base.x/cell)),int(std::floor(base.z/cell))}];
     const auto radial=[](float turn) { return V3{std::cos(turn),0,std::sin(turn)}; };
     const auto trunk=[&](unsigned ring,unsigned side) {
         const float t=float(ring)/14.f,azimuth=float(side)/10.f*rf::pi*2.f;

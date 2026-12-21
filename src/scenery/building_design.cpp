@@ -63,28 +63,35 @@ BuildingFacadeAppearance buildingFacadeAppearance(const BuildingDesign& design,u
     using Skin=FacadeFamily;
     const auto family=design.family;
     const unsigned district=unsigned(design.character);
-    const unsigned variant=((key>>12u)+district*5u)%12u;
+    // Preserve the same palette on the shell, reflection, lobby and street
+    // mesh. Select the alternate finish independently of the floor pattern.
+    const unsigned bank=((key>>7u)&1u)*facadePaletteWidth;
+    const unsigned slot=((key>>12u)+district*5u)%facadePaletteWidth;
+    const unsigned variant=slot+bank;
     const auto choice=[&]() -> FacadeMaterial {
         const auto& core=facadeMaterials[unsigned(FacadeGroup::District)];
         const auto& home=facadeMaterials[unsigned(FacadeGroup::Residential)];
         switch (family) {
-        case Skin::Glass: return core[variant%4u];
-        case Skin::Concrete: return core[4u+variant%4u];
+        case Skin::Glass: return core[bank+slot%4u];
+        case Skin::Concrete: return core[bank+4u+slot%4u];
         case Skin::Historic:
-            return key%3u==0u?core[10]:facadeMaterials[unsigned(FacadeGroup::Masonry)][variant];
+            // The brick arch belongs here, away from modern housing.
+            if (design.kind==BuildingKind::Rowhouse && key%7u==0u)
+                return home[9];
+            return key%3u==0u?core[bank+10u]:facadeMaterials[unsigned(FacadeGroup::Masonry)][variant];
         case Skin::Industrial:
-            return key%4u==0u?core[8]:facadeMaterials[unsigned(FacadeGroup::Industrial)][variant];
+            return key%4u==0u?core[bank+8u]:facadeMaterials[unsigned(FacadeGroup::Industrial)][variant];
         case Skin::Residential:
             // The brick-arch asset belongs to period buildings only.
-            return variant==9u || key%4u==0u?core[9]:home[variant];
+            return variant==9u || key%4u==0u?core[bank+9u]:home[variant];
         case Skin::Modern:
-            if (design.kind==BuildingKind::Rowhouse) return key%3u?core[9]:home[7];
-            if (key%5u<2u) return core[11];
-            if (key%5u==2u) return core[4u+variant%4u];
+            if (design.kind==BuildingKind::Rowhouse) return key%3u?core[bank+9u]:home[bank+7u];
+            if (key%5u<2u) return core[bank+11u];
+            if (key%5u==2u) return core[bank+4u+slot%4u];
             return facadeMaterials[unsigned(FacadeGroup::Office)][variant];
         case Skin::Unassigned:
             // Special buildings outside the parcel planner still get a safe finish.
-            return core[design.kind==BuildingKind::Workshop?8u:variant%4u];
+            return core[bank+(design.kind==BuildingKind::Workshop?8u:slot%4u)];
         }
         return core[0];
     };
@@ -117,7 +124,7 @@ BuildingFacadeAppearance buildingFacadeAppearance(const BuildingDesign& design,u
             Color{.79f,.95f,1.07f,1},Color{.73f,1.04f,.99f,1},
             Color{.94f,.98f,1.01f,1},Color{1.07f,.93f,.74f,1}
         };
-        return {finish.finish,finish.cladding,glass?tint(coat,glazing[variant%4u]):coat,key};
+        return {finish.finish,finish.cladding,glass?tint(coat,glazing[slot%4u]):coat,key};
     }
     const float weight=family==Skin::Modern?.51f:.36f;
     const float grade=rf::mix(.83f,1.10f,float(key&255u)/255.f);

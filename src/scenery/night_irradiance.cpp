@@ -1,5 +1,6 @@
 #include "night_irradiance.hpp"
 #include "art.hpp"
+#include "city/southern_ridge.hpp"
 #include "deck_irradiance.hpp"
 
 #include <algorithm>
@@ -119,6 +120,11 @@ void bakeNightIrradiance(Art& art,const CityLayout& city) {
         const V3 tint=cool?V3{.48f,.76f,.99f}:V3{.99f,.64f,.41f};
         inject(sign.center+sign.normal*7.f,tint*std::min(.037f,sign.width*.0033f),78.f,53.f);
     }
+    // Broad indirect light from the floodlit letters on the exposed bluff.
+    // Place the bounce in the highest slice of the irradiance grid.
+    for (float t=-100.f;t<=100.f;t+=50.f)
+        inject({southern::signX+t*.73f+12.f,95.f,southern::signZ-t*.68f+13.f},
+            {.22f,.16f,.10f},84.f,61.f);
     // Planes side by side, then a 4 m sky-aperture map. A single resident
     // image avoids a new texture unit and works with the GL 3.3 sampler budget.
     constexpr int maskSize=2304;

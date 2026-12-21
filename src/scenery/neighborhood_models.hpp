@@ -12,6 +12,8 @@ namespace relay::scenery {
 void buildRearWing(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,bool detailed=true);
 void neighborhoodBuilding(Art& a,float width,float depth,const BuildingDesign& design,unsigned seed,bool compact,unsigned style);
 
+void ridgeFrontage(Art& art,const Parcel& house,const BuildingDesign& design,unsigned seed);
+
 inline float neighborhoodWindowBays(float span,BuildingKind kind) {
     const float bay=kind==BuildingKind::House?3.60f:kind==BuildingKind::Workshop?4.65f:3.18f;
     return std::max(1.f,std::round(span/bay));
@@ -28,11 +30,11 @@ public:
         const auto appearance=buildingFacadeAppearance(design,seed);
         const bool relief=!wing && infillMidrise(design);
         const unsigned style=(relief?appearance.seed:seed)%4u;
-        // The midrise frame has no gable orientation, shop-specific doorway
-        // or separate masonry profile. Share it across uses and let the
-        // building's individual storefront, palette and glazing dress it.
+        // Offices omit the first front row for a through-glazed reception.
+        // Keep them separate from opaque housing and shop prototypes.
+        const bool reception=relief && design.kind==BuildingKind::Office;
         const auto key=relief?
-            std::tuple{BuildingKind::Apartments,design.floors,RoofForm::Flat,false,style,false,true,
+            std::tuple{reception?BuildingKind::Office:BuildingKind::Apartments,design.floors,RoofForm::Flat,false,style,false,true,
                 design.family==FacadeFamily::Glass?FacadeFamily::Glass:FacadeFamily::Concrete,true}:
             std::tuple{design.kind,wing?1:design.floors,form,across,style,wing,compact,design.family,false};
         auto [found,inserted]=models_.try_emplace(key);
@@ -111,7 +113,10 @@ public:
             art_.art.batches.back().buildingLod=buildingLod;
             art_.art.batches.back().windowEmission=windowLightFinish(part.finish,true);
         }
-        if (!wing) art_.flush(SceneryLayer::Buildings,false,buildingLod);
+        if (reception) placeParcel(art_,plot,SceneryLayer::Buildings,[&] {
+            infillLobby(art_,plot,design,seed,false);
+        },buildingLod);
+        else if (!wing) art_.flush(SceneryLayer::Buildings,false,buildingLod);
         for (const auto& face:model.facades)
             art_.art.opaqueFacades.push_back({rf::transformPoint(transform,face.corner),
                 rf::transformVector(transform,face.horizontal),rf::transformVector(transform,face.vertical),

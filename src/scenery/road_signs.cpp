@@ -40,6 +40,8 @@ void streetNameSigns(Art& a,const CityLayout& city) {
                 auto place=avenue.at(station,side*(avenue.halfWidth+1.43f));
                 if (city.sidewalkClearance(place)>-.38f || !streetFixtureFits(a,city,place,.39f)) continue;
                 place.y=city.elevation(place.x,place.z);
+                if (!a.fixtureFits(place,.97f,2.68f)) continue;
+                a.reserveFixture(place,.97f,2.68f);
                 base=place;
                 break;
             }
@@ -67,7 +69,12 @@ void streetNameSigns(Art& a,const CityLayout& city) {
         for (const auto& blade:blades) {
             const float yaw=std::atan2(blade.normal.x,blade.normal.z);
             a.rounded(RouteBlue,blade.center,{blade.width,.185f,.041f},{},yaw);
-            a.rounded(Steel,blade.center+up*.091f,{blade.width-.037f,.020f,.047f},galvanised,yaw);
+            // These are lettered on both sides. Retain both legends inside a
+            // double-sided perimeter extrusion instead of covering one face.
+            for (float side:{-1.f,1.f}) {
+                a.cube(BrushedAluminum,blade.center+up*(side*.091f),{blade.width+.02f,.017f,.048f},{},yaw);
+                a.cube(BrushedAluminum,blade.center+blade.right*(side*blade.width*.50f),{.020f,.165f,.048f},{},yaw);
+            }
         }
         for (const auto& blade:blades) {
             const float size=std::min(.0205f,(blade.width-.12f)/art::signWidth(blade.name));
@@ -85,9 +92,87 @@ void signRectangle(Art& art,const RoadPanel& sign,Finish finish,float x,float y,
     art.bucket[finish].quad(sign.at(x-w,y-h),sign.at(x+w,y-h),sign.at(x+w,y+h),sign.at(x-w,y+h),{},sign.normal);
 }
 
+namespace {
+// A panel-local frame keeps the brushing horizontal even on curved ramps.
+// One material batch includes the rolled lip, reinforcing channels and clips.
+struct SignBack {
+    MeshBuilder& mesh;
+    V3 center,back,right;
+    static constexpr V3 up{0,1,0};
+    static constexpr Color rim{.92f,.95f,.97f,1}, channel{.66f,.71f,.73f,1}, seam{.25f,.29f,.31f,1};
+    V3 at(float x,float y,float depth) const { return center+right*x+up*y+back*depth; }
+    UV uv(V3 p) const { return {rf::dot(p-center,right)*.57f,(p.y-center.y)*.93f}; }
+
+    void strip(float x,float y,float halfWidth,float halfHeight,float depth,Color tint) const {
+        mesh.quad(at(x-halfWidth,y-halfHeight,depth),at(x+halfWidth,y-halfHeight,depth),
+            at(x+halfWidth,y+halfHeight,depth),at(x-halfWidth,y+halfHeight,depth),
+            tint,back,halfWidth*1.14f,halfHeight*1.86f);
+    }
+
+    void rail(float y,float span) const {
+        const float h=span>1.f?.039f:.026f;
+        const float depth=span>1.f?.092f:.081f;
+        strip(0,y,span,h,depth,channel);
+        for (float sign:{-1.f,1.f}) {
+            const float edge=y+sign*h,end=span*sign;
+            mesh.quad(at(-span,edge,.035f),at(span,edge,.035f),at(span,edge,depth),
+                at(-span,edge,depth),sign>0?rim:seam,up*sign,span,.06f);
+            mesh.quad(at(end,y-h,.035f),at(end,y+h,.035f),at(end,y+h,depth),
+                at(end,y-h,depth),seam,right*sign,.05f,.07f);
+        }
+        strip(0,y,span-.014f,h*.24f,depth+.003f,seam);
+        // Two bright clamp heads straddle each support. Widths match the
+        // roadside twin-post pattern and the hangers of the wider gantries.
+        const float pitch=span>1.92f?span*.82f:span>1.05f?.94f:0.f;
+        for (float side:{-1.f,1.f}) {
+            const float x=side*(pitch+.074f);
+            strip(x,y,.019f,h*.85f,depth+.006f,rim);
+            strip(x,y,.010f,.010f,depth+.009f,seam);
+        }
+    }
+
+    void curvedEdge(V3 a,V3 b) const {
+        const auto rear=center+back*.035f;
+        const auto ea=a+back*.089f,eb=b+back*.089f;
+        const auto ia=rf::mix(rear,a+back*.072f,.928f),ib=rf::mix(rear,b+back*.072f,.928f);
+        mesh.quad(a,b,eb,ea,channel,(a+b)*.5f-center);
+        mesh.quad(ea,eb,ib,ia,rim,back);
+        mesh.triangle(ia,ib,rear,{},back,uv(ia),uv(ib),uv(rear));
+    }
+};
+}
+
+void signTray(Art& art,V3 center,V3 normal,float width,float height) {
+    const SignBack plate{art.bucket[BrushedAluminum],center,normal*-1.f,rf::cross(V3{0,1,0},normal)};
+    const float w=width*.5f+.020f,h=height*.5f+.020f;
+    const float lip=std::min(.045f,height*.045f);
+    // Recessed rear skin and four folded edges. Unlike a scaled bevelled
+    // cube, the lip keeps a constant width on 10 m wide motorway signs.
+    plate.strip(0,0,w-lip,h-lip,.035f,{});
+    const auto ring=[&](float inset,float depth) {
+        return std::array{plate.at(inset-w,inset-h,depth),plate.at(w-inset,inset-h,depth),
+                          plate.at(w-inset,h-inset,depth),plate.at(inset-w,h-inset,depth)};
+    };
+    const auto front=ring(0,-.046f),edge=ring(0,.055f),inside=ring(lip,.035f);
+    plate.mesh.quad(front[0],front[1],front[2],front[3],SignBack::rim,normal,width*.57f,height*.93f);
+    for (unsigned i=0;i<4;++i) {
+        const auto j=(i+1u)%4u;
+        const float length=i%2u?height:width;
+        plate.mesh.quad(front[i],front[j],edge[j],edge[i],SignBack::channel,
+            (edge[i]+edge[j])*.5f-center,length*.57f,.10f);
+        plate.mesh.quad(edge[i],edge[j],inside[j],inside[i],SignBack::rim,plate.back,length*.57f,lip);
+    }
+    const auto sheets=unsigned(std::ceil(width/1.76f));
+    for (unsigned i=1;i<sheets;++i) {
+        const float seam=width*(float(i)/float(sheets)-.5f);
+        plate.strip(seam,0,.006f,h-lip,.039f,SignBack::seam);
+    }
+    for (float side:{-1.f,1.f}) plate.rail(side*height*.28f,width*.441f);
+}
+
 RoadPanel roadPanel(Art& art,V3 center,V3 normal,float width,float height,Finish color,Finish border) {
     const float yaw=std::atan2(normal.x,normal.z);
-    art.rounded(Galvanized,center,{width+.04f,height+.04f,.092f},{.70f,.76f,.79f,1},yaw);
+    signTray(art,center,normal,width,height);
     art.rounded(color,center+normal*.048f,{width,height,.026f},{},yaw);
     const RoadPanel panel{center+normal*.064f,normal,rf::cross(V3{0,1,0},normal),width,height};
     const float line=std::min(.045f,height*.040f);
@@ -128,15 +213,15 @@ RoadPanel roundel(Art& art,V3 center,V3 normal,float diameter,bool speed) {
     const RoadPanel panel{center+normal*.037f,normal,right,diameter,diameter};
     constexpr unsigned segments=48u;
     const float radius=diameter*.5f,inner=radius*(speed?.77f:0.f);
+    const SignBack rear{art.bucket[BrushedAluminum],center,normal*-1.f,right};
+    for (float sign:{-1.f,1.f}) rear.rail(sign*diameter*.20f,diameter*.344f);
     const auto at=[&](unsigned i,float scale) {
         const float angle=2.f*std::numbers::pi_v<float>*float(i)/float(segments);
         return panel.at(std::cos(angle)*scale,std::sin(angle)*scale);
     };
     for (unsigned i=0;i<segments;++i) {
         const auto a=at(i,radius),b=at(i+1u,radius);
-        const auto depth=normal*.074f;
-        art.bucket[Galvanized].quad(a-depth,b-depth,b,a,{},rf::normalized((a+b)*.5f-panel.face));
-        art.bucket[Galvanized].triangle(b-depth,a-depth,panel.face-depth,{},normal*-1.f);
+        rear.curvedEdge(a,b);
         if (speed) {
             const auto c=at(i+1u,inner),d=at(i,inner);
             art.bucket[Vermilion].quad(a,b,c,d,{},normal);
@@ -147,17 +232,18 @@ RoadPanel roundel(Art& art,V3 center,V3 normal,float diameter,bool speed) {
 }
 
 void yieldSign(Art& art,V3 foot,V3 normal) {
-    signPost(art,foot,2.27f,false);
+    signPost(art,foot-normal*.119f,2.59f,false);
     const V3 center=foot+V3{0.f,2.42f,0.f};
     const V3 right=rf::cross(V3{0.f,1.f,0.f},normal);
     const RoadPanel panel{center+normal*.037f,normal,right,.85f,.74f};
     const std::array edge{panel.at(-.425f,.245f),panel.at(0.f,-.49f),panel.at(.425f,.245f)};
-    const auto back=normal*.074f;
+    const SignBack rear{art.bucket[BrushedAluminum],center,normal*-1.f,right};
+    rear.rail(.113f,.286f);
+    rear.rail(-.12f,.144f);
     for (std::size_t i=0;i<edge.size();++i) {
         const auto a=edge[i],b=edge[(i+1u)%edge.size()];
         const auto c=rf::mix(panel.face,b,.69f),d=rf::mix(panel.face,a,.69f);
-        art.bucket[Galvanized].quad(a-back,b-back,b,a,{},rf::normalized((a+b)*.5f-panel.face));
-        art.bucket[Galvanized].triangle(b-back,a-back,panel.face-back,{},normal*-1.f);
+        rear.curvedEdge(a,b);
         art.bucket[Vermilion].quad(a,b,c,d,{},normal);
         art.bucket[SignWhite].triangle(d,c,panel.face,{},normal);
     }
@@ -224,13 +310,16 @@ void streetTrafficSigns(Art& art,const CityLayout& city) {
                 auto foot=road.at(station,offset);
                 if (!streetFixtureFits(art,city,foot,.35f) || city.sidewalkClearance(foot)>-.22f) continue;
                 foot.y=art.pavingGrid.elevation(city,foot);
+                if (!art.fixtureFits(foot,.46f,2.90f)) continue;
+                art.reserveFixture(foot,.46f,2.90f);
                 art.flush();
-                signPost(art,foot,2.38f);
-                speedRoundel(art,foot+V3{0.f,2.42f,0.f},road.heading(station,forward)*-1.f,
+                const auto normal=road.heading(station,forward)*-1.f;
+                signPost(art,foot-normal*.119f,2.63f);
+                speedRoundel(art,foot+V3{0.f,2.42f,0.f},normal,
                     .78f,streetSpeedLimitKph(city,road.at(station)));
                 ++art.art.streetSigns;
                 auto& post=art.art.obstacles.back();
-                post.position=foot+V3{0,1.44f,0};
+                post.position=foot-normal*.119f+V3{0,1.44f,0};
                 post.halfExtent.y=1.44f;
                 art.registerRoadsideSign();
                 break;
@@ -255,9 +344,11 @@ void streetTrafficSigns(Art& art,const CityLayout& city) {
                 if (!streetFixtureFits(art,city,foot,.38f) || !clearAboveRoad(city.highway(),foot,3.f)) continue;
                 foot.y=art.pavingGrid.elevation(city,foot);
                 const auto normal=road.heading(station,forward)*-1.f;
+                if (!art.fixtureFits(foot,.53f,3.05f)) continue;
+                art.reserveFixture(foot,.53f,3.05f);
                 art.flush();
                 yieldSign(art,foot,normal);
-                const auto owner=art.roadsideProp(foot+V3{0.f,1.43f,0.f},{.15f,2.86f,.15f},
+                const auto owner=art.roadsideProp(foot-normal*.119f+V3{0.f,1.43f,0.f},{.15f,2.86f,.15f},
                     std::atan2(normal.x,normal.z),RoadsideKind::Sign);
                 art.flushRoadside(owner);
                 ++art.art.streetSigns;
@@ -279,10 +370,13 @@ void streetTrafficSigns(Art& art,const CityLayout& city) {
             auto foot=feeder.at(station,feeder.halfWidth+1.82f);
             if (!streetFixtureFits(art,city,foot,.38f)) continue;
             foot.y=art.pavingGrid.elevation(city,foot);
+            const float radius=ramp.entrance?.91f:.49f;
+            if (!art.fixtureFits(foot,radius,3.f)) continue;
+            art.reserveFixture(foot,radius,3.f);
             art.flush();
-            signPost(art,foot,2.44f,false);
             const auto normal=direction*-1.f;
-            const unsigned owner=art.roadsideProp(foot+V3{0,1.42f,0},{.17f,2.84f,.17f},
+            signPost(art,foot-normal*.119f,2.74f,false);
+            const unsigned owner=art.roadsideProp(foot-normal*.119f+V3{0,1.42f,0},{.17f,2.84f,.17f},
                 std::atan2(normal.x,normal.z),RoadsideKind::Sign);
             if (ramp.entrance) {
                 HighwayPanel panel(art,foot+V3{0,2.43f,0},normal,1.66f,.90f);

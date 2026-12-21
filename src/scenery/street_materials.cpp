@@ -57,6 +57,28 @@ void workshopMaterials(Art& a,const std::filesystem::path& assets,bool indoors) 
 }
 
 void roadTextures(Art& a,const std::filesystem::path& assets) {
+    // One small, seamless sheet shared by all sign trays. Along-grain scratches
+    // affect both specular width and relief and fade out through filtered mips.
+    const auto aluminum=a.uploadToRenderer([](auto& renderer) {
+        return bakeSurfaceMaps(renderer,256,.25f,[](float u,float v,uint32_t index) {
+            const float brush=tileNoise(u,v,6,239,7813u)-.5f;
+            const float swath=tileNoise(u,v,3,33,8367u)-.5f;
+            const float grain=random01(index+16723u)-.5f;
+            const float shade=.139f*brush+.081f*swath+.027f*grain;
+            return SurfacePixel{{.856f+shade,.881f+shade,.898f+shade},
+                .32f*brush+.18f*swath+.047f*grain,.39f-.17f*brush+.07f*swath,1.f,.84f};
+        });
+    });
+    a.material(BrushedAluminum,{1,1,1,1},1.f);
+    auto& sheet=a.finish[BrushedAluminum];
+    aluminum.bind(sheet);
+    sheet.metallic=1.f;
+    sheet.anisotropy=.34f;
+    sheet.clearcoat=.08f;
+    sheet.clearcoatRoughness=.35f;
+    sheet.wetness=.30f;
+    sheet.probeReflectionsOnly=true;
+
     const auto materials=assets/"materials";
     // The entire network shares one mip chain. The world projection supplies
     // the local mix across road pieces, intersections, ramps and airfields.

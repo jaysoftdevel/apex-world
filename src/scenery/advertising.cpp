@@ -94,6 +94,30 @@ void streetPoster(Art& art,V3 base,V3 front,unsigned campaign,const GarageSite* 
     art.flush(SceneryLayer::Advertising);
 }
 
+// Test the whole illuminated face and maintenance gallery, not only
+// ground samples at the edge of the lot. Commit both feet together.
+bool reserveBoard(Art& art,const CityLayout& city,const Parcel& site,float height,float bottom) {
+    constexpr V3 up{0,1,0};
+    const auto middle=site.center-site.front*.27f;
+    const auto half=site.right*(site.width*.5f+.10f);
+    const auto base=middle+up*(bottom+.12f);
+    const int bands=std::max(1,int(std::ceil(height/1.1f)));
+    const auto band=[&](int i) { return base+up*((height-.27f)*float(i)/bands); };
+    for (int i=0;i<=bands;++i)
+        if (!art.spanFits(band(i)-half,band(i)+half,.91f)) return false;
+    const auto footing=[&](float side) {
+        auto p=site.at(side*site.width,-.31f);
+        p.y=city.elevation(p.x,p.z);
+        return p;
+    };
+    const std::array feet{footing(-.29f),footing(.29f)};
+    for (auto foot:feet)
+        if (!art.fixtureFits(foot,.65f,base.y-foot.y)) return false;
+    for (auto foot:feet) art.reserveFixture(foot,.65f,base.y-foot.y);
+    for (int i=0;i<=bands;++i) art.reserveSpan(band(i)-half,band(i)+half,.91f);
+    return true;
+}
+
 void commercialBoard(Art& art,const CityLayout& city,const Parcel& site,float height,float bottom,unsigned campaign,
                      CitySignType type,const GarageSite* workshop,std::optional<V3> approachView={},unsigned motorway=~0u) {
     const bool highway=type==CitySignType::BeltwayBillboard;
@@ -220,6 +244,7 @@ void cityAdvertising(Art& art,const CityLayout& city,const Parcels& lots) {
                     if (!vacant(plot,.65f,true) || !boardVisibleFrom(art,eye,center) ||
                         rf::dot(rf::normalized(eye-center),front)<.45f) continue;
                     const unsigned seed=i*7751u+unsigned(station)+unsigned(bank>0.f);
+                    if (!reserveBoard(art,city,plot,signHeight,bottom)) continue;
                     commercialBoard(art,city,plot,signHeight,bottom,districtCampaign(districtAt(city,p),seed),
                         CitySignType::IlluminatedBillboard,workshops.pick(p,seed),eye);
                     largeBoards.push_back(p);
@@ -261,6 +286,7 @@ void cityAdvertising(Art& art,const CityLayout& city,const Parcels& lots) {
                     const Parcel plot{p,front,rf::cross({0,1,0},front),width,2.44f};
                     const auto face=p+V3{0,bottom+width*.25f,0}+front*.22f;
                     if (!vacant(plot,.76f) || !boardVisibleFrom(art,eye,face)) continue;
+                    if (!reserveBoard(art,city,plot,width*.50f,bottom)) continue;
                     commercialBoard(art,city,plot,width*.50f,bottom,
                         districtCampaign(district,seed+count),CitySignType::IlluminatedBillboard,workshops.pick(p,seed+count),eye);
                     largeBoards.push_back(p);
@@ -297,8 +323,11 @@ void cityAdvertising(Art& art,const CityLayout& city,const Parcels& lots) {
             if (spaced(posters,p,65.f) && city.sidewalkClearance(p)<-.22f &&
                 !city.highway().reserves(p,1.18f) && streetFixtureFits(art,city,p,.69f)) {
                 p.y=art.pavingGrid.elevation(city,p)+.011f;
-                streetPoster(art,p,onLevel,campaign,workshops.pick(p,seed));
-                posters.push_back(p);
+                if (art.fixtureFits(p,.73f,2.38f)) {
+                    art.reserveFixture(p,.73f,2.38f);
+                    streetPoster(art,p,onLevel,campaign,workshops.pick(p,seed));
+                    posters.push_back(p);
+                }
             }
         }
         if (!arterial && (city.urbanDensity(road.at(station))>.58f || i%3u!=0u)) continue;
@@ -309,8 +338,9 @@ void cityAdvertising(Art& art,const CityLayout& city,const Parcels& lots) {
             p.y=city.elevation(p.x,p.z);
             const V3 front=rf::normalized(normal-road.heading(station,true)*side*.40f);
             const Parcel plot{p,front,rf::cross({0,1,0},front),width,1.61f};
-            if (!vacant(plot,.55f)) continue;
-            commercialBoard(art,city,plot,width*.50f,rf::mix(1.7f,3.10f,random01(seed+71u)),campaign,
+            const float bottom=rf::mix(1.7f,3.10f,random01(seed+71u));
+            if (!vacant(plot,.55f) || !reserveBoard(art,city,plot,width*.50f,bottom)) continue;
+            commercialBoard(art,city,plot,width*.50f,bottom,campaign,
                 CitySignType::DistrictBoard,workshops.pick(p,seed+26u));
             boards.push_back(p);
             break;
@@ -347,7 +377,7 @@ void cityAdvertising(Art& art,const CityLayout& city,const Parcels& lots) {
                     const bool clear=std::ranges::all_of(std::array{-.52f,0.f,.52f},[&](float x) {
                         return !highway.reserves(plot.at(x*width,0),5.2f);
                     });
-                    if (!clear) continue;
+                    if (!clear || !reserveBoard(art,city,plot,height,bottom)) continue;
                     commercialBoard(art,city,plot,height,bottom,districtCampaign(district,seed+unsigned(nominal/27.f)),
                         CitySignType::BeltwayBillboard,workshops.pick(p,seed),eye,index);
                     boards.push_back(p);

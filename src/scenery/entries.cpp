@@ -85,11 +85,16 @@ void doorFixture(Art& art,V3 door,V3 face,unsigned address) {
 
 void parkingEntry(Art& art,V3 foot,V3 normal,std::string_view label) {
     normal=rf::normalized(V3{normal.x,0.f,normal.z});
+    const auto panel=foot+up*2.23f;
+    const auto side=rf::cross(up,normal)*.78f;
+    if (!art.fixtureFits(foot,.19f,2.52f) || !art.spanFits(panel-side,panel+side,.54f)) return;
+    art.reserveFixture(foot,.19f,2.52f);
+    art.reserveSpan(panel-side,panel+side,.54f);
     const float yaw=std::atan2(normal.x,normal.z);
     const auto sign=roadPanel(art,foot+up*2.17f,normal,1.58f,.78f,RouteBlue,SignWhite);
     signText(art,sign,"P",-.52f,.025f,.46f);
     signText(art,sign,label,.22f,-.027f,.137f);
-    art.cyl(Galvanized,foot+up*1.09f,{.087f,2.18f,.087f});
+    art.cyl(Galvanized,foot+up*1.21f-normal*.12f,{.087f,2.42f,.087f});
     const auto emitter=foot+up*2.62f+normal*.23f;
     art.cube(AnodizedTrim,emitter+up*.039f,{.83f,.104f,.26f},{},yaw);
     art.cube(NeutralDiffuser,emitter-up*.019f,{.69f,.026f,.16f},{},yaw);

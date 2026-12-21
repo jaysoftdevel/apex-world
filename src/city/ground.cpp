@@ -1,3 +1,4 @@
+#include "northstar.hpp"
 #include <iterator>
 #include <string>
 #include "city_layout.hpp"
@@ -7,6 +8,7 @@
 #include <limits>
 #include <stdexcept>
 #include "city/layout_math.hpp"
+#include "city/southern_ridge.hpp"
 #include "city/forecourt.hpp"
 
 namespace relay {
@@ -72,7 +74,17 @@ float CityLayout::streetElevation(const CityStreet& street,float along,float off
     const auto& first=junctions_[street.junctions[0]];
     const auto& last=junctions_[street.junctions[1]];
     const float usable=street.length-first.radius-last.radius;
-    const float grade=usable>2.f?smooth((along-first.radius)/usable):smooth(along/street.length);
+    float grade=usable>2.f?smooth((along-first.radius)/usable):smooth(along/street.length);
+    // Ease into a constant climbing grade rather than concentrating the
+    // height change at mid-block. The intersection tables stay level.
+    const auto a=first.position,b=last.position;
+    if (usable>2.f && (southern::inHills(a.x,a.z) || southern::inHills(b.x,b.z))) {
+        const float u=rf::clamp((along-first.radius)/usable);
+        const float ease=std::min(.15f,14.f/usable);
+        const float t=std::min(u,1.f-u);
+        const float rise=(t<ease?t*t/(2.f*ease):t-.5f*ease)/(1.f-ease);
+        grade=u<.5f?rise:1.f-rise;
+    }
     const float circuit=street.circuitWeight(along);
     float verge=CityStreet::curbRise*curb,crossfall=0.f;
     if (circuit>0.f) {
@@ -266,13 +278,18 @@ V3 CityLayout::roadPosition(RoadPoint point) const {
 
 float CityLayout::landElevation(float x,float z) const {
     const float water=waterDistance(x,z);
-    const float hills=terrainProfile(x,z);
+    const float hills=southern::uplands(x,z,terrainProfile(x,z));
     return water<0.f?waterLevel-.11f-3.7f*smooth(-water/19.f):
         rf::mix(waterLevel-.11f,hills,smooth(water/13.f));
 }
 
 float CityLayout::sampleHeight(const GroundLocation& location,float x,float z) const {
     float height;
+    // The circuit entrance continues on the raceway surface. Leave the
+    // carriageway open across the end of the public street's radial curb.
+    if (location.junction && location.edge>0.f && x>northstar::origin.x+360.f &&
+        northstar::reserved({x,0.f,z}) && northstar::edge({x,0.f,z},northstar::Route::Access)<=0.f)
+        return northstar::origin.y;
     const float sidewalk=location.sidewalk();
     const float blendEnd=std::max(8.f,sidewalk+3.6f);
     if (location.edge>blendEnd) {
@@ -337,6 +354,16 @@ SurfaceContact CityLayout::contact(const GroundLocation& g,float x,float z) cons
     asphalt.roughness=.16f;
     asphalt.waterDepth=poolDepth(g,x,z);
     if (g.edge<=0.f) return asphalt;
+    if (northstar::reserved(position)) {
+        const float edge=northstar::pavementEdge(position);
+        if (edge<=0.f) {
+            asphalt.roughness=.12f;
+            return asphalt;
+        }
+        if (edge<.9f) return baseContact(Surface::Kerb);
+        if (edge<4.f || (std::abs(x-northstar::origin.x)<77.f &&
+            z>northstar::origin.z+220.f && z<northstar::origin.z+231.f)) return baseContact(Surface::Concrete);
+    }
     switch (airport::pavementAt(position)) {
     case airport::Pavement::Asphalt: return asphalt;
     case airport::Pavement::Concrete: return baseContact(Surface::Concrete);

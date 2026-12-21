@@ -13,6 +13,19 @@ struct MotorwayDistances {
     std::array<unsigned,2> ramps;
     std::array<float,2> metres;
 };
+struct MotorwayEntryBoard {
+    static constexpr float width=2.40f,height=1.32f;
+    V3 support,center,normal;
+};
+std::optional<MotorwayEntryBoard> motorwayEntryBoard(const Highway&,unsigned section,float station);
+bool atMotorwayEntry(const Highway&,unsigned host,float station,float side);
+struct MotorwayLaneArrow {
+    enum class Direction { Continue, Merge, Depart };
+    unsigned section,lane;
+    float station,side;
+    Direction direction;
+};
+std::vector<MotorwayLaneArrow> motorwayLaneArrows(const Highway&);
 float departureOpening(const HighwaySection&);
 std::vector<MotorwayWarning> motorwayWarnings(const Highway&);
 std::vector<MotorwayDistances> motorwayDistances(const Highway&);

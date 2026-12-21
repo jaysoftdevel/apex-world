@@ -109,42 +109,63 @@ std::vector<AsphaltRepair> planAsphaltRepairs(const CityLayout& city) {
             road.rampDirection || road.airportAccess || road.airportExpress || road.circleRadius>0.f) continue;
         const float first=city.junctions()[road.junctions[0]].radius+10.f;
         const float last=road.length-city.junctions()[road.junctions[1]].radius-10.f;
-        if (last-first<8.f) continue;
+        if (last-first<4.f) continue;
         const auto start=result.size();
         const unsigned base=id*0x9e3779b9u+0x129d21u;
         const auto add=[&](unsigned key,float station,bool cover) {
-            const unsigned lane=(key>>9u)%road.lanesPerDirection();
-            const auto across=road.laneCenter(random01(key+41u)>.5f,lane)+
-                (random01(key+73u)-.5f)*road.laneWidth()*(cover?.19f:.63f);
+            // A utility main follows one lane through a block. Minor drift
+            // within the lane keeps lids off the paint and between tyre runs.
+            const auto route=cover?base:key;
+            const unsigned lane=(route>>9u)%road.lanesPerDirection();
+            const auto across=road.laneCenter(random01(route+41u)>.5f,lane)+
+                (random01(key+73u)-.5f)*road.laneWidth()*(cover?.14f:.63f);
             const auto center=road.at(station,across);
             const float length=cover?manholeSpan*(1.f-2.f*inlayMargin):rf::mix(2.4f,4.90f,random01(key+155u));
             const float width=cover?length:length*rf::mix(.54f,1.0f,random01(key+212u));
             const float radius=.5f*std::hypot(length,width);
             // Sparse wear on quieter roads. Service lids are city-only.
             if ((road.outskirts || city.landUse(center)!=LandUse::City) &&
-                (cover || random01(key+100u)>.22f)) return;
-            if (city.highway().reserves(center,radius+.15f)) return;
-            if (cover && (city.occupiesService(center,1.f) || city.nearestRoad(center).street!=id)) return;
-            if (!markingAreaFits(city,id,station-radius,station+radius,across-radius,across+radius)) return;
+                (cover || random01(key+100u)>.22f)) return false;
+            if (city.highway().reserves(center,radius+.15f)) return false;
+            if (cover && (road.circuitWeight(station)>.05f || city.occupiesService(center,1.f) ||
+                city.nearestRoad(center).street!=id)) return false;
+            if (!markingAreaFits(city,id,station-radius,station+radius,across-radius,across+radius)) return false;
             for (auto k=start;k<result.size();++k) {
                 const auto& other=result[k];
-                if (rf::flatDistance(center,(other.low+other.high)*.5f)<radius+1.25f) return;
+                if (rf::flatDistance(center,(other.low+other.high)*.5f)<(cover?14.f:radius+1.25f)) return false;
             }
             const float angle=random01(key+311u)*2.f*rf::pi;
             const auto u=V3{std::cos(angle),0,std::sin(angle)}*(width*.5f);
             const auto v=V3{-std::sin(angle),0,std::cos(angle)}*(length*.5f);
             const V3 bounds{std::abs(u.x)+std::abs(v.x),0,std::abs(u.z)+std::abs(v.z)};
-            const unsigned variant=static_cast<unsigned>(random01(key+743u)*(cover?4.f:12.f));
+            const auto types=cover?4u:12u;
+            const unsigned variant=std::min(types-1u,static_cast<unsigned>(random01(key+743u)*float(types)));
             result.push_back({{center-u-v,center+u-v,center+u+v,center-u+v},center-bounds,center+bounds,
                 rf::mix(.84f,1.12f,random01(key+18u)),cover?variant:4u+variant});
+            return true;
         };
-        // One run of utilities per block. Jittered gaps avoid regular lines of
-        // repeated covers, with most lids between the two wheel tracks.
-        if (random01(base+31u)<(road.kind==StreetKind::Avenue?.92f:.72f)) {
-            const auto count=1u+unsigned((last-first)/96.f);
-            for (unsigned i=0;i<count;++i) {
-                const auto key=base+12547u*i;
-                add(key,rf::mix(first,last,(float(i)+.19f+.62f*random01(key))/float(count)),true);
+        // Clear the last part of the longest painted turn arrow as well as
+        // the zebra crossing and stop bar. These vary from junction to junction.
+        if (!road.outskirts && road.access==CityStreet::AirportAccess::Public) {
+            const auto beyondPaint=[&](bool begin) {
+                const auto& mark=approachMarkings(city,id,begin);
+                return mark.start+((mark.stop>0.f || mark.crossing>0.f)?7.f:0.f)+1.f;
+            };
+            const float from=std::max(first,beyondPaint(true));
+            const float to=std::min(last,road.length-beyondPaint(false));
+            if (to-from>=4.f) {
+                const float density=rf::clamp(city.urbanDensity(road.at((from+to)*.5f)));
+                const float pitch=rf::mix(74.f,road.kind==StreetKind::Avenue?39.f:52.f,density);
+                const auto count=std::max(1u,unsigned((to-from)/pitch+.67f));
+                const float gap=(to-from)/float(count);
+                for (unsigned i=0;i<count;++i) {
+                    const auto key=base+12547u*i;
+                    const float offset=.30f+.40f*random01(key);
+                    // A driveway or a flyover can split an otherwise usable
+                    // utility run. Retry inside this bay, never on a ramp.
+                    for (float move:{0.f,-.23f,.23f})
+                        if (add(key,from+(float(i)+offset+move)*gap,true)) break;
+                }
             }
         }
         const float gap=rf::mix(25.f,48.f,random01(base+538u));
@@ -156,6 +177,25 @@ std::vector<AsphaltRepair> planAsphaltRepairs(const CityLayout& city) {
         }
     }
     return result;
+}
+
+std::optional<V3> projectedManholeVent(std::span<const gfx::Vertex> inlay,const AsphaltRepair& repair) {
+    if (!ventedCasting(repair.atlasTile)) return std::nullopt;
+    // Sample the clipped triangles, not the analytic street height. Curved
+    // streets and crowned surfaces can differ from it at driveable grades.
+    auto p=(repair.low+repair.high)*.5f;
+    const auto crossXZ=[](V3 u,V3 v) { return u.x*v.z-u.z*v.x; };
+    for (std::size_t n=0;n+2<inlay.size();n+=3) {
+        const auto a=inlay[n].p,b=inlay[n+1].p-a,c=inlay[n+2].p-a;
+        const float det=crossXZ(b,c);
+        if (std::abs(det)<1.e-8f) continue;
+        const float u=crossXZ(p-a,c)/det,v=crossXZ(b,p-a)/det;
+        // Include shared seams subject to floating-point clipping error.
+        if (std::min({u,v,1.f-u-v})<-.0002f) continue;
+        p.y=a.y+b.y*u+c.y*v;
+        return p;
+    }
+    return std::nullopt;
 }
 
 void projectAsphaltRepair(Mesh& out,std::span<const gfx::Vertex> pavement,const AsphaltRepair& repair) {

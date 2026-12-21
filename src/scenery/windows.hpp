@@ -16,6 +16,8 @@ struct WindowBay {
     }
 };
 unsigned windowLayoutIndex(BuildingKind kind,unsigned seed);
+Finish windowStyle(BuildingKind kind,unsigned seed);
+bool windowOccupied(BuildingKind kind,unsigned seed);
 void upperWindow(Art& a,const WindowBay& bay,BuildingKind kind,Color stone,unsigned seed,bool balcony,bool furnished);
 void windowRoom(Art& a,const WindowBay& bay,BuildingKind use,unsigned seed,bool detail,bool furnished);
 

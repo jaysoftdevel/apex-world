@@ -328,9 +328,12 @@ void Highway::build(const CityLayout& city) {
         const auto& road=sections_[index];
         for (unsigned i=0;i+1<road.stations.size();++i) {
             const auto [lo,hi]=bounds(footprint(road,i));
-            for (int x=cell(lo.x-2.f);x<=cell(hi.x+2.f);++x)
-                for (int z=cell(lo.z-2.f);z<=cell(hi.z+2.f);++z)
-                    cells_[{x,z}].push_back({index,i});
+            // The grading pass only changes elevation. Keep the same padded XZ
+            // envelope used for cell assignment, including the seam tolerance.
+            const IndexedSegment segment{{index,i},lo.x-2.f,hi.x+2.f,lo.z-2.f,hi.z+2.f};
+            for (int x=cell(segment.minX);x<=cell(segment.maxX);++x)
+                for (int z=cell(segment.minZ);z<=cell(segment.maxZ);++z)
+                    cells_[{x,z}].push_back(segment);
         }
     };
     const auto localAccess=[&](std::string_view label,unsigned streetIndex,unsigned trunk,float merge,float side,
@@ -606,7 +609,7 @@ std::vector<Highway::Segment> Highway::nearby(V3 lo,V3 hi) const {
     std::vector<Segment> hits;
     for (int x=cell(lo.x);x<=cell(hi.x);++x) for (int z=cell(lo.z);z<=cell(hi.z);++z) {
         const auto found=cells_.find({x,z});
-        if (found!=cells_.end()) hits.insert(hits.end(),found->second.begin(),found->second.end());
+        if (found!=cells_.end()) for (const auto& segment:found->second) hits.push_back(segment.span);
     }
     const auto order=[](Segment s) { return std::pair{s.road,s.from}; };
     std::ranges::sort(hits,{},order);
@@ -664,7 +667,11 @@ std::optional<HighwayContact> Highway::contact(V3 p,float tolerance) const {
     const auto found=cells_.find({cell(p.x),cell(p.z)});
     if (found==cells_.end()) return {};
     std::optional<HighwayContact> result;
-    for (const auto [road,from]:found->second) {
+    for (const auto& segment:found->second) {
+        // A wheel may share a cell with many unrelated spans at an interchange.
+        // Skip their edge reconstruction and triangle tests before touching the road.
+        if (p.x<segment.minX || p.x>segment.maxX || p.z<segment.minZ || p.z>segment.maxZ) continue;
+        const auto [road,from]=segment.span;
         const auto& link=sections_[road];
         const auto& a=link.stations[from];
         const auto& b=link.stations[from+1];
@@ -706,7 +713,8 @@ bool Highway::reserves(V3 p,float radius) const {
         for (int z=cell(p.z-radius);z<=cell(p.z+radius);++z) {
             const auto found=cells_.find({x,z});
             if (found==cells_.end()) continue;
-            for (const auto [road,from]:found->second) {
+            for (const auto& segment:found->second) {
+                const auto [road,from]=segment.span;
                 const auto& section=sections_[road];
                 const auto& a=section.stations[from];
                 const auto& b=section.stations[from+1];

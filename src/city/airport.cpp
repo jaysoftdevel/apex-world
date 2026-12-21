@@ -1,8 +1,11 @@
 #include "airport.hpp"
 #include "city_layout.hpp"
+#include "northstar.hpp"
 #include "city/layout_math.hpp"
+#include "city/spatial_index.hpp"
 
 #include <limits>
+#include <stdexcept>
 
 namespace relay::airport {
 
@@ -10,7 +13,7 @@ namespace {
 constexpr std::array southBypassAlignment{
     perimeterAlignment.front(),V3{1090,0,2125},V3{1760,0,2180},visitorApproach
 };
-constexpr V3 westVisitorCourt{1000,0,2476},southVisitorCourt{2385,0,2095};
+constexpr V3 westVisitorCourt{1000,0,2476},southVisitorCourt{2445,0,2018};
 }
 
 bool Rectangle::intersects(V3 a,V3 b,float margin) const {
@@ -266,71 +269,75 @@ void CityLayout::addAirportRoads(unsigned ashFord) {
         link(from,to,"Airport Boulevard",6.9f,1.35f,Access::Public,bows[i-1u]);
         from=to;
     }
-    // Both ends join the ordinary city network: Airport Boulevard towards
-    // Ash Ford and the M3 interchange towards the Beltway.
+    // Perimeter and district streets serve local traffic. The south
+    // interchange is the only motorway connection at the airport.
+    const auto local=[&](unsigned a,unsigned b,std::string_view name,float bow=0.f) {
+        link(a,b,name,7.15f,1.9f,Access::Public,bow);
+    };
+    const auto metroBypass=localNode(2450.f,2110.f);
     unsigned bypass=from;
     std::array<unsigned,airport::perimeterAlignment.size()> perimeterNodes{from};
-    unsigned northSide=0;
     for (std::size_t i=1;i<airport::perimeterAlignment.size();++i) {
         const auto p=airport::perimeterAlignment[i];
         const unsigned next=i+1u==airport::perimeterAlignment.size()?airportParkwayEnd_:localNode(p.x,p.z);
-        if (i==7u) {
-            const auto midway=(p+airport::perimeterAlignment[i-1u])*.5f;
-            northSide=localNode(midway.x,midway.z);
-            link(bypass,northSide,"Airport Perimeter Road",7.75f,2.1f,Access::Public);
-            bypass=northSide;
-        }
-        link(bypass,next,"Airport Perimeter Road",7.75f,2.1f,Access::Public,i%2u?3.5f:-3.5f);
+        if (next==airportParkwayEnd_) {
+            // The public metro frontage stays on the station side. Route
+            // local traffic around it, sharing both junctions.
+            link(bypass,next,"Airport Metro Access",7.75f,2.1f,Access::Public);
+            local(bypass,metroBypass,"Airport Perimeter Road");
+            local(metroBypass,next,"Airport Perimeter Road");
+        } else local(bypass,next,"Airport Perimeter Road",i%2u?3.5f:-3.5f);
         perimeterNodes[i]=next;
         bypass=next;
     }
 
-    // The wedge between the rotated airport and the map edges belongs to the
-    // city. Link its public streets back to the perimeter at several points.
+    // Reconnect the local streets on the former northwest raceway site.
     enum NorthDistrict : unsigned {
-        UpperWest, Quickthorn, UpperCenter, UpperEast, UpperCorner,
-        Hazelfield, LindenGreen, EastRise, EasternJunction, AirfieldView,
-        NorthMarket, EastMarket, DistrictCount
+        UpperWest, Quickthorn, UpperCenter, UpperEast, UpperCorner, NorthBend,
+        EasternJunction, NorthMarket, EastMarket, Hazelfield, DistrictCount
     };
     constexpr std::array districtPoints{
-        V3{2935,0,4455}, V3{3270,0,4442}, V3{3610,0,4455}, V3{4185,0,4455}, V3{4425,0,4438},
-        V3{3485,0,4095}, V3{3825,0,4112}, V3{4160,0,4100}, V3{4425,0,4100}, V3{4095,0,3790},
-        V3{4425,0,3795}, V3{4436,0,3525}
+        V3{2970,0,4418}, V3{3240,0,4450}, V3{3510,0,4450}, V3{4220,0,4450},
+        V3{4360,0,4415}, V3{4425,0,4300}, V3{4425,0,4100}, V3{4425,0,3795},
+        V3{4436,0,3525}, V3{3485,0,4095}
     };
     static_assert(districtPoints.size()==DistrictCount);
     std::array<unsigned,DistrictCount> districtNodes{};
     for (unsigned i=0;i<districtNodes.size();++i) districtNodes[i]=node(districtPoints[i].x,districtPoints[i].z);
-    const auto districtStreet=[&](unsigned a,unsigned b,std::string_view name) {
-        indexStreet(addStreet(a,b,name,StreetKind::Local,6.35f,1.8f,0,true,true));
+    local(perimeterNodes[5],districtNodes[UpperWest],"Hazelfield Lane");
+    local(perimeterNodes[6],districtNodes[Hazelfield],"Hazelfield Lane");
+    local(districtNodes[Hazelfield],districtNodes[UpperCenter],"Hazelfield Lane");
+    for (unsigned i=1;i<=EastMarket;++i)
+        local(districtNodes[i-1u],districtNodes[i],i<=NorthBend?"North Boundary Road":"East Market Road");
+    local(districtNodes[EastMarket],perimeterNodes[8],"East Market Road");
+    // The approach is on the west side of the new circuit. Build the
+    // public ring in a single winding, with a real node at the main gate.
+    constexpr std::array ringOffsets{
+        V3{350,0,410},V3{456,0,303},V3{456,0,70},V3{456,0,-218},
+        V3{400,0,-343},V3{272,0,-404},V3{-270,0,-404},V3{-395,0,-331},
+        V3{-456,0,-193},V3{-456,0,214},V3{-393,0,351},V3{-239,0,416},
+        V3{135,0,416}
     };
-    const auto districtRoad=[&](NorthDistrict a,NorthDistrict b,std::string_view name) {
-        districtStreet(districtNodes[a],districtNodes[b],name);
-    };
-    districtStreet(perimeterNodes[5],districtNodes[UpperWest],"Hazelfield Lane");
-    districtStreet(perimeterNodes[6],districtNodes[Hazelfield],"Hazelfield Lane");
-    districtStreet(northSide,districtNodes[LindenGreen],"Linden Green Road");
-    districtStreet(perimeterNodes[7],districtNodes[AirfieldView],"Airfield View Road");
-    districtStreet(perimeterNodes[8],districtNodes[EastMarket],"East Market Road");
-    for (unsigned i=1;i<=UpperCorner;++i) districtStreet(districtNodes[i-1u],districtNodes[i],"North Boundary Road");
-    districtRoad(UpperCenter,Hazelfield,"Hazelfield Lane");
-    districtRoad(Hazelfield,LindenGreen,"Linden Green Road");
-    districtRoad(LindenGreen,EastRise,"Linden Green Road");
-    districtRoad(EastRise,EasternJunction,"Linden Green Road");
-    districtRoad(EastRise,UpperEast,"Airfield View Road");
-    districtRoad(AirfieldView,EastRise,"Airfield View Road");
-    districtRoad(AirfieldView,NorthMarket,"North Market Lane");
-    districtRoad(UpperCorner,EasternJunction,"East Market Road");
-    districtRoad(EasternJunction,NorthMarket,"East Market Road");
-    districtRoad(NorthMarket,EastMarket,"East Market Road");
+    std::array<unsigned,ringOffsets.size()> motorPark{};
+    for (unsigned i=0;i<motorPark.size();++i) {
+        const auto p=northstar::origin+ringOffsets[i];
+        motorPark[i]=node(p.x,p.z);
+        junctions_[motorPark[i]].position.y=northstar::origin.y;
+    }
+    const auto entry=motorPark[2];
+    const auto gate=northstar::path(northstar::Route::Access).front();
+    const auto entrance=node(gate.x,gate.z);
+    junctions_[entrance].position.y=gate.y;
+    link(entry,entrance,northstar::gateName,northstar::halfWidth(northstar::Route::Access),1.25f,Access::Public);
 
     const auto westParkingAccess=localNode(1085.f,2314.f);
-    link(from,westParkingAccess,"Airport West Bypass",7.4f,2.1f,Access::Public,-3.f);
+    local(from,westParkingAccess,"Airport West Bypass",-3.f);
     unsigned south=westParkingAccess;
-    constexpr std::array bypassBows{-10.f,12.f,6.f};
+    constexpr std::array bypassBows{-6.f,12.f,6.f};
     for (std::size_t i=1;i<airport::southBypassAlignment.size();++i) {
         const auto p=airport::southBypassAlignment[i];
         const unsigned next=i+1u==airport::southBypassAlignment.size()?airportParkwayEnd_:localNode(p.x,p.z);
-        link(south,next,i==1u?"Airport West Bypass":"Airport South Bypass",7.4f,2.1f,Access::Public,bypassBows[i-1u]);
+        local(south,next,i==1u?"Airport West Bypass":"Airport South Bypass",bypassBows[i-1u]);
         south=next;
     }
     const auto westDropoff=localNode(1552.f,airport::controlRoadZ);
@@ -382,7 +389,10 @@ void CityLayout::addAirportRoads(unsigned ashFord) {
     const auto longStayCorner=localNode(3198.f,2241.f);
     parkingRoad(parkingEast,galleryBypass,"Airport Long Stay Access",3.f);
     parkingRoad(galleryBypass,longStayCorner,"Airport Long Stay Access",4.f);
-    parkingRoad(longStayCorner,perimeterNodes[14],"Airport Long Stay Access",-3.f);
+    // Meet the local perimeter road squarely.
+    const auto longStayTurn=localNode(airport::perimeterAlignment[14].x,2241.f);
+    parkingRoad(longStayCorner,longStayTurn,"Airport Long Stay Access",-3.f);
+    parkingRoad(longStayTurn,perimeterNodes[14],"Airport Long Stay Access");
     parkingRoad(airportParkwayEnd_,parkingHub,"Terminal Parking Access");
     const auto freight=[&](unsigned a,unsigned b,std::string_view name) {
         return link(a,b,name,7.2f,1.55f,Access::Freight);
@@ -415,7 +425,76 @@ void CityLayout::addAirportRoads(unsigned ashFord) {
     const auto westVisitor=localNode(airport::westVisitorCourt.x,airport::westVisitorCourt.z);
     link(from,westVisitor,"West Viewing Court",6.35f,1.8f,Access::Public);
     const auto southVisitor=localNode(airport::southVisitorCourt.x,airport::southVisitorCourt.z);
-    link(airportParkwayEnd_,southVisitor,"South Visitor Court",6.35f,1.8f,Access::Public);
+    link(metroBypass,southVisitor,"South Visitor Court",6.35f,1.8f,Access::Public);
+    for (unsigned i=0;i<motorPark.size();++i)
+        local(motorPark[i],motorPark[(i+1)%motorPark.size()],northstar::loop);
+
+    // Highridge crosses the M40 between its inner and outer slip pairs.
+    // Follow public streets out of town rather than laying another road
+    // through the neighbourhood. Keep their names and legal directions.
+    // Resolve the surveyed corridor by position, independent of infill IDs.
+    const auto surveyed=[&](V3 p) {
+        for (unsigned id=0;id<first;++id)
+            if (rf::flatDistance(junctions_[id].position,p)<3.f) return id;
+        throw std::logic_error("Northstar approach missing a surveyed junction");
+    };
+    constexpr float parkwayWidth=10.95f,walkway=3.05f;
+    const auto widenLink=[&](unsigned a,unsigned b) {
+        for (unsigned id:junctions_[a].streets) {
+            auto& road=streets_[id];
+            if (road.travelDirection() || road.junctions[road.junctions[0]==a?1:0]!=b) continue;
+            // Upgrade the surveyed centreline in place before laying out
+            // intersections and roadside scenery. Preserve street IDs.
+            const float padding=parkwayWidth+30.f+(road.curved()?std::abs(road.bow)+std::abs(road.meander):0.f);
+            index(road.start,road.at(road.length),padding,[&](Cell& cell){std::erase(cell.roads,id);});
+            road.kind=StreetKind::Avenue;
+            road.halfWidth=parkwayWidth;
+            road.sidewalk=walkway;
+            road.northstarDirection=road.junctions[0]==a?1:-1;
+            for (const auto end:road.junctions) {
+                auto& junction=junctions_[end];
+                junction.radius=std::max(junction.radius,parkwayWidth+1.65f);
+                junction.sidewalk=std::max(junction.sidewalk,walkway);
+            }
+            indexStreet(id);
+            return;
+        }
+        throw std::logic_error("Northstar approach missing a two-way street");
+    };
+    unsigned previous=surveyed({88,0,1867});
+    for (const V3 p:std::array{V3{88,0,2179},V3{88,0,2453},V3{-39,0,2715},
+            V3{-319,0,3049},V3{-575,0,2992},V3{-590,0,3200},V3{-803,0,3311},
+            V3{-1063,0,3331},V3{-1114,0,3627}}) {
+        const auto next=surveyed(p);
+        widenLink(previous,next);
+        previous=next;
+    }
+    const auto west=surveyed({-1176,0,3937});
+    widenLink(previous,west);
+    // Two separate two-way approaches to the west frontage. End the
+    // highlighted route at the junctions, before the service road.
+    const auto approach=[&](unsigned a,unsigned b) {
+        const auto id=addStreet(a,b,northstar::parkway,StreetKind::Avenue,parkwayWidth,walkway,0,true,true);
+        streets_[id].northstarDirection=1;
+        indexStreet(id);
+    };
+    approach(previous,motorPark[4]);
+    approach(west,entry);
+    // Give the riverside lots behind the circuit two public exits.
+    unsigned bank=motorPark[9];
+    for (const auto p:std::array{V3{-2410,0,4100},V3{-2520,0,4200},
+            V3{-2490,0,4390},V3{-2260,0,4430}}) {
+        const auto next=node(p.x,p.z);
+        link(bank,next,"Northstar Riverside",6.25f,1.6f,Access::Public);
+        bank=next;
+    }
+    link(bank,motorPark[10],"Northstar Riverside",6.25f,1.6f,Access::Public);
+    // Open the former raceway block to local through traffic.
+    const auto market=node(3950.f,4100.f);
+    link(districtNodes[Hazelfield],market,"Market Avenue",7.3f,1.75f,Access::Public);
+    link(market,districtNodes[EasternJunction],"Market Avenue",7.3f,1.75f,Access::Public);
+    link(market,districtNodes[UpperEast],"Market Lane",6.25f,1.6f,Access::Public);
+    link(perimeterNodes[7],market,"Market Lane",6.25f,1.6f,Access::Public);
     for (unsigned id=first;id<junctions_.size();++id) indexJunction(id);
     airportArrival_=nearestRoad(rf::mix(airport::parkwayCurveEnd,airport::parkwayEnd,.975f),true);
 }
@@ -427,7 +506,8 @@ void CityLayout::addAirportTurnarounds() {
         if (junctions_[id].streets.size()!=1u || !airport::contains(position,465.f) ||
             airport::contains(position,10.f)) continue;
         const auto& approach=streets_[junctions_[id].streets.front()];
-        if (approach.travelDirection() || approach.access!=CityStreet::AirportAccess::Public) continue;
+        if (approach.travelDirection() || approach.access!=CityStreet::AirportAccess::Public ||
+            approach.name==northstar::gateName) continue;
         const bool atEnd=approach.junctions[1]==id;
         const auto forward=approach.heading(atEnd?approach.length:0.f,atEnd);
         bool built=false;

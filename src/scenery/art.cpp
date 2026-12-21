@@ -2,9 +2,189 @@
 #include "skyline_windows.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <stdexcept>
 
 namespace relay::scenery {
+
+namespace {
+int fixtureCell(float value) { return int(std::floor(value/20.f)); }
+std::uint64_t fixtureKey(int x,int z) {
+    return (std::uint64_t(std::uint32_t(x))<<32u)|std::uint32_t(z);
+}
+
+// Clip a finite segment against consecutive half spaces. Every test uses
+// the SAME surviving parameter interval, even for skewed booms on a hill.
+struct Interval {
+    float lo=0.f,hi=1.f;
+    bool keep(float a,float b) {
+        if (a<0.f && b<0.f) return false;
+        if (a<0.f) lo=std::max(lo,a/(a-b));
+        if (b<0.f) hi=std::min(hi,a/(a-b));
+        return lo<=hi;
+    }
+    bool inside(float a,float b,float extent) {
+        return keep(extent-a,extent-b) && keep(extent+a,extent+b);
+    }
+};
+}
+
+void FixtureClearance::solid(V3 center,V3 right,V3 extent) {
+    const auto id=unsigned(solids_.size());
+    solids_.push_back({center,right,extent});
+    const float x=std::abs(right.x)*extent.x+std::abs(right.z)*extent.z;
+    const float z=std::abs(right.z)*extent.x+std::abs(right.x)*extent.z;
+    for (int i=fixtureCell(center.x-x);i<=fixtureCell(center.x+x);++i)
+        for (int j=fixtureCell(center.z-z);j<=fixtureCell(center.z+z);++j)
+            cells_[fixtureKey(i,j)].solids.push_back(id);
+}
+
+void FixtureClearance::slab(V3 a,V3 b,V3 c,V3 d,float depth,float clearance) {
+    const auto half=[&](V3 p,V3 q,V3 r) {
+        auto n=rf::cross(q-p,r-p);
+        if (std::abs(n.y)<.00001f) return;
+        if (n.y<0.f) std::swap(q,r);
+        const auto id=unsigned(decks_.size());
+        decks_.push_back({p,q,r,depth,clearance});
+        const int west=fixtureCell(std::min({p.x,q.x,r.x})),east=fixtureCell(std::max({p.x,q.x,r.x}));
+        const int south=fixtureCell(std::min({p.z,q.z,r.z})),north=fixtureCell(std::max({p.z,q.z,r.z}));
+        for (int i=west;i<=east;++i) for (int j=south;j<=north;++j)
+            cells_[fixtureKey(i,j)].decks.push_back(id);
+    };
+    half(a,b,c);
+    half(a,c,d);
+}
+
+void FixtureClearance::prepare(const CityLayout& city) {
+    // Protect the driving volume above the asphalt as well as the slab.
+    // Station edges include the changing width of merges and taper lanes.
+    for (const auto& road:city.highway().sections()) {
+        for (std::size_t i=1;i<road.stations.size();++i) {
+            const auto& a=road.stations[i-1];
+            const auto& b=road.stations[i];
+            slab(a.at(road.edge(a,-1.f)),b.at(road.edge(b,-1.f)),b.at(road.edge(b,1.f)),
+                a.at(road.edge(a,1.f)),Highway::deckThickness,Highway::streetClearance);
+        }
+    }
+    const auto& points=city.railway().points();
+    for (std::size_t i=1;i<points.size();++i) {
+        const auto& a=points[i-1];
+        const auto& b=points[i];
+        // The openings for lift shafts and stairs are also unavailable to street fixtures.
+        constexpr float width=Railway::deckHalfWidth;
+        slab(a.center-a.right*width,b.center-b.right*width,b.center+b.right*width,
+            a.center+a.right*width,Railway::deckDepth);
+    }
+}
+
+void FixtureClearance::sync(const WorldArt& world) {
+    // All placement is serialized during generation. Index appended records
+    // only, without retaining pointers into vectors that may reallocate.
+    for (;nextObstacle_<world.obstacles.size();++nextObstacle_) {
+        const auto& o=world.obstacles[nextObstacle_];
+        auto e=o.halfExtent;
+        if (o.pitch!=0.f) {
+            const float s=std::abs(std::sin(o.pitch)),c=std::abs(std::cos(o.pitch));
+            e={e.x,c*e.y+s*e.z,c*e.z+s*e.y};
+        }
+        solid(o.position,rf::rotate({1,0,0},o.yaw),e);
+    }
+    for (;nextBuilding_<world.mapBuildings.size();++nextBuilding_) {
+        const auto& p=world.mapBuildings[nextBuilding_];
+        const float h=p.roofHeight>.1f?p.roofHeight:12.f;
+        const auto add=[&](V3 center,float w,float d) {
+            // Reserve wall trim, projecting ledges and embedded foundations.
+            solid(center+V3{0,h*.5f,0},p.right,{w+.28f,h*.5f+1.6f,d+.28f});
+        };
+        add(p.center,p.halfWidth,p.halfDepth);
+        if (p.rearWing) add(p.rearWing->center,p.rearWing->halfWidth,p.rearWing->halfDepth);
+        if (p.streetAccess && (p.innerCityMajor || p.tower)) {
+            // Reserve the projecting lobby canopy at its own height. Short
+            // sidewalk fixtures can still be placed beneath the overhang.
+            const bool hotel=p.tower && p.commercial;
+            const auto half=hotel?V3{12.f,1.10f,1.38f}:V3{7.15f,.84f,.87f};
+            const auto center=p.streetAccess->door+p.front*half.z+V3{0,hotel?4.45f:3.1f,0};
+            solid(center,p.right,half);
+        }
+    }
+}
+
+bool FixtureClearance::overlaps(const Probe& p,bool decksOnly) const {
+    const auto a=p.from,b=p.to;
+    const float r=p.radius+.045f,y=p.vertical?.035f:r;
+    const int west=fixtureCell(std::min(a.x,b.x)-r),east=fixtureCell(std::max(a.x,b.x)+r);
+    const int south=fixtureCell(std::min(a.z,b.z)-r),north=fixtureCell(std::max(a.z,b.z)+r);
+    for (int i=west;i<=east;++i) for (int j=south;j<=north;++j) {
+        const auto group=cells_.find(fixtureKey(i,j));
+        if (group==cells_.end()) continue;
+        for (const auto id:group->second.decks) {
+            const auto& d=decks_[id];
+            Interval t;
+            const auto edge=[&](V3 origin,V3 end) {
+                const auto e=end-origin;
+                const float extra=std::sqrt(e.x*e.x+e.z*e.z)*r;
+                return t.keep(rf::cross(e,a-origin).y+extra,rf::cross(e,b-origin).y+extra);
+            };
+            if (!edge(d.a,d.b) || !edge(d.b,d.c) || !edge(d.c,d.a)) continue;
+            const auto n=rf::cross(d.b-d.a,d.c-d.a);
+            const float u=rf::dot(n,a-d.a)/n.y,v=rf::dot(n,b-d.a)/n.y;
+            const float tolerance=y+r*std::sqrt(n.x*n.x+n.z*n.z)/n.y;
+            if (!t.keep(d.clearance+tolerance-u,d.clearance+tolerance-v) ||
+                !t.keep(u+d.depth+tolerance,v+d.depth+tolerance)) continue;
+            const float floor=p.mount.floor;
+            // Do not let an ordinary street's bridge mounting exemption
+            // bypass a crossing highway. A barrier exemption is local to
+            // its mounting height, never to a separate carriageway below.
+            if (d.clearance>0.f && (!p.mount.highway ||
+                std::min(rf::mix(a.y-u,b.y-v,t.lo),rf::mix(a.y-u,b.y-v,t.hi))<floor-.75f)) return true;
+            if (t.keep(a.y-u-floor,b.y-v-floor)) return true;
+        }
+        if (decksOnly) continue;
+        for (const auto id:group->second.solids) {
+            const auto& s=solids_[id];
+            const auto u=a-s.center,v=b-s.center;
+            Interval t;
+            if (t.inside(u.y,v.y,s.extent.y+y) &&
+                t.inside(rf::dot(s.right,u),rf::dot(s.right,v),s.extent.x+r) &&
+                t.inside(rf::cross(s.right,u).y,rf::cross(s.right,v).y,s.extent.z+r)) return true;
+        }
+    }
+    return false;
+}
+
+bool FixtureClearance::fits(const WorldArt& world,V3 from,V3 to,float radius,FixtureMount mount,bool vertical) {
+    sync(world);
+    ++sampled_;
+    const bool clear=!overlaps({from,to,radius,vertical,mount});
+    if (!clear) ++avoided_;
+    return clear;
+}
+
+void FixtureClearance::reserve(V3 from,V3 to,float radius,bool vertical,FixtureMount mount) {
+    reservations_.push_back({from,to,radius,vertical,mount});
+    const auto d=to-from;
+    const float length=rf::flatDistance(from,to);
+    const auto right=length>.001f?V3{d.z/length,0,-d.x/length}:V3{1,0,0};
+    solid((from+to)*.5f,right,{radius,std::abs(d.y)*.5f+(vertical?0.f:radius),length*.5f+radius});
+}
+
+void FixtureClearance::finish(WorldArt& world) {
+    auto& audit=world.fixtureAudit;
+    audit.sampled=sampled_;
+    audit.avoided=avoided_;
+    for (const auto& p:reservations_) {
+        ++audit.checked;
+        // Repeat exactly the approved mount. A suspended signal head is a
+        // vertical probe too, but its lower edge is never a mounting deck.
+        if (overlaps(p,true)) {
+            ++audit.conflicts;
+            std::fprintf(stderr,"Fixture clearance conflict #%u (%.3f %.3f %.3f) to (%.3f %.3f %.3f), radius %.3f\n",
+                audit.checked,p.from.x,p.from.y,p.from.z,p.to.x,p.to.y,p.to.z,p.radius);
+        }
+    }
+    *this={};
+}
+
 
 Art::Art(gfx::Renderer& g,Color highlight) : renderer_(g),accent(highlight) {
     material(White,{.79f,.83f,.77f,1},.68f,false);
@@ -154,7 +334,16 @@ void Art::repeatedBevel(Finish s,V3 position,V3 size,Color tint,float yaw,Scener
 unsigned Art::roadsideProp(V3 position,V3 size,float yaw,RoadsideKind kind,bool barrierMounted) {
     const unsigned appearance=unsigned(art.roadsideSigns.size());
     auto lod=RoadsideLod::None;
-    if (kind==RoadsideKind::StreetLight && size.y>=2.8f) lod=RoadsideLod::Mast;
+    constexpr float armHeight=.441f,armWidth=.94f,armDepth=.25f,armThickness=.035f;
+    const auto mastWidth=std::clamp(size.y*.72f,2.1f,5.1f);
+    if (kind==RoadsideKind::StreetLight && size.y>=2.8f) {
+        // The distant proxy reaches both ways even on a single-arm lamp.
+        // Keep the checked full mesh at sites where this wider arm intrudes.
+        const auto center=position+V3{0,armHeight*size.y,0};
+        const auto reach=rf::rotate({.5f*armWidth*mastWidth,0,0},yaw);
+        if (fixtures.proxyFits(center-reach,center+reach,.5f*std::hypot(armDepth,armThickness*size.y)))
+            lod=RoadsideLod::Mast;
+    }
     if (kind==RoadsideKind::Bench) lod=RoadsideLod::Bench;
     if (kind==RoadsideKind::TrashBin) lod=RoadsideLod::Bin;
     art.roadsideSigns.push_back({.position=position,.yaw=yaw,.lod=lod});
@@ -168,7 +357,7 @@ unsigned Art::roadsideProp(V3 position,V3 size,float yaw,RoadsideKind kind,bool 
         switch (lod) {
         case RoadsideLod::Mast:
             silhouette.box(box,{0,-.020f,0},{.036f,.96f,.15f},{.83f,.87f,.88f,1});
-            silhouette.box(box,{0,.441f,0},{.94f,.035f,.25f},{.74f,.79f,.82f,1});
+            silhouette.box(box,{0,armHeight,0},{armWidth,armThickness,armDepth},{.74f,.79f,.82f,1});
             break;
         case RoadsideLod::Bench:
             for (float end:{-.365f,.365f})
@@ -191,7 +380,7 @@ unsigned Art::roadsideProp(V3 position,V3 size,float yaw,RoadsideKind kind,bool 
     material.roughness=.91f;
     material.castShadow=material.castLocalShadow=lod!=RoadsideLod::Mast;
     material.receiveShadow=lod!=RoadsideLod::Mast;
-    const V3 scale=lod==RoadsideLod::Mast?V3{std::clamp(size.y*.72f,2.1f,5.1f),size.y,1.f}:size;
+    const V3 scale=lod==RoadsideLod::Mast?V3{mastWidth,size.y,1.f}:size;
     const float span=std::hypot(scale.x,scale.z)*.51f;
     art.batches.push_back({proxy,material,position,{span,scale.y*.51f,span}});
     auto& batch=art.batches.back();
@@ -268,12 +457,18 @@ void Art::finishBuildingLods() {
     if (!buildingSilhouettes_.empty()) {
         const auto mask=makeSkylineWindowMask();
         material.emissiveTexture=uploadToRenderer([&](auto& renderer) {
-            return renderer.createTexture(skylineWindowMaskEdge,skylineWindowMaskEdge,mask,false);
+            return renderer.stageTexture(skylineWindowMaskEdge,skylineWindowMaskEdge,mask,false,false,128);
         });
         const auto color=makeSkylineColorMap();
         material.albedoTexture=uploadToRenderer([&](auto& renderer) {
-            return renderer.createTexture(skylineColorEdge,skylineColorEdge,color,true);
+            return renderer.stageTexture(skylineColorEdge,skylineColorEdge,color,true,false,128);
         });
+        // All distant blocks share two chains. One request covers every
+        // district and the unoccupied roof corners survive the base mip.
+        art.skylineColor=material.albedoTexture;
+        art.skylineLight=material.emissiveTexture;
+        art.preparedTextures.push_back(art.skylineColor);
+        art.preparedTextures.push_back(art.skylineLight);
         material.emissive=skylineWindowRadiance;
     }
     for (unsigned tile=0;tile<buildingSilhouettes_.size();++tile) {
@@ -353,7 +548,7 @@ void Art::upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool i
     const bool fixture=m.emissive.r>0.f || m.emissive.g>0.f || m.emissive.b>0.f;
     const float fromStart=std::hypot(std::max({lo.x-startingDistrict.x,0.f,startingDistrict.x-hi.x}),
         std::max({lo.z-startingDistrict.z,0.f,startingDistrict.z-hi.z}));
-    const bool structural=type==SceneryLayer::Main || type==SceneryLayer::Buildings ||
+    const bool structural=type==SceneryLayer::Ridge || type==SceneryLayer::Main || type==SceneryLayer::Buildings ||
         type==SceneryLayer::Infrastructure;
     // Only tiled buildings have a complete, permanently resident silhouette.
     // Terrain stages its fine mesh separately, after installing the base surface.

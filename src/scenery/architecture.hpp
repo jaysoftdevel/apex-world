@@ -19,6 +19,24 @@ struct FacadeExposure {
     }
 };
 
+// Use a single material family and module pitch from the reception hall
+// to the crown, even when the footprint steps in above the podium.
+struct TowerFinish {
+    Finish frame;
+    float pitch;
+    Color metal,glaze,coat;
+    TowerFinish(const BuildingFacadeAppearance& appearance,bool stone,unsigned seed)
+        :frame(stone?HonedConcrete:districtProfile(appearance.atlas)==FacadeAurum?ChampagneAlloy:TowerBand),
+         pitch(stone?4.12f:3.34f),metal(stone?Color{.83f,.81f,.76f,1}:Color{.64f,.69f,.72f,1}) {
+        constexpr std::array palette{Color{.70f,.76f,.82f,1},Color{.69f,.76f,.75f,1},
+            Color{.73f,.76f,.79f,1},Color{.78f,.74f,.68f,1},Color{.62f,.68f,.75f,1}};
+        glaze=palette[seed/37u%palette.size()];
+        const float amount=stone?.11f:.17f;
+        coat={rf::mix(appearance.color.r,glaze.r,amount),rf::mix(appearance.color.g,glaze.g,amount),
+            rf::mix(appearance.color.b,glaze.b,amount),1.f};
+    }
+};
+
 struct Parcel;
 
 struct FacadeGrid {
@@ -61,6 +79,7 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
               bool includeFixtures=true);
 void addBuildingSilhouette(Art& a,const Parcel& plot,const BuildingDesign& design,unsigned seed,unsigned tile,
                            bool wing=false);
+void infillLobby(Art& a,const Parcel& plot,const BuildingDesign& design,unsigned seed,bool detail);
 void frontageDetail(Art& a,const Parcel& plot,const BuildingDesign& design,unsigned seed);
 
 } // namespace relay::scenery

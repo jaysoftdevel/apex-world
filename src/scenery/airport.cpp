@@ -3,6 +3,7 @@
 #include "airport/air_traffic.hpp"
 #include "mesh_lettering.hpp"
 #include "roads.hpp"
+#include "signs.hpp"
 
 namespace relay::scenery {
 namespace airfield {
@@ -25,7 +26,7 @@ void boxWithCollision(Art& a,Finish finish,V3 center,V3 size,Color color) {
 
 void sign(Art& a,std::string_view text,V3 center,float width,float height,float textSize,bool facingSouth) {
     const float side=facingSouth?-1.f:1.f;
-    a.rounded(AnodizedTrim,center,{width,height,.16f},blue);
+    signTray(a,center+north*(side*.025f),north*side,width-.04f,height-.04f);
     a.cube(RouteBlue,center+north*(side*.081f),{width-.16f,height-.16f,.028f});
     const float labelWidth=relay::art::signWidth(text);
     if (labelWidth>0.f) {

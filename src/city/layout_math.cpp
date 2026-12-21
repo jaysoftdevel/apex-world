@@ -1,3 +1,4 @@
+#include "northstar.hpp"
 #include <iterator>
 #include <string>
 #include "city_layout.hpp"
@@ -7,6 +8,7 @@
 #include <limits>
 #include <stdexcept>
 #include "city/layout_math.hpp"
+#include "city/southern_ridge.hpp"
 
 namespace relay::city_detail {
 
@@ -32,9 +34,11 @@ float terrainProfile(float x,float z) {
         const float grading=(1.f-smooth((interchange-140.f)/220.f))*(1.f-smooth(distanceFromFormation/190.f));
         terrain=rf::mix(terrain,airport::grade,grading);
     }
-    if (distance>=300.f) return terrain;
-    const float transition=232.f+38.f*std::sin(x*.0041f+z*.0033f);
-    return rf::mix(airport::grade,terrain,smooth(distance/transition));
+    if (distance<300.f) {
+        const float transition=232.f+38.f*std::sin(x*.0041f+z*.0033f);
+        terrain=rf::mix(airport::grade,terrain,smooth(distance/transition));
+    }
+    return northstar::grade({x,0,z},terrain);
 }
 
 float districtDensity(V3 position,survey::Point site,float width,float length) {
@@ -111,3 +115,47 @@ SurfaceContact blend(const SurfaceContact& a,const SurfaceContact& b,float t) {
 }
 
 } // namespace relay::city_detail
+
+
+namespace relay::southern {
+
+using city_detail::smooth;
+
+// Broad folds rise from the plain, clear of the motorway, river and service
+// sites. Limit the rise towards the outer boundary, leaving a lower back slope.
+float grade(float x,float z,float original) {
+    if (!inHills(x,z)) return original;
+    const float run=std::min({(-x-1500.f)*.692f,-z-1730.f,(-x-z-4310.f)*.707107f,
+        1660.f-.62f*std::hypot(x+3420.f,z+3310.f)});
+    const float rise=run<220.f?run*run/440.f:run-110.f;
+    return original+.078f*rise;
+}
+
+float uplands(float x,float z,float original) {
+    const float road=grade(x,z,original);
+    if (!inHills(x,z)) return road;
+    // The crags flank Bracken Way. Keep the outcrops inside the surveyed
+    // blocks, leaving the traversing roads on their engineered grades.
+    const float dx=x-summitX,dz=z-summitZ;
+    if (std::abs(dx)<185.f && std::abs(dz)<320.f) {
+        const float u=(dx-.13f*dz)/130.f,v=dz/(dz>0.f?314.f:257.f);
+        const float radius=std::sqrt(u*u+v*v);
+        if (radius<1.f) {
+            const float ribs=.14f*std::sin(.036f*dz+.016f*dx)+.095f*std::sin(.091f*dz-.032f*dx);
+            return rf::mix(road,258.f,smooth((1.f-radius)*(1.f+radius*ribs)));
+        }
+    }
+    const float east=x-signX,north=z-signZ;
+    if (std::abs(east)>250.f || std::abs(north)>200.f) return road;
+    const float forward=.68f*east+.73f*north;
+    const float along=.73f*east-.68f*north;
+    const float edge=std::min({(197.f-std::abs(east))/102.f,(135.f+north+.08f*east)/53.f,
+        (133.f-north+.36f*east)/std::clamp(113.f+.90f*along,22.f,114.f),
+        (142.f-north-.14f*east)/108.f});
+    const float ribs=std::sin(.073f*along-.013f*forward)+.54f*std::sin(.17f*along+.026f*forward);
+    const float face=smooth(edge)*smooth((191.f-std::abs(along))/69.f);
+    const float terrace=175.f-.33f*forward-.00012f*along*along;
+    return rf::mix(road,terrace+4.f*ribs*smooth((std::abs(forward)-12.f)/58.f),face);
+}
+
+} // namespace relay::southern

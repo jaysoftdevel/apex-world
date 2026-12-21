@@ -2,6 +2,44 @@
 
 namespace relay::scenery {
 
+void ridgeFrontage(Art& a,const Parcel& house,const BuildingDesign& design,unsigned seed) {
+    constexpr float base=BuildingDesign::base;
+    constexpr Color bronze{.44f,.38f,.34f,1},timber{.83f,.65f,.46f,1},glass{.52f,.73f,.78f,1};
+    const auto stone=colored(buildingFacadeAppearance(design,seed).color,1.08f);
+    const float sign=seed%2u?-1.f:1.f;
+    const float width=house.width,door=width*.18f*sign,z=house.depth*.5f;
+    const float eave=base+design.floorHeight;
+    // Keep the entry aligned to the actual path, even on a mirrored lot.
+    a.cube(AnodizedTrim,{door,base+1.23f,z+.061f},{1.82f,2.46f,.13f},bronze);
+    a.cube(Timber,{door+sign*.24f,base+1.19f,z+.147f},{1.17f,2.38f,.07f},timber);
+    a.cube(SatinGlass,{door-sign*.61f,base+1.21f,z+.138f},{.34f,2.29f,.04f},glass);
+    a.cube(AnodizedTrim,{door-sign*.22f,base+1.15f,z+.205f},{.043f,.79f,.06f});
+    a.cube(WarmDiffuser,{door+sign*1.03f,base+1.85f,z+.06f},{.072f,.32f,.11f});
+    // A projecting upper terrace doubles as the porch canopy. Split the
+    // exposed foundation with a lighter stone sill and vertical cedar fins.
+    const bool balcony=design.floors>1 && seed/13u%4u!=0u;
+    const float span=balcony?width*.78f:width*.61f;
+    const float overhang=balcony?1.32f:.95f;
+    const float mid=sign*(width-span)*.31f;
+    a.cube(HonedConcrete,{0,base-.102f,z+.012f},{width+.08f,.18f,.18f},stone);
+    a.cube(HonedConcrete,{mid,eave-.08f,z+overhang*.49f},{span,.22f,overhang},stone);
+    a.cube(AnodizedTrim,{mid,eave-.218f,z+overhang*.47f},{span-.13f,.069f,overhang*.94f},bronze);
+    const float screen=mid-sign*(span*.5f-.25f);
+    const auto screenFinish=seed/73u%2u?Timber:AnodizedTrim;
+    for (int i=0;i<4;++i)
+        a.cube(screenFinish,{screen+sign*.17f*i,base+design.floorHeight*.46f,z+.226f},
+            {.081f,design.floorHeight-.19f,.43f},timber);
+    if (!balcony) return;
+    const auto railZ=z+overhang-.121f;
+    a.cube(SatinGlass,{mid,eave+.49f,railZ},{span-.31f,.90f,.037f},glass);
+    a.cube(AnodizedTrim,{mid,eave+.99f,railZ},{span-.18f,.068f,.085f},bronze);
+    for (float end:{-1.f,1.f}) {
+        const float x=mid+end*(span*.5f-.12f);
+        a.cube(AnodizedTrim,{x,eave+.49f,railZ},{.084f,1.f,.084f},bronze);
+        a.cube(SatinGlass,{x,eave+.49f,z+overhang*.45f},{.041f,.90f,overhang-.13f},glass);
+    }
+}
+
 void buildRearWing(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,bool detailed) {
     const float h=BuildingDesign::base+design.floorHeight*rf::mix(.71f,.91f,random01(seed+4723u));
     const bool workshop=design.kind==BuildingKind::Workshop;
@@ -80,6 +118,7 @@ void infillElevation(MeshBuilder& windows,MeshBuilder& stone,MeshBuilder& metal,
             const float step=span/float(bays);
             const int suiteWidth=screen?2:loggia?1:2;
             for (int level=0;level<levels;++level) {
+                if (side==0u && !recessed && level==0 && design.kind==BuildingKind::Office) continue;
                 const float y=foot+float(level)*infillFloor;
                 const auto sill=colored(Color{},recessed?.85f:rf::mix(.63f,1.f,float(level)/float(levels)));
                 const auto lintel=colored(sill,loggia?.48f:ribbon?.56f:screen?.74f:.69f);
@@ -195,8 +234,9 @@ void neighborhoodBuilding(Art& a,float width,float depth,const BuildingDesign& d
         a.obstacle(form.head,form.size);
         for (const V3 normal:{V3{0,0,1},V3{0,0,-1},V3{1,0,0},V3{-1,0,0}}) {
             const auto across=rf::cross(V3{0,1,0},normal)*(normal.z!=0.f?width:depth);
-            const auto corner=normal*((normal.z!=0.f?depth:width)*.5f)+V3{0,base,0}-across*.5f;
-            a.art.opaqueFacades.push_back({corner,across,{0,form.shoulder-base,0},normal});
+            const float foot=base+(normal.z>0.f && kind==BuildingKind::Office?infillFloor:0.f);
+            const auto corner=normal*((normal.z!=0.f?depth:width)*.5f)+V3{0,foot,0}-across*.5f;
+            a.art.opaqueFacades.push_back({corner,across,{0,form.shoulder-foot,0},normal});
         }
         return;
     }

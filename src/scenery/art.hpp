@@ -1,6 +1,7 @@
 #pragma once
 
 #include "finishes.hpp"
+#include "fixture_clearance.hpp"
 #include "surface_maps.hpp"
 #include "world_art.hpp"
 
@@ -37,6 +38,19 @@ public:
     std::array<MeshBuilder,Count> bucket;
     std::array<gfx::Material,Count> finish;
     WorldArt art;
+    mutable FixtureClearance fixtures;
+    bool fixtureFits(V3 foot,float radius,float height,FixtureMount mount={}) const {
+        return fixtures.fits(art,foot,foot+V3{0,height,0},radius,mount,true);
+    }
+    bool spanFits(V3 from,V3 to,float radius,FixtureMount mount={}) const {
+        return fixtures.fits(art,from,to,radius,mount,false);
+    }
+    void reserveFixture(V3 foot,float radius,float height,FixtureMount mount={}) {
+        fixtures.reserve(foot,foot+V3{0,height,0},radius,true,mount);
+    }
+    void reserveSpan(V3 from,V3 to,float radius,FixtureMount mount={}) {
+        fixtures.reserve(from,to,radius,false,mount);
+    }
     std::map<std::tuple<int,int,SceneryLayer,unsigned,unsigned>,Mesh> clusters;
     // Per district and lamp finish, shared by both architectural detail levels.
     std::map<std::tuple<int,int,Finish>,MeshBuilder> crownLights;

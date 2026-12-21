@@ -1,6 +1,7 @@
 #include <iterator>
 #include <string>
 #include "city_layout.hpp"
+#include "northstar.hpp"
 #include "city_survey.hpp"
 
 #include <cmath>
@@ -62,6 +63,7 @@ bool CityLayout::streetLinkClear(V3 from,V3 to,unsigned attachment,float verge,u
         const float fraction=float(sample)/float(steps);
         const float distance=length*fraction;
         const auto point=rf::mix(from,to,fraction);
+        if (northstar::district(point,verge+21.f)) return false;
         if (airport::reservesApproach(point,verge+15.f) || airport::reservesParkway(point,verge+11.f)) return false;
         const int index=cellIndex(point.x,point.z);
         if (index<0 || civicSquare_.contains(point) || occupiesGarage(point,12.f)) return false;

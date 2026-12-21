@@ -1,3 +1,4 @@
+#include "northstar.hpp"
 #include "open_world.hpp"
 
 #include <algorithm>
@@ -185,6 +186,15 @@ OpenWorld::OpenWorld() {
         pin.destination=DestinationKind::RailStation;
         waypoints_.push_back(pin);
     }
+    // Append to keep the indices of existing saved destinations stable.
+    auto gate=roadWaypoint(northstar::path(northstar::Route::Access).front());
+    gate.name=northstar::gateName;
+    gate.destination=DestinationKind::MotorPark;
+    waypoints_.push_back(gate);
+    auto ridge=roadWaypoint({-2510,0,-2430});
+    ridge.name="Glassport Ridge";
+    ridge.destination=DestinationKind::RidgeSign;
+    waypoints_.push_back(ridge);
 }
 Waypoint OpenWorld::facilityWaypoint(Facility kind) const {
     return facilityWaypoint(cityLayout().facility(kind));

@@ -60,6 +60,7 @@ struct CityStreet {
     float circleRadius{},circleBearing{};
     float approachSlope{},departureSlope{};
     int oneWay{};
+    signed char northstarDirection{}; // Signed route to the circuit along a two-way street.
 
     V3 at(float distance,float offset=0.f) const;
     V3 tangent(float distance) const;
@@ -129,7 +130,7 @@ struct RoadPoint {
 
 enum class DestinationKind {
     MemorialArch, FoundersColumn, BeaconTower, TreatyPavilion, Hotel, Mall, Airport,
-    Observatory, Windmill, RailViaduct, WaterTower, RailStation
+    Observatory, Windmill, RailViaduct, WaterTower, RailStation, MotorPark, RidgeSign
 };
 constexpr bool outerLandmark(DestinationKind kind) {
     return kind>=DestinationKind::Observatory && kind<=DestinationKind::WaterTower;

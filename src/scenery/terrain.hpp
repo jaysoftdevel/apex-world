@@ -9,6 +9,7 @@ struct TerrainSurface {
     Mesh vertices,fineVertices;
     gfx::IndexedTriangles indexed,fineIndexed;
     V3 low,high;
+    std::vector<V3> manholeVents;
 };
 
 struct TerrainTile {

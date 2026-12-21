@@ -113,11 +113,121 @@ void quaysideRail(Art& a,V3 p,V3 r,V3 inward,V3 forward,float yaw,unsigned span)
 }
 } // namespace
 
-void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigned id,const StreetLampMeshes& lamps) {
+void streetLamps(Art& art,const CityLayout& city,const CityStreet& street,unsigned id,const StreetLampMeshes& lamps) {
     const float width=street.halfWidth;
-    const bool foundry=street.junctions[0]==foundryWestJunction || street.junctions[1]==foundryWestJunction;
     const bool orchard=street.kind==StreetKind::Orchard;
     const auto district=districtAt(city,street.at(street.length*.5f));
+    const auto paved=[&art,&city,&street](float distance,float offset,float lift) {
+        V3 p=street.at(distance,offset);
+        p.y=(street.kind==StreetKind::Bridge?bridgePavementHeight(art,city,street,distance,offset):
+            art.pavingGrid.elevation(city,p))+lift;
+        return p;
+    };
+    if (street.kind==StreetKind::Drag) return;
+    const bool broad=street.kind==StreetKind::Avenue || street.kind==StreetKind::Bridge;
+    const auto middle=street.at(street.length*.5f);
+    const bool waterfront=broad && !street.airportAccess && !street.rampDirection &&
+        !street.outskirts && city.waterDistance(middle.x,middle.z)<101.f;
+    const bool promenade=waterfront || (broad && !street.airportAccess && !street.rampDirection &&
+        city.urbanDensity(middle)>.61f);
+    const float first=city.junctions()[street.junctions[0]].radius+6.2f;
+    const float last=street.length-city.junctions()[street.junctions[1]].radius-6.2f;
+    const unsigned lanes=street.lanesPerDirection();
+    const float laneWidth=street.laneWidth();
+    const float paintFirst=approachMarkings(city,id,true).start;
+    const float paintLast=street.length-(street.rampDirection?0.f:approachMarkings(city,id,false).start);
+    const bool airportRoad=street.airportAccess;
+    const auto districtLamp=streetOptic(district,false,airportRoad);
+    const float lightsStart=std::min(city.junctions()[street.junctions[0]].radius+4.5f,street.length*.50f);
+    const float lightsEnd=std::max(street.length-city.junctions()[street.junctions[1]].radius-4.2f,street.length*.50f);
+    const float lightsSpacing=street.airportExpress?33.f:airportRoad?24.f:orchard?71.f:broad?24.f:29.f;
+    for (float s=lightsStart;s<=lightsEnd+.01f;s+=lightsSpacing) {
+        float side=(id+unsigned(std::lround((s-lightsStart)/lightsSpacing)))%2u?1.f:-1.f;
+        const auto lampOffset=[&](float flank) {
+            return flank*(width+rf::mix(1.65f,street.vergeWidth(s,flank)+.53f,street.circuitWeight(s)));
+        };
+        const auto lampFoot=[&](float flank) {
+            const float offset=lampOffset(flank);
+            return street.kind==StreetKind::Bridge?bridgeWalkwayPoint(art,city,street,s,offset):paved(s,offset,0.f);
+        };
+        auto foot=lampFoot(side);
+        const auto safePole=[&](V3 base) {
+            const bool clearService=airportRoad?
+                (airport::toLocal(base).z<airport::airsideFenceZ || !airport::contains(base,1.3f)):
+                !city.occupiesService(base,.7f);
+            const float height=broad?7.92f:6.82f;
+            const auto peak=base+V3{0,height,0};
+            const auto tip=peak-street.lateral(s)*(side*(broad?1.87f:1.28f));
+            return city.roadClearance(base)>.81f && clearService && art.clearOfStreetWalks(base,.31f) &&
+                (street.kind==StreetKind::Bridge || city.waterDistance(base.x,base.z)>1.4f) &&
+                art.fixtureFits(base,.27f,height+.15f,street.kind==StreetKind::Bridge?base.y+.24f:-1.e6f) &&
+                art.spanFits(peak,tip,.61f);
+        };
+        if (!safePole(foot)) {
+            side=-side;
+            foot=lampFoot(side);
+            if (!safePole(foot)) continue;
+        }
+        const auto tangent=street.tangent(s);
+        const auto across=street.lateral(s)*side;
+        const float yaw=std::atan2(tangent.x,tangent.z);
+        const auto post=foot+V3{0,broad?7.75f:6.65f,0};
+        const float reach=broad?1.87f:1.28f;
+        const auto head=post-across*reach+V3{0,.17f,0};
+        const float housingLength=broad?.95f:.70f;
+        const float fixtureHeight=head.y-foot.y+.10f;
+        const bool banner=promenade && street.sidewalk>2.91f &&
+            (waterfront || unsigned(std::lround((s-lightsStart)/lightsSpacing))%3u!=1u) &&
+            art.fixtureFits(foot+V3{0,3.8f,0}-across*.69f,.78f,2.60f);
+        if (banner) art.reserveFixture(foot+V3{0,3.8f,0}-across*.69f,.78f,2.60f);
+        art.reserveFixture(foot,.27f,fixtureHeight+.05f,street.kind==StreetKind::Bridge?foot.y+.24f:-1.e6f);
+        art.reserveSpan(V3{foot.x,head.y,foot.z},head,.61f);
+        const unsigned appearance=art.roadsideProp(foot+V3{0,fixtureHeight*.5f,0},
+            {.20f,fixtureHeight,.20f},yaw,RoadsideKind::StreetLight);
+        const auto transform=objectBasis(foot,yaw);
+        const float sine=std::abs(std::sin(yaw)),cosine=std::abs(std::cos(yaw));
+        const bool dock=waterfront && (side>0.f || street.kind==StreetKind::Bridge);
+        const auto optic=dock?StreetOptic{CoolDiffuser,{.34f,.78f,.98f,1.f}}:
+            waterfront?StreetOptic{WarmDiffuser,{.99f,.63f,.34f,1}}:districtLamp;
+        for (auto part:lamps[unsigned(broad)*2u+unsigned(side>0.f)]) {
+            if (part.lampDiffuser) part.material=optic.diffuser(art);
+            part.model=transform;
+            part.center=rf::transformPoint(transform,part.center);
+            const auto e=part.halfExtent;
+            part.halfExtent={e.x*cosine+e.z*sine,e.y,e.x*sine+e.z*cosine};
+            part.roadsideSign=appearance;
+            art.art.batches.push_back(std::move(part));
+        }
+        const unsigned slot=unsigned(std::lround((s-lightsStart)/lightsSpacing));
+        if (banner)
+            regattaStandard(art,foot,across*(-1.f),tangent,yaw,appearance,id+slot,
+                !waterfront && (district==District::Eastbank || id%3u==0u));
+        // Give the port a cool navigational light broken by warmer landward pools.
+        auto lamp=stripLight(head-V3{0,.096f,0},V3{0,-1,0}-across*.47f,tangent*(housingLength*.37f),.11f,
+            street.airportExpress?3410.f:broad?3110.f:orchard?1560.f:2360.f,
+            street.airportExpress?58.f:broad?44.f:37.f,.62f,1.10f,optic.spectrum);
+        if (dock) {
+            lamp.intensity*=1.24f;
+            lamp.fogScattering=.92f;
+        }
+        lamp.castShadow=!orchard && (!airportRoad || (id+unsigned(s/lightsSpacing))%3u==0u);
+        lamp.stableDirectLighting=airportRoad;
+        lamp.shadowId=5200000u+art.art.lights.size();
+        lamp.shadowBlendFrames=10;
+        art.roadsideLight(lamp,appearance,true);
+
+        art.flush();
+        const float drain=s+1.36f;
+        if (!orchard && drain-.50f>std::max(first,paintFirst) && drain+.50f<std::min(last,paintLast) &&
+            (!broad || width-float(lanes)*laneWidth>.83f) &&
+            markingAreaFits(city,id,drain-.49f,drain+.49f,side*(width-.67f),side*(width-.09f)))
+            curbInlet(art,city,street,drain,side);
+    }
+}
+
+void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigned id) {
+    const float width=street.halfWidth;
+    const bool foundry=street.junctions[0]==foundryWestJunction || street.junctions[1]==foundryWestJunction;
     const auto paved=[&art,&city,&street](float distance,float offset,float lift) {
         V3 p=street.at(distance,offset);
         p.y=(street.kind==StreetKind::Bridge?bridgePavementHeight(art,city,street,distance,offset):
@@ -136,8 +246,6 @@ void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigne
     const float last=street.length-city.junctions()[street.junctions[1]].radius-6.2f;
     const unsigned lanes=street.lanesPerDirection();
     const float laneWidth=street.laneWidth();
-    const float paintFirst=approachMarkings(city,id,true).start;
-    const float paintLast=street.length-(street.rampDirection?0.f:approachMarkings(city,id,false).start);
     if (street.kind==StreetKind::Avenue && width-float(lanes)*laneWidth>=2.63f && last-first>36.f) {
         const float side=id%2u?-1.f:1.f;
         const float station=rf::mix(first,last,.43f+.13f*random01(id*547u+63u));
@@ -190,99 +298,6 @@ void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigne
         }
         art.flush(SceneryLayer::SurfaceDetail);
     }
-    const bool airportRoad=street.airportAccess;
-    const auto districtLamp=streetOptic(district,false,airportRoad);
-    const float lightsStart=std::min(city.junctions()[street.junctions[0]].radius+4.5f,street.length*.50f);
-    const float lightsEnd=std::max(street.length-city.junctions()[street.junctions[1]].radius-4.2f,street.length*.50f);
-    const float lightsSpacing=street.airportExpress?33.f:airportRoad?24.f:orchard?71.f:broad?24.f:29.f;
-    for (float s=lightsStart;s<=lightsEnd+.01f;s+=lightsSpacing) {
-        float side=(id+unsigned(std::lround((s-lightsStart)/lightsSpacing)))%2u?1.f:-1.f;
-        const auto lampOffset=[&](float flank) {
-            return flank*(width+rf::mix(1.65f,street.vergeWidth(s,flank)+.53f,street.circuitWeight(s)));
-        };
-        const auto lampFoot=[&](float flank) {
-            const float offset=lampOffset(flank);
-            return street.kind==StreetKind::Bridge?bridgeWalkwayPoint(art,city,street,s,offset):paved(s,offset,0.f);
-        };
-        auto foot=lampFoot(side);
-        const auto safePole=[&](V3 base) {
-            const bool clearService=airportRoad?
-                (airport::toLocal(base).z<airport::airsideFenceZ || !airport::contains(base,1.3f)):
-                !city.occupiesService(base,.7f);
-            return city.roadClearance(base)>.81f && clearService &&
-                (street.kind==StreetKind::Bridge || city.waterDistance(base.x,base.z)>1.4f);
-        };
-        if (!safePole(foot)) {
-            side=-side;
-            foot=lampFoot(side);
-            if (!safePole(foot)) continue;
-        }
-        const auto tangent=street.tangent(s);
-        const auto across=street.lateral(s)*side;
-        const float yaw=std::atan2(tangent.x,tangent.z);
-        const auto post=foot+V3{0,broad?7.75f:6.65f,0};
-        const float reach=broad?1.87f:1.28f;
-        const auto head=post-across*reach+V3{0,.17f,0};
-        const float housingLength=broad?.95f:.70f;
-        const float fixtureHeight=head.y-foot.y+.10f;
-        if (!clearAboveRoad(city.highway(),foot,fixtureHeight,~0u) ||
-            !clearAboveRoad(city.highway(),{head.x,foot.y,head.z},fixtureHeight,~0u)) continue;
-        const unsigned appearance=art.roadsideProp(foot+V3{0,fixtureHeight*.5f,0},
-            {.20f,fixtureHeight,.20f},yaw,RoadsideKind::StreetLight);
-        const auto transform=objectBasis(foot,yaw);
-        const float sine=std::abs(std::sin(yaw)),cosine=std::abs(std::cos(yaw));
-        const bool dock=waterfront && (side>0.f || street.kind==StreetKind::Bridge);
-        const auto optic=dock?StreetOptic{CoolDiffuser,{.34f,.78f,.98f,1.f}}:
-            waterfront?StreetOptic{WarmDiffuser,{.99f,.63f,.34f,1}}:districtLamp;
-        for (auto part:lamps[unsigned(broad)*2u+unsigned(side>0.f)]) {
-            if (part.lampDiffuser) part.material=optic.diffuser(art);
-            part.model=transform;
-            part.center=rf::transformPoint(transform,part.center);
-            const auto e=part.halfExtent;
-            part.halfExtent={e.x*cosine+e.z*sine,e.y,e.x*sine+e.z*cosine};
-            part.roadsideSign=appearance;
-            art.art.batches.push_back(std::move(part));
-        }
-        const unsigned slot=unsigned(std::lround((s-lightsStart)/lightsSpacing));
-        if (promenade && street.sidewalk>2.91f && (waterfront || slot%3u!=1u) &&
-            clearAboveRoad(city.highway(),foot-across*1.37f,6.45f))
-            regattaStandard(art,foot,across*(-1.f),tangent,yaw,appearance,id+slot,
-                !waterfront && (district==District::Eastbank || id%3u==0u));
-        // Give the port a cool navigational light broken by warmer landward pools.
-        auto lamp=stripLight(head-V3{0,.132f,0},V3{0,-1,0}-across*.47f,tangent*(housingLength*.37f),.11f,
-            street.airportExpress?3410.f:broad?3110.f:orchard?1560.f:2360.f,
-            street.airportExpress?58.f:broad?44.f:37.f,.62f,1.10f,optic.spectrum);
-        if (dock) {
-            lamp.intensity*=1.24f;
-            lamp.fogScattering=.92f;
-        }
-        lamp.castShadow=!orchard && (!airportRoad || (id+unsigned(s/lightsSpacing))%3u==0u);
-        lamp.stableDirectLighting=airportRoad;
-        lamp.shadowId=5200000u+art.art.lights.size();
-        lamp.shadowBlendFrames=10;
-        art.roadsideLight(lamp,appearance,true);
-
-        if (broad && id%5u==1u && last-first>34.f) {
-            const auto pad=paved(s+2.5f,side*(width+3.10f),0.f);
-            if (city.roadClearance(pad)>2.f && city.waterDistance(pad.x,pad.z)>5.f) {
-                art.cube(WeatheredMetal,pad+V3{0,.48f,0},{.56f,.95f,.52f},{.30f,.46f,.40f,1},yaw);
-                art.rounded(Charcoal,pad+V3{0,.96f,0},{.61f,.12f,.57f},{.54f,.61f,.56f,1},yaw);
-            }
-        }
-        art.flush();
-        const float drain=s+1.36f;
-        if (!orchard && drain-.50f>std::max(first,paintFirst) && drain+.50f<std::min(last,paintLast) &&
-            (!broad || width-float(lanes)*laneWidth>.83f) &&
-            markingAreaFits(city,id,drain-.49f,drain+.49f,side*(width-.67f),side*(width-.09f)))
-            curbInlet(art,city,street,drain,side);
-    }
-    if (!orchard && street.kind!=StreetKind::Bridge) {
-        for (unsigned slot=0;first+9.f+float(slot)*36.f<last-9.f;++slot) {
-            const unsigned key=id*2179u+slot*6581u;
-            const float station=first+9.f+float(slot)*36.f+random01(key)*4.f;
-            sidewalkFixture(art,city,street,station,key%2u?1.f:-1.f,(key/3u)%3u);
-        }
-    }
     if (street.kind!=StreetKind::Bridge) return;
     const float yaw=std::atan2(street.direction.x,street.direction.z);
     if (last-first>34.f) {
@@ -322,9 +337,12 @@ void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigne
         const float halfDeck=width+street.sidewalk-.06f;
         for (std::size_t n=1;n<railStations.size();++n) {
             const float start=railStations[n-1u],end=railStations[n];
-            art.art.rainCover.addQuad(bridgeWalkwayPoint(art,city,street,start,-halfDeck),
-                bridgeWalkwayPoint(art,city,street,end,-halfDeck),bridgeWalkwayPoint(art,city,street,end,halfDeck),
-                bridgeWalkwayPoint(art,city,street,start,halfDeck));
+            const auto a=bridgeWalkwayPoint(art,city,street,start,-halfDeck);
+            const auto b=bridgeWalkwayPoint(art,city,street,end,-halfDeck);
+            const auto c=bridgeWalkwayPoint(art,city,street,end,halfDeck);
+            const auto d=bridgeWalkwayPoint(art,city,street,start,halfDeck);
+            art.art.rainCover.addQuad(a,b,c,d);
+            art.fixtures.slab(a,b,c,d,1.35f);
         }
         std::array<BridgeParapetSpan,2> parapets{};
         std::array<RailMount,2> mounts{};

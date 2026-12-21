@@ -170,8 +170,12 @@ std::optional<V3> towerCrown(MeshBuilder& mesh,const Mesh& unit,const BuildingDe
 } // namespace
 
 std::vector<unsigned char> makeSkylineWindowMask() {
-    constexpr std::array<std::array<unsigned char,3>,4> colors{{
-        {255,148,65},{254,213,147},{124,184,255},{217,240,255}
+    // Three ranges of luminaires. Each suite shares the same white point
+    // and spill strength, with individual shadows and fittings behind glass.
+    constexpr std::array<std::array<unsigned char,3>,12> colors{{
+        {255,148,65},{254,213,147},{124,184,255},{217,240,255},
+        {251,178,111},{255,224,172},{179,203,248},{211,237,235},
+        {255,197,125},{255,230,200},{155,202,233},{193,217,248}
     }};
     constexpr int edge=skylineWindowMaskEdge;
     constexpr int cell=skylineWindowCellPixels;
@@ -190,14 +194,34 @@ std::vector<unsigned char> makeSkylineWindowMask() {
             if (random01(seed)>(lit?.91f:.055f)) continue;
             const auto& color=colors[(suite+unsigned(row)*17u)%colors.size()];
             const float light=rf::mix(.33f,1.f,random01(suite+8011u))*rf::mix(.74f,1.f,random01(seed+53u));
+            const unsigned furnishing=unsigned(random01(seed+775u)*12.f)%12u;
+            const float division=rf::mix(.27f,.72f,random01(seed+239u));
+            const float height=rf::mix(.34f,.76f,random01(seed+149u));
             for (int y=0;y<cell;++y) for (int x=0;x<cell;++x) {
                 const auto pixel=std::size_t((row*cell+y)*edge+column*cell+x)*4u;
                 const float u=(float(x)+.5f)/float(cell),v=(float(y)+.5f)/float(cell);
                 const float reveal=windowShape(u,v,unsigned(row*skylineWindowCells+column));
-                const bool curtain=(seed%5u==0u && u>.57f) || (seed%4u==1u && v>.52f);
-                const float shade=curtain?.24f:rf::mix(.61f,1.f,v);
+                if (reveal<=0.f) continue;
+                // Shapes are integrated by the mip chain. Leave the borders
+                // black even when a bright fixture is close to the glass.
+                const float dx=std::abs(u-division);
+                float shade=rf::mix(.61f,1.f,v);
+                switch (furnishing) {
+                case 0: if (u>division) shade*=.23f; break; // curtain
+                case 1: if (v>height) shade*=.24f; break; // roller
+                case 2: if (v>height) shade*=y%2?.28f:.63f; break;
+                case 3: if (dx<.14f && v<.56f) shade*=.16f; break; // monitor
+                case 4: if (dx<.057f || v<.30f) shade*=.28f; break;
+                case 5: if (v>.64f && v<.77f && dx<.28f) shade=1.38f; break;
+                case 6: if (v<.35f || (u<.36f && v<height)) shade*=.21f; break;
+                case 7: if (dx<.078f && v>.42f) shade*=.28f; break;
+                case 8: if (u<.22f || u>.78f) shade*=.36f; break;
+                case 9: if (v<height && dx<.24f) shade*=.39f; break;
+                case 10: if (dx<.11f && v>.58f && v<.72f) shade=1.52f; break;
+                default: break;
+                }
                 for (std::size_t channel=0;channel<color.size();++channel)
-                    pixels[pixel+channel]=static_cast<unsigned char>(float(color[channel])*light*reveal*shade);
+                    pixels[pixel+channel]=static_cast<unsigned char>(std::min(255.f,float(color[channel])*light*reveal*shade));
             }
         }
     }
@@ -224,7 +248,7 @@ std::vector<unsigned char> makeSkylineColorMap() {
         const float mullion=(u==cell/2 && level/4u%2u==0u)?.63f:1.f;
         // A shaded spandrel, overhanging transom and banks of part-closed
         // blinds survive minification without any extra layers or geometry.
-        const float blind=relief>.66f && v>=3+int(3.f*coating)?1.21f:1.f;
+        const float blind=relief>.66f && v>=(cell*3)/8+int(float(cell)*.375f*coating)?1.21f:1.f;
         const float pane=rf::mix(.43f,.79f,coating)*rf::mix(.80f,1.f,relief)*
             rf::mix(.74f,1.08f,float(v)/float(cell))*mullion*blind;
         const float cladding=curtain?(bay%4u==3u?.83f:.65f):.98f;

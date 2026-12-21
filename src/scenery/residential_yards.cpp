@@ -1,4 +1,5 @@
 #include "residential_yards.hpp"
+#include "city/southern_ridge.hpp"
 
 namespace relay::scenery {
 namespace {
@@ -114,8 +115,32 @@ void buildResidentialYards(Art& art,const CityLayout& city,const Parcel& house,c
         if (std::abs(-marker-frontPath)>pathHalf+.40f) garden.shrub(-marker,verge,.69f,.59f,hedge);
 
         const float terrace=std::min(3.1f,yard.backDepth-.74f);
-        const float patio=std::min(2.35f,side*.73f);
-        garden.surface(paving,-patio,patio,rear-terrace,rear-.12f,paver,.046f);
+        const bool ridge=southern::inHills(house.center.x,house.center.z);
+        const float patio=ridge?std::min(2.35f,side-1.95f):std::min(2.35f,side*.73f);
+        float deck=0.f;
+        if (ridge) {
+            // A level cut-stone terrace on the downhill side, with the
+            // supporting wall buried below the lowest of the four corners.
+            float bottom=garden.at(0,rear-terrace).y;
+            deck=bottom;
+            for (float x:{-patio,0.f,patio}) for (float z:{rear-terrace,rear-.5f*terrace,rear}) {
+                const auto ground=garden.at(x,z).y;
+                deck=std::max(deck,ground);
+                bottom=std::min(bottom,ground);
+            }
+            deck+=.14f;
+            bottom-=.23f;
+            const float mid=rear-terrace*.5f;
+            art.cube(FoundryStone,{0,(bottom+deck-.064f)*.5f,mid},
+                {2.f*patio,deck-bottom-.064f,terrace},colored(tint,.72f));
+            art.cube(paving,{0,deck-.032f,mid},{2.f*patio+.09f,.064f,terrace+.05f},paver);
+            if (deck-bottom>.95f) {
+                for (float x:{-patio+.07f,0.f,patio-.07f})
+                    art.cube(AnodizedTrim,{x,deck+.48f,rear-terrace+.07f},{.064f,.96f,.064f});
+                art.cube(Timber,{0,deck+.96f,rear-terrace+.07f},{2.f*patio,.082f,.085f},bark);
+                art.cube(SatinGlass,{0,deck+.48f,rear-terrace+.07f},{2.f*patio-.17f,.83f,.035f});
+            }
+        } else garden.surface(paving,-patio,patio,rear-terrace,rear-.12f,paver,.046f);
         const float fenceZ=backEdge+.19f;
         const float fenceHeight=seed%3u==0u?.90f:1.32f;
         const auto makeFence=[&](V3 left,V3 right) {
@@ -139,23 +164,37 @@ void buildResidentialYards(Art& art,const CityLayout& city,const Parcel& house,c
         makeFence({-side+.21f,0,fenceZ},{side-.21f,0,fenceZ});
         for (const float x:{-side+.21f,side-.21f})
             if (seed%3u) makeFence({x,0,fenceZ},{x,0,rear+.06f});
-        const float featureZ=rear-terrace*.66f,featureX=seed%2u?patio*.57f:-patio*.57f;
-        const auto feature=garden.at(featureX,featureZ,.045f);
+        const float featureZ=rear-terrace*.66f;
+        const float offsetX=ridge?std::min(patio*.57f,patio-.88f):patio*.57f;
+        const float featureX=seed%2u?offsetX:-offsetX;
+        const auto feature=ridge?V3{featureX,deck,featureZ}:garden.at(featureX,featureZ,.045f);
         if (seed%3u==0u) {
-            const auto leg=garden.at(featureX,featureZ,.375f);
+            const auto leg=feature+V3{0,.33f,0};
             art.cyl(Galvanized,leg,{.11f,.66f,.11f},colored(tint,.56f));
             art.cyl(Timber,feature+V3{0,.70f,0},{.91f,.062f,.91f},bark);
-            for (const float offset:{-.67f,.67f})
+            for (const float offset:{-.67f,.67f}) {
+                if (ridge) art.cube(Galvanized,feature+V3{offset,.17f,0},{.09f,.35f,.09f});
                 art.cube(Timber,feature+V3{offset,.38f,0},{.35f,.078f,.36f},bark);
+            }
         } else {
             for (const float offset:{-.59f,.59f})
                 art.cube(Galvanized,feature+V3{offset,.21f,0},{.075f,.42f,.38f});
             art.cube(Timber,feature+V3{0,.44f,0},{1.45f,.070f,.46f},bark);
             art.cube(Timber,feature+V3{0,.74f,-.21f},{1.45f,.34f,.060f},bark);
         }
-        const float raised=flowerSide*(side*.68f);
-        const auto soil=garden.at(raised,rear-std::min(yard.backDepth*.64f,2.1f));
-        art.cube(Timber,soil+V3{0,.18f,0},{1.40f,.36f,.81f},bark);
+        const float raised=flowerSide*(ridge?side-1.05f:side*.68f);
+        auto soil=garden.at(raised,rear-std::min(yard.backDepth*.64f,2.1f));
+        float sink=0.f;
+        if (ridge) {
+            float bottom=soil.y;
+            for (float x:{-.7f,.7f}) for (float z:{-.41f,.41f}) {
+                const auto y=garden.at(raised+x,soil.z+z).y;
+                soil.y=std::max(soil.y,y);
+                bottom=std::min(bottom,y);
+            }
+            sink=soil.y-bottom+.06f;
+        }
+        art.cube(Timber,soil+V3{0,.18f-.5f*sink,0},{1.40f,.36f+sink,.81f},bark);
         art.cube(YardMulch,soil+V3{0,.366f,0},{1.26f,.018f,.67f},mulch);
         for (const float x:{-.40f,0.f,.40f}) {
             art.bucket[HedgeLeaves].add(gardenPlants(),rf::compose(soil+V3{x,.49f,0},{},{.31f,.29f,.35f}),hedge);

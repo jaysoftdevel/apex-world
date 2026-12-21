@@ -3,6 +3,7 @@
 #include "signs.hpp"
 #include "vegetation.hpp"
 #include <cmath>
+#include <stdexcept>
 
 namespace relay::scenery {
 
@@ -189,11 +190,13 @@ void roundaboutGarden(Art& art,const CityLayout& city,const IslandPlants& plants
         const auto foot=point(angle,radius*.865f,.042f);
         const float yaw=std::atan2(faceDir.x,faceDir.z);
         const auto tangent=spoke(angle-rf::pi*.5f);
-        const auto plate=foot+skyward*.63f;
+        const auto normal=spoke(angle);
+        const auto plate=foot+skyward*.63f+normal*.103f;
         const unsigned owner=art.roadsideProp(foot+skyward*.435f,{.88f,.87f,.095f},yaw,RoadsideKind::Chevron);
-        art.beam(Galvanized,foot,plate,.057f,.057f);
-        art.cube(Charcoal,plate,{.90f,.46f,.058f},{},yaw);
-        const auto face=plate+spoke(angle)*.037f;
+        art.beam(Galvanized,foot,foot+skyward*.80f,.057f,.057f);
+        signTray(art,plate,normal,.87f,.43f);
+        art.cube(Charcoal,plate+normal*.050f,{.87f,.43f,.014f},{},yaw);
+        const auto face=plate+normal*.075f;
         for (float x:{-.26f,.11f}) for (float y:{-.15f,.15f})
             art.beam(BacklitSign,face+tangent*x+skyward*y,face+tangent*(x+.17f),.064f,.046f,{1.f,.82f,.25f,1});
         art.flushRoadside(owner);
@@ -277,8 +280,10 @@ void junctionMesh(Art& art,const CityLayout& city,unsigned index) {
         const float cabinetStation=junctionMouth+8.8f;
         const float cabinetOffset=-width-1.42f;
         if (arm==0 && index%3u!=1u && cabinetStation+4.f<road.length*.5f && !road.rampDirection &&
-            road.vergeWidth(station(cabinetStation),facing*cabinetOffset)>2.35f) {
+            road.vergeWidth(station(cabinetStation),facing*cabinetOffset)>2.35f &&
+            art.fixtureFits(relative(cabinetStation,cabinetOffset,0.f),.49f,1.19f)) {
             const auto foot=relative(cabinetStation,cabinetOffset,0.f);
+            art.reserveFixture(foot,.49f,1.19f);
             const auto cabinetColor=colored(Color{.56f,.64f,.60f,1},.85f+.25f*random01(92111u+index*647u));
             art.repeatedBevel(Cement,foot+V3{0,.102f,0},{.81f,.19f,.44f},{.70f,.69f,.64f,1},yaw,SceneryLayer::CloseDetail);
             art.repeatedBevel(PaintedCladding,foot+V3{0,.61f,0},{.71f,1.05f,.35f},cabinetColor,yaw,SceneryLayer::CloseDetail);
@@ -364,34 +369,105 @@ void junctionMesh(Art& art,const CityLayout& city,unsigned index) {
             }
         }
         if (!marks.signalled) continue;
-        auto base=relative(marks.signalStation,marks.signalOffset,0.f);
-        // The traffic graph and the hanging heads share the same lane centers.
-        const float boomHeight=std::max(5.62f,marks.signalHeight);
+        // Check the whole span, including the visors and each low-side
+        // housing. The graph still owns the stop line and signal timing.
+        V3 base{},mast{};
+        float target=marks.signalStation,boomHeight=0.f;
+        // A horizontal three-aspect housing keeps the low edge above 4.1 m
+        // when there is too little space for a vertical signal under a ramp.
+        const auto horizontal=[&] { return boomHeight<5.f; };
+        const auto hanger=[&] { return horizontal()?.14f:.33f; };
         const auto laneHead=[&](unsigned lane) {
             const float lateral=facing*road.laneCenter(!fromStart,lane);
-            return relative(marks.signalStation,lateral,boomHeight-.33f);
+            return relative(target,lateral,boomHeight-hanger());
         };
-        const auto head=laneHead(0);
-        auto mast=V3{base.x,head.y+.33f,base.z};
-        if (marks.suspended) {
-            // Search both shoulders, then the corner beyond the overlapping
-            // road mouths. Only a span crosses the pavement, never its post.
-            float best=1.e6f;
-            for (float distance=r+1.2f;distance<r+17.f;distance+=2.9f)
-                for (int step=0;step<40;++step) {
-                    const float angle=float(step)*rf::pi/20.f;
-                    auto p=node.position+V3{std::cos(angle),0,std::sin(angle)}*distance;
-                    const float score=rf::flatDistance(p,head);
-                    if (score>=best || city.roadClearance(p)<.77f || city.occupiesGarage(p,.6f) ||
-                        city.waterDistance(p.x,p.z)<1.2f) continue;
-                    p.y=art.pavingGrid.elevation(city,p);
-                    if (!clearAboveRoad(city.highway(),p,6.1f)) continue;
-                    best=score;
-                    base=p;
+        bool reverse=false;
+        const auto mount=[&](V3 p) {
+            if (city.roadClearance(p)<.65f || city.occupiesGarage(p,.55f) ||
+                city.waterDistance(p.x,p.z)<1.2f || !art.clearOfStreetWalks(p,.34f)) return false;
+            const auto one=laneHead(0),lastHead=laneHead(lanes-1);
+            const bool nearFirst=rf::flatDistance(p,one)<rf::flatDistance(p,lastHead);
+            const auto tip=(nearFirst?one:lastHead)+skyward*hanger();
+            const auto peak=V3{p.x,tip.y,p.z};
+            const float floor=road.kind==StreetKind::Bridge?p.y+.24f:-1.e6f;
+            if (peak.y<p.y+3.3f || !art.fixtureFits(p,.34f,peak.y-p.y+.16f,floor) ||
+                !art.spanFits(peak,tip,.125f)) return false;
+            base=p;
+            mast=peak;
+            reverse=nearFirst;
+            return true;
+        };
+        // Preserve motorway headroom on the raceway approach and every
+        // arm overlapping the M3. The streets crossing the raceway route
+        // under the rail deck still need compact horizontal signal heads.
+        const bool expressJunction=road.northstarDirection || std::ranges::any_of(node.streets,[&](unsigned street) {
+            return city.streets()[street].airportExpress;
+        });
+        const float minimumRise=Highway::streetClearance+1.30f;
+        const float preferred=std::max(expressJunction?minimumRise:5.62f,marks.signalHeight);
+        const auto solve=[&] {
+            for (float move:{0.f,-.85f,.85f,-1.7f,1.7f,-2.55f,-3.4f,-4.25f,-5.1f,-6.f,-7.f,-8.f}) {
+                target=marks.signalStation+move;
+                if (target<1.f || target>marks.stop-.28f) continue;
+                for (float rise:{preferred,5.35f,5.08f,6.45f,7.15f,4.81f,4.60f,4.52f}) {
+                    if (expressJunction && rise<minimumRise) continue;
+                    boomHeight=rise;
+                    bool available=true;
+                    for (unsigned lane=0;lane<lanes && available;++lane) {
+                        const auto head=laneHead(lane);
+                        const bool clearHead=horizontal()?art.spanFits(head-side*.31f,head+side*.31f,.37f):
+                            art.fixtureFits(head-skyward*.53f,.37f,1.06f);
+                        available=clearHead &&
+                            (!lane || art.spanFits(laneHead(lane-1)+skyward*hanger(),head+skyward*hanger(),.125f));
+                    }
+                    if (!available) continue;
+                    if (mount(relative(target,marks.signalOffset,0.f))) return true;
+                    for (float flank:{1.f,-1.f}) for (float advance:{0.f,1.65f,-1.65f,3.3f,-3.3f}) {
+                        if (target+advance<.5f || target+advance>road.length-.5f) continue;
+                        const float offset=flank*(width+std::clamp(road.sidewalk*.58f,.78f,1.56f));
+                        if (mount(relative(target+advance,offset,0.f))) return true;
+                    }
+                    // At the Highridge underpass the signal heads have
+                    // enough vertical space, but the normal mast position
+                    // intersects the deck. Sweep the verge beyond the deck
+                    // edge and check the full diagonal span to the heads.
+                    if (road.northstarDirection) {
+                        for (float advance=3.5f;advance<=17.f;advance+=.5f)
+                            for (float flank:{1.f,-1.f})
+                                for (float setback:{1.60f,1.90f,1.35f,2.25f,1.12f,2.60f,.90f}) {
+                                    if (target+advance>=road.length-.5f) continue;
+                                    if (mount(relative(target+advance,flank*(width+setback),0.f))) return true;
+                                }
+                    }
+                    // Skewed junctions can have overlapping mouths on both
+                    // sides. Find the nearest corner clear of all approaches.
+                    float best=26.f;
+                    const auto mid=laneHead(lanes/2u);
+                    for (float distance=r+1.2f;distance<r+17.f;distance+=2.9f)
+                        for (int step=0;step<40;++step) {
+                            const float angle=float(step)*rf::pi/20.f;
+                            auto p=node.position+V3{std::cos(angle),0,std::sin(angle)}*distance;
+                            const float score=rf::flatDistance(p,mid);
+                            if (score>=best) continue;
+                            p.y=art.pavingGrid.elevation(city,p);
+                            if (mount(p)) best=score;
+                        }
+                    if (best<26.f) return true;
                 }
-            if (best>=1.e6f && node.islandRadius>0.f) base=node.position+forward*(node.islandRadius*.73f);
-            mast={base.x,head.y+.33f,base.z};
-        }
+            }
+            return false;
+        };
+        if (!solve())
+            throw std::logic_error("No clear signal arm for intersection "+std::to_string(index)+
+                " approach "+std::to_string(id));
+        // The back channels seat on the front of the signal mast.
+        const auto board=base+V3{0,std::min(3.76f,boomHeight-1.10f),0}+forward*.157f;
+        const auto bracket=side*(float(road.name.size())*.06f+.165f);
+        const bool plate=!marks.suspended && (arm==0 || (node.streets.size()>=5 && arm==2)) &&
+            (!expressJunction || city.roadClearance(board)>rf::length(bracket)+.22f) &&
+            art.spanFits(board-bracket,board+bracket,.22f);
+        if (plate) art.reserveSpan(board-bracket,board+bracket,.22f);
+        art.reserveFixture(base,.34f,mast.y-base.y+.16f,road.kind==StreetKind::Bridge?base.y+.24f:-1.e6f);
         art.flush();
         const float height=mast.y-base.y+.15f;
         const unsigned appearance=art.roadsideProp(base+V3{0,height*.5f,0},{.22f,height,.22f},yaw,
@@ -400,26 +476,32 @@ void junctionMesh(Art& art,const CityLayout& city,unsigned index) {
         art.repeatedBevel(Cement,base+V3{0,.14f,0},{.46f,.29f,.45f},{.72f,.74f,.67f,1},yaw);
         art.beam(WeatheredMetal,base,mast,.13f,.13f,{.61f,.66f,.64f,1});
         auto last=mast;
-        const bool reverse=rf::dot(base-head,side)<0.f;
         for (unsigned j=0;j<lanes;++j) {
-            const auto next=laneHead(reverse?j:lanes-j-1)+skyward*.33f;
+            const auto next=laneHead(reverse?j:lanes-j-1)+skyward*hanger();
+            art.reserveSpan(last,next,.125f);
             if (rf::length(last-next)>.05f) art.beam(WeatheredMetal,last,next,.101f,.118f);
             last=next;
         }
         const auto housing=[&](V3 location,unsigned lane) {
-            art.repeatedBevel(Charcoal,location,{.46f,1.04f,.236f},{.70f,.73f,.65f,1},yaw);
-            for (float y:{-.29f,0.f,.29f})
-                art.cube(Charcoal,location+forward*.158f+V3{0,y+.12f,0},{.31f,.068f,.242f},{.60f,.62f,.55f,1},yaw);
+            if (horizontal()) art.reserveSpan(location-side*.31f,location+side*.31f,.37f);
+            else art.reserveFixture(location-skyward*.53f,.37f,1.06f);
+            const auto body=horizontal()?V3{1.04f,.46f,.236f}:V3{.46f,1.04f,.236f};
+            art.repeatedBevel(Charcoal,location,body,{.70f,.73f,.65f,1},yaw);
+            const auto axis=horizontal()?side:skyward;
+            for (float shift:{-.29f,0.f,.29f})
+                art.cube(Charcoal,location+forward*.158f+skyward*.12f+axis*shift,
+                    {horizontal()?.274f:.31f,.068f,.242f},{.60f,.62f,.55f,1},yaw);
             art.art.signalHeads.push_back({location+forward*.147f,yaw,index,marks.alternate,appearance,
-                marks.overnightFlash,marks.stage,marks.stageCount,id,lane});
+                marks.overnightFlash,marks.stage,marks.stageCount,id,lane,target,horizontal()});
         };
         for (unsigned lane=0;lane<lanes;++lane) housing(laneHead(lane),lane);
-        if (!marks.suspended && (arm==0 || (node.streets.size()>=5 && arm==2))) {
+        if (plate) {
             auto name=std::string(road.name);
             for (auto& ch:name) ch=char(std::toupper(static_cast<unsigned char>(ch)));
-            const auto board=base+V3{0,std::min(3.76f,marks.signalHeight-1.10f),0};
-            art.rounded(Charcoal,board,{float(name.size())*.12f+.33f,.349f,.081f},{.38f,.61f,.43f,1},yaw);
-            lettering(art,White,name,board+forward*.051f,side,{0,1,0},.0161f,{.87f,.91f,.85f,1});
+            const float length=float(name.size())*.12f+.33f;
+            signTray(art,board,forward,length,.349f);
+            art.cube(Charcoal,board+forward*.054f,{length,.349f,.014f},{.38f,.61f,.43f,1},yaw);
+            lettering(art,White,name,board+forward*.073f,side,{0,1,0},.0161f,{.87f,.91f,.85f,1});
         }
         for (auto i=first;i<art.art.batches.size();++i) art.art.batches[i].roadsideSign=appearance;
         art.flushRoadside(appearance);

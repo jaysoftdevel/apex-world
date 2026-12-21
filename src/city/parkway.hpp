@@ -17,7 +17,17 @@ inline float medianSetback(const CityLayout& city,const CityJunction& node) {
     // parkway. Leave the entire mouth and a vehicle overhang clear, even
     // where the two through sections share the same tangent.
     if (node.motorwayFork) return forkTrim(node)+3.6f;
-    return throughParkway(city,node)?0.f:25.f;
+    // Only carry concrete straight through a collinear, two-arm link.
+    // Every branch needs a box free for vehicles crossing either divider.
+    if (node.streets.size()!=2u) return std::max(32.f,node.radius+14.f);
+    if (!throughParkway(city,node)) return 25.f;
+    const auto& a=city.streets()[node.streets.front()];
+    const auto& b=city.streets()[node.streets.back()];
+    const auto outward=[&](const CityStreet& r) {
+        const bool forward=&city.junctions()[r.junctions[0]]==&node;
+        return r.heading(forward?0.f:r.length,forward);
+    };
+    return rf::dot(outward(a),outward(b))<-.999f?0.f:node.radius+4.f;
 }
 
 // Approximate a circular turn with a cubic. Its tangent length grows with

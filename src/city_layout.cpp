@@ -7,6 +7,7 @@
 #include <limits>
 #include <stdexcept>
 #include "city/layout_math.hpp"
+#include "city/southern_ridge.hpp"
 #include "city/spatial_index.hpp"
 
 namespace relay {
@@ -303,6 +304,18 @@ CityLayout::CityLayout() : cells_(columns*rows) {
     addAirportRoads(ashFord);
     addAirportTurnarounds();
     placeOuterFuelStops();
+    // Grade after the procedural survey so steeper land cannot delete a
+    // residential connection, move a service or renumber roads in old saves.
+    for (auto& node:junctions_) {
+        auto& p=node.position;
+        p.y=southern::grade(p.x,p.z,p.y);
+    }
+    for (auto& street:streets_) {
+        const auto a=junctions_[street.junctions[0]].position,b=junctions_[street.junctions[1]].position;
+        if (!southern::inHills(a.x,a.z) && !southern::inHills(b.x,b.z)) continue;
+        street.start.y=a.y;
+        street.direction.y=(b.y-a.y)/street.chord;
+    }
     planIntersections();
     roadMarkings_=buildApproachMarkings(*this);
     for (const auto& section:highway_.sections()) {

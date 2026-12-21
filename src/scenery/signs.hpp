@@ -10,6 +10,7 @@ struct RoadPanel {
     V3 at(float x,float y) const { return face+right*x+V3{0,y,0}; }
 };
 void streetNameSigns(Art& a,const CityLayout& city);
+void signTray(Art&,V3 center,V3 normal,float width,float height);
 void signRectangle(Art& art,const RoadPanel& sign,Finish finish,float x,float y,float width,float height);
 RoadPanel roadPanel(Art& art,V3 center,V3 normal,float width,float height,Finish color,Finish border);
 void signText(Art& art,const RoadPanel& sign,std::string_view text,float x,float y,float height,Finish ink=SignWhite);

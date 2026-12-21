@@ -40,13 +40,15 @@ public:
     WeatherFrame sample() const;
     void advance(double seconds);
     void toggleDayNight();
+    // A session override holds the sky while the underlying forecast keeps
+    // running. The saved forecast and its random state stay deterministic.
+    std::optional<Weather> weatherOverride() const { return override_; }
+    void setWeatherOverride(std::optional<Weather> weather);
     void write(std::ostream&) const;
     bool read(std::istream&);
 #ifndef NDEBUG
     DebugTimeOfDay debugTime() const { return debugTime_; }
-    std::optional<Weather> debugWeather() const { return debugWeather_; }
     void setDebugTime(DebugTimeOfDay time) { debugTime_=time; }
-    void setDebugWeather(std::optional<Weather> weather);
 #endif
 
 private:
@@ -56,11 +58,11 @@ private:
     double offset_,seconds_{},age_{},length_{};
     Weather previous_=Weather::Clear,current_=Weather::Clear,next_=Weather::Clear;
     double wetness_{};
+    std::optional<Weather> override_;
+    std::optional<double> retainedWater_;
     bool halfDayShifted_{}; // A live preview, deliberately excluded from saves.
 #ifndef NDEBUG
     DebugTimeOfDay debugTime_=DebugTimeOfDay::Live;
-    std::optional<Weather> debugWeather_;
-    std::optional<double> debugWetness_;
 #endif
 };
 

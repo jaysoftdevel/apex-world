@@ -1,4 +1,6 @@
 #include "parcels.hpp"
+#include "city/southern_ridge.hpp"
+#include "northstar.hpp"
 #include "neighborhood_models.hpp"
 #include "architecture.hpp"
 #include "city_queue.hpp"
@@ -34,7 +36,9 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
     };
     const auto fits=[&](const Parcel& parcel,float edgePad=.84f,float vergeGap=.61f) {
         const float reach=std::hypot(parcel.width,parcel.depth)*.5f;
-        if (airport::contains(parcel.center,airport::residentialSetback+reach) || lots.occupied(parcel) ||
+        if (northstar::reserved(parcel.center,reach) ||
+            std::hypot(parcel.center.x-southern::signX,parcel.center.z-southern::signZ)<235.f+reach ||
+            airport::contains(parcel.center,airport::residentialSetback+reach) || lots.occupied(parcel) ||
             city.railway().reserves(parcel.center,reach+.6f) ||
             city.highway().reserves(parcel.center,reach+2.6f))
             return false;
@@ -64,7 +68,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         if (rf::dot(forward,plot.front)<.87f) return {};
         const auto right=rf::cross(V3{0,1,0},forward);
         const Parcel walk{(door+curb)*.5f,forward,right,halfWidth*2.f,length};
-        if (lots.occupied(walk)) return {};
+        if (lots.occupied(walk) || northstar::reserved(walk.center,std::hypot(walk.depth,walk.width)*.5f)) return {};
         const auto sections=unsigned(std::max(2.f,std::ceil(length/1.85f)));
         for (unsigned step=0;step<=sections;++step) {
             const auto center=rf::mix(door,curb,float(step)/float(sections));
@@ -101,7 +105,17 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
     };
     const auto prepareFoundation=[&](Parcel& plot,BuildingDesign& design) {
         float low=plot.center.y,high=plot.center.y;
-        for (float x:{-.5f,0.f,.5f}) {
+        // A corner-only check misses the cut where the verge blends into
+        // a slope. Include both physical terrain and the visible paving mesh.
+        if (southern::inHills(plot.center.x,plot.center.z)) {
+            const int nx=int(std::ceil(plot.width/1.8f)),nz=int(std::ceil(plot.depth/1.8f));
+            for (int i=0;i<=nx;++i) for (int j=0;j<=nz;++j) {
+                const auto p=plot.at((plot.width+.18f)*(float(i)/nx-.5f),(plot.depth+.18f)*(float(j)/nz-.5f));
+                const float ground=city.elevation(p.x,p.z),mesh=a.pavingGrid.elevation(city,p);
+                low=std::min({low,ground,mesh});
+                high=std::max({high,ground,mesh});
+            }
+        } else for (float x:{-.5f,0.f,.5f}) {
             for (float z:{-.5f,.5f}) {
                 const auto p=plot.at(plot.width*x,plot.depth*z);
                 const float height=city.elevation(p.x,p.z);
@@ -147,7 +161,8 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         recorded.innerCityMajor=design.innerCityMajor;
         recorded.tower=design.kind==BuildingKind::Tower;
         recorded.roofHeight=design.height();
-        paveAccess(entrance,design.innerCityMajor?PlazaTerrazzo:CityWalk);
+        const bool ridgeHome=design.kind==BuildingKind::House && southern::inHills(plot.center.x,plot.center.z);
+        paveAccess(entrance,design.innerCityMajor?PlazaTerrazzo:ridgeHome?YardPavers:CityWalk);
         if (layout.rearWing) {
             const auto& wing=*layout.rearWing;
             a.art.mapBuildings.back().rearWing=MapBuildingWing{wing.center,wing.width*.5f,wing.depth*.5f};
@@ -664,6 +679,9 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                 for (float along=first+phase;along<last;along+=step) {
                     const unsigned seed=i*17957u+unsigned(along*97.f)+(side<0.f?12777u:531u)+unsigned(pass)*77377u;
                     const V3 verge=road.at(along,side*(road.halfWidth+12.f));
+                    // Allocate hillside streets in the residential pass. It reserves both
+                    // gardens and a full approach, without random farm workshops in between.
+                    if (road.outskirts && southern::inHills(verge.x,verge.z)) continue;
                     const auto use=city.landUse(verge);
                     if (use==LandUse::Civic || use==LandUse::Airport) continue;
                     const float core=city.urbanDensity(verge);
@@ -861,7 +879,11 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
     };
     const auto dressFrontage=[&](const Parcel& plot,const BuildingDesign& design,unsigned seed,unsigned buildingLod) {
         const auto render=[&a,plot,design,seed,buildingLod] {
-            placeParcel(a,plot,SceneryLayer::CloseDetail,[&] { frontageDetail(a,plot,design,seed); },buildingLod);
+            placeParcel(a,plot,SceneryLayer::CloseDetail,[&] {
+                if (design.kind==BuildingKind::House && southern::inHills(plot.center.x,plot.center.z))
+                    ridgeFrontage(a,plot,design,seed);
+                else frontageDetail(a,plot,design,seed);
+            },buildingLod);
         };
         if (a.deferred) a.deferred->add(plot.center,render);
         else render();
@@ -934,12 +956,17 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
     };
     const auto placeOuterLot=[&](const CityStreet& road,unsigned street,float along,float side,
                                  unsigned seed,float spread,float slotWidth,bool pocket) {
+        const auto station=road.at(along);
+        const bool ridge=southern::inHills(station.x,station.z);
+        // Keep stands of trees between groups of ridge homes. Do not pack
+        // unused hillside frontage with a second row of tiny cottages.
+        if (ridge && (pocket || random01(street*1337u+unsigned(along/100.f)*5923u)<.24f)) return false;
         const float width=std::min(slotWidth-.92f,(pocket?rf::mix(7.7f,6.1f,spread):
             rf::mix(10.2f,8.35f,spread))*rf::mix(.87f,1.10f,random01(seed+637u)));
         const float depth=std::min(13.45f,(pocket?rf::mix(9.8f,7.8f,spread):rf::mix(12.9f,10.3f,spread))*
             rf::mix(.89f,1.18f,random01(seed+927u)));
-        const float setback=(pocket?rf::mix(1.95f,3.8f,spread):rf::mix(3.1f,6.25f,spread))*
-            rf::mix(.86f,1.14f,random01(seed+2591u));
+        const float setback=ridge?rf::mix(5.1f,7.3f,random01(seed+2591u)):
+            (pocket?rf::mix(1.95f,3.8f,spread):rf::mix(3.1f,6.25f,spread))*rf::mix(.86f,1.14f,random01(seed+2591u));
         if (width<5.4f) return false;
         auto plot=streetSide(road,along,side,width,depth,setback);
         const float yard=setback-.83f;
@@ -955,12 +982,12 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                 return false;
         }
         const auto district=districtDesign(city,plot.center,road.kind==StreetKind::Avenue);
-        const bool depot=!pocket && district.character==BuildingCharacter::Foundry && seed%4u==0u;
-        const bool market=!pocket && !depot && road.kind!=StreetKind::Orchard && seed%14u==0u;
+        const bool depot=!ridge && !pocket && district.character==BuildingCharacter::Foundry && seed%4u==0u;
+        const bool market=!ridge && !pocket && !depot && road.kind!=StreetKind::Orchard && seed%14u==0u;
         const auto kind=depot?BuildingKind::Workshop:market?BuildingKind::Shop:BuildingKind::House;
         const auto yards=kind==BuildingKind::House?fitYards(plot,setback,seed):std::nullopt;
         if (kind==BuildingKind::House && !yards) return false;
-        const int levels=1+int(!depot && !pocket && random01(seed+8101u)<rf::mix(.66f,.11f,spread));
+        const int levels=1+int(!depot && !pocket && random01(seed+8101u)<(ridge?.71f:rf::mix(.66f,.11f,spread)));
         const auto color=districtPaint(colored(homePaint[seed/17u%homePaint.size()],
             rf::mix(.88f,1.04f,random01(seed+5323u))),district.palette);
         BuildingDesign design{kind,color,levels,
@@ -969,7 +996,15 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         if (!prepareFoundation(plot,design)) return false;
         const auto access=accessFor(plot,road,width*(seed%2u==0u?.18f:-.18f));
         if (!access) return false;
-        design.roof=planRoof(kind,width,depth,seed,true);
+        design.roof=planRoof(kind,width,depth,seed,!ridge);
+        if (ridge) {
+            // Reserve enough run for the street stair and a level doorstep.
+            const float rise=access->line.door.y-access->line.sidewalk.y;
+            if (rise>(access->walk.depth-1.42f)*.51f || rise<-.55f) return false;
+            design.character=BuildingCharacter::Terrace;
+            design.roof.form=std::array{RoofForm::Flat,RoofForm::Shed,RoofForm::Terrace,
+                RoofForm::Butterfly,RoofForm::Flat}[seed/271u%5u];
+        }
         elevations.assign(design,seed,false);
         // Share compact roof and wall meshes across suburban blocks and stream
         // the entrances separately, just as on the established urban frontage.
@@ -1226,7 +1261,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
             auto p=node.position+V3{std::cos(theta)*offset,0,std::sin(theta)*offset};
             if (city.roadClearance(p)<2.4f || city.waterDistance(p.x,p.z)<5.f) continue;
             const Parcel patch{p,{0,0,1},{1,0,0},5.0f,4.6f};
-            if (lots.occupied(patch)) continue;
+            if (lots.occupied(patch) || northstar::reserved(p,4.f)) continue;
             p.y=city.elevation(p.x,p.z)-.13f;
             tree(a,p,4.7f+random01(seed+11u)*3.5f,random01(seed+23u));
             a.flush(SceneryLayer::Clutter);

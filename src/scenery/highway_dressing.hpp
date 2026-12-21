@@ -23,18 +23,15 @@ inline void rampChevrons(Art& art,const Highway& highway,unsigned index) {
             !highway.hasBarrier(index,s+3.f,side)) continue;
         const auto foot=station.at(road.edge(station,side)+side*Highway::barrierCenterOffset);
         if (!clearAboveRoad(highway,foot,2.4f,index)) continue;
-        const bool busy=std::ranges::any_of(art.art.obstacles,[&](const auto& fixture) {
-            const auto delta=fixture.position-foot;
-            return std::abs(delta.x)<2.5f && std::abs(delta.z)<2.5f &&
-                std::abs(delta.y)<fixture.halfExtent.y+2.6f;
-        });
-        if (busy) continue;
+        const auto mount=FixtureMount::barrier(foot.y);
+        if (!art.fixtureFits(foot,.49f,2.4f,mount)) continue;
+        art.reserveFixture(foot,.49f,2.4f,mount);
         const auto normal=rf::normalized(V3{chord.x,0,chord.z}*(-travel)-station.right*(side*3.2f));
         const auto towardCurve=rf::cross(up,normal)*(side*travel);
-        const auto center=foot+up*1.83f+normal*.072f;
+        const auto center=foot+up*1.83f+normal*.119f;
         const auto yaw=std::atan2(normal.x,normal.z);
-        art.cube(Galvanized,foot+up*1.31f,{.075f,1.08f,.082f},{.70f,.74f,.79f,1},yaw);
-        art.cube(Galvanized,center,{.697f,.86f,.067f},{.36f,.42f,.48f,1},yaw);
+        art.cube(Galvanized,foot+up*1.445f,{.075f,1.35f,.082f},{.70f,.74f,.79f,1},yaw);
+        signTray(art,center-normal*.011f,normal,.64f,.82f);
         const auto at=[&](float x,float y,float z) { return center+towardCurve*x+up*y+normal*z; };
         art.bucket[SignYellow].quad(at(-.32f,-.41f,.038f),at(.32f,-.41f,.038f),
             at(.32f,.41f,.038f),at(-.32f,.41f,.038f),{1,.94f,.87f,1},normal);

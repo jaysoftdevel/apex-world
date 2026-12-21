@@ -36,9 +36,10 @@ Finish windowStyle(BuildingKind kind,unsigned seed) {
     constexpr std::array shops{WorkRoom,WorkRoom,CafeRoom,ConservatoryRoom,MusicRoom};
     const auto pick=[&](const auto& styles) { return styles[std::min(styles.size()-1u,
         std::size_t(random01(seed+95891u)*float(styles.size())))]; };
-    if (kind==BuildingKind::Office || kind==BuildingKind::Tower) return pick(offices);
-    if (kind==BuildingKind::Workshop || kind==BuildingKind::Shop) return pick(shops);
-    return pick(homes);
+    const auto family=kind==BuildingKind::Office || kind==BuildingKind::Tower?pick(offices):
+        kind==BuildingKind::Workshop || kind==BuildingKind::Shop?pick(shops):pick(homes);
+    const auto variant=std::min(2u,unsigned(random01(seed+384727u)*3.f));
+    return roomBackdrop(roomStyleIndex(family)+roomFamilyCount*variant);
 }
 
 bool windowOccupied(BuildingKind kind,unsigned seed) {
@@ -49,8 +50,8 @@ bool windowOccupied(BuildingKind kind,unsigned seed) {
 
 void windowBackdrop(Art& a,const WindowBay& bay,BuildingKind kind,unsigned seed,float depth) {
     const auto finish=windowStyle(kind,seed);
-    a.art.roomBackdropStyles|=uint16_t(1u<<(finish-LoungeRoom));
-    const auto backdrop=windowOccupied(kind,seed)?finish:Finish(DarkLoungeRoom+finish-LoungeRoom);
+    a.art.roomBackdropStyles|=uint64_t{1}<<roomStyleIndex(finish);
+    const auto backdrop=windowOccupied(kind,seed)?finish:darkRoomFinish(finish);
     const float half=bay.width*.5f;
     const bool work=kind==BuildingKind::Office || kind==BuildingKind::Tower;
     const auto tone=work?Color{.79f,.91f,1.f,1}:Color{1.f,.90f,.77f,1};
@@ -243,7 +244,7 @@ void windowRoom(Art& a,const WindowBay& bay,BuildingKind use,unsigned seed,bool 
     const auto furniture=InteriorPlaster;
     const Color warmWood{.92f,.67f,.35f,1},paper{.90f,.86f,.73f,1},screen{.35f,.49f,.59f,1};
     const float side=seed%2u?1.f:-1.f;
-    const auto style=windowStyle(use,seed);
+    const auto style=roomFamily(windowStyle(use,seed));
     if (style==ConferenceRoom) {
         const float table=y*.26f;
         box(InteriorOak,0,table,.72f,{bay.width*.86f,.055f,.46f},warmWood);

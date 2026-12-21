@@ -12,6 +12,12 @@ struct PreparedFinish {
     gfx::TextureId emission{};
 };
 
+constexpr int facadeResidentEdge(int base,int rows,unsigned channel) {
+    if (!rows) return base;
+    if (channel==0u) return std::max(base,rows>12?256:128);
+    return channel==3u?std::max(base,128):base;
+}
+
 struct FacadeOccupancy {
     int columns{},rows{};
     float probability{},floorVariation{};

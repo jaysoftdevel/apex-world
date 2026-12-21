@@ -120,17 +120,16 @@ void WorldWeather::updateForecast() {
     next_=selectNextWeather(current_,preview);
 }
 
-#ifndef NDEBUG
-void WorldWeather::setDebugWeather(std::optional<Weather> weather) {
-    // A rain preset can still preview a flooded road immediately. Switching
-    // to clear skies or back to live weather must let the same road dry out.
+void WorldWeather::setWeatherOverride(std::optional<Weather> weather) {
+    if (weather==override_ || (weather && unsigned(*weather)>=forecasts.size())) return;
+    // A rainy preset wets the surface immediately. Clearing the sky or
+    // returning to automatic weather leaves the existing water in place.
     if (weather) {
         const double preset=wetnessTarget(forecasts[unsigned(*weather)].rain);
-        debugWetness_=std::max(debugWetness_.value_or(wetness_),preset);
+        retainedWater_=std::max(retainedWater_.value_or(wetness_),preset);
     }
-    debugWeather_=weather;
+    override_=weather;
 }
-#endif
 
 void WorldWeather::toggleDayNight() {
 #ifndef NDEBUG
@@ -163,19 +162,18 @@ WeatherFrame WorldWeather::sample() const {
         rf::mix(a.cloud,b.cloud,t),rf::mix(a.rain,b.rain,t),rf::mix(a.fog,b.fog,t),float(wetness_),
         {wind*std::cos(heading),0,wind*std::sin(heading)},next_,float(length_-age_),days};
 #ifndef NDEBUG
-    // Sample debug overrides without changing the saved timeline or its generator.
     if (debugTime_!=DebugTimeOfDay::Live) frame.hours=timePresets[unsigned(debugTime_)].hour;
-    if (debugWetness_) frame.wetness=float(*debugWetness_);
-    if (debugWeather_) {
-        const auto& preset=forecasts[unsigned(*debugWeather_)];
-        frame.kind=frame.nextKind=*debugWeather_;
+#endif
+    if (retainedWater_) frame.wetness=float(*retainedWater_);
+    if (override_) {
+        const auto& preset=forecasts[unsigned(*override_)];
+        frame.kind=frame.nextKind=*override_;
         frame.cloud=preset.cloud;
         frame.rain=preset.rain;
         frame.fog=preset.fog;
         frame.wind={preset.wind*std::cos(heading),0,preset.wind*std::sin(heading)};
         frame.secondsUntilChange=-1.f;
     }
-#endif
     return frame;
 }
 
@@ -205,19 +203,19 @@ void WorldWeather::advance(double seconds) {
         const float fog=rf::mix(a.fog,b.fog,t);
         const float hour=float(std::fmod(offset_+dayDuration+seconds_+.5*dt,dayDuration)*(24./dayDuration));
         wetness_=advanceFilm(wetness_,dt,rain,cloud,wind,fog,hour);
+        if (retainedWater_) {
+            float localHour=hour+(halfDayShifted_?12.f:0.f);
 #ifndef NDEBUG
-        if (debugWetness_) {
-            if (debugWeather_) {
-                const auto& preset=forecasts[unsigned(*debugWeather_)];
-                const float previewHour=debugTime_==DebugTimeOfDay::Live?
-                    hour+(halfDayShifted_?12.f:0.f):timePresets[unsigned(debugTime_)].hour;
-                debugWetness_=advanceFilm(*debugWetness_,dt,preset.rain,preset.cloud,preset.wind,preset.fog,previewHour);
+            if (debugTime_!=DebugTimeOfDay::Live) localHour=timePresets[unsigned(debugTime_)].hour;
+#endif
+            if (override_) {
+                const auto& preset=forecasts[unsigned(*override_)];
+                retainedWater_=advanceFilm(*retainedWater_,dt,preset.rain,preset.cloud,preset.wind,preset.fog,localHour);
             } else {
-                debugWetness_=advanceFilm(*debugWetness_,dt,rain,cloud,wind,fog,hour);
-                if (std::abs(*debugWetness_-wetness_)<.00001) debugWetness_.reset();
+                retainedWater_=advanceFilm(*retainedWater_,dt,rain,cloud,wind,fog,localHour);
+                if (std::abs(*retainedWater_-wetness_)<.00001) retainedWater_.reset();
             }
         }
-#endif
         seconds_+=dt;
         age_+=dt;
         seconds-=dt;

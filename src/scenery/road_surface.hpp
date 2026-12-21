@@ -1,6 +1,7 @@
 #pragma once
 
 #include "geometry.hpp"
+#include <optional>
 
 namespace relay { class CityLayout; struct CityStreet; }
 
@@ -10,6 +11,7 @@ struct Art;
 inline constexpr float asphaltTileMetres=8.6f;
 inline constexpr float manholeSpan=1.18f;
 inline constexpr float inlayMargin=4.f/256.f;
+inline constexpr bool ventedCasting(unsigned tile) { return tile==1u || tile==3u; }
 
 V3 asphaltUV(V3 p);
 // Pavement-projected decks have no need for texture UVs. Supply a linear
@@ -38,5 +40,6 @@ struct AsphaltRepair {
 };
 std::vector<AsphaltRepair> planAsphaltRepairs(const CityLayout& city);
 void projectAsphaltRepair(Mesh& out,std::span<const gfx::Vertex> pavement,const AsphaltRepair& repair);
+std::optional<V3> projectedManholeVent(std::span<const gfx::Vertex> inlay,const AsphaltRepair& repair);
 
 } // namespace relay::scenery

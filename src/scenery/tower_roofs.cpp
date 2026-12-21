@@ -198,15 +198,9 @@ void towerShaft(Art& a,float w,float d,const BuildingDesign& design,int podium,u
     const auto outline=towerOutline(massing);
     const bool stone=design.family==FacadeFamily::Concrete;
     const auto appearance=buildingFacadeAppearance(design,seed);
-    const auto frame=stone?HonedConcrete:appearance.atlas==FacadeAurum?ChampagneAlloy:TowerBand;
-    // Glazing grades retain a light tint. The sun and environment provide the dominant color.
-    const auto palette=std::array<Color,5>{{{.70f,.76f,.82f,1},{.69f,.76f,.75f,1},
-        {.73f,.76f,.79f,1},{.78f,.74f,.68f,1},{.62f,.68f,.75f,1}}};
-    const auto glaze=palette[seed/37u%palette.size()];
-    const float tint=stone?.11f:.17f;
-    const Color coat{rf::mix(appearance.color.r,glaze.r,tint),rf::mix(appearance.color.g,glaze.g,tint),
-        rf::mix(appearance.color.b,glaze.b,tint),1.f};
-    const Color metal=stone?Color{.83f,.81f,.76f,1}:Color{.64f,.69f,.72f,1};
+    const TowerFinish finish(appearance,stone,seed);
+    const auto frame=finish.frame;
+    const auto metal=finish.metal,glaze=finish.glaze,coat=finish.coat;
     const auto section=[&](float width,float depth,int first,int levels,V3 position,bool ribs) {
         const float bottom=BuildingDesign::base+float(first)*floor;
         const float height=float(levels)*floor;
@@ -228,7 +222,7 @@ void towerShaft(Art& a,float w,float d,const BuildingDesign& design,int podium,u
             };
             const V3 face=left+edge*.5f-V3{0,bottom,0};
             const bool major=span>=std::min(width,depth)*.45f;
-            const int bays=std::max(1,int(std::round(span/(stone?4.12f:3.34f))));
+            const int bays=std::max(1,int(std::round(span/finish.pitch)));
             const auto atlas=appearance.atlas;
             const unsigned faceSeed=appearance.seed+unsigned(side)*43117u;
             const FacadeExposure exposure(faceSeed,!stone);

@@ -169,8 +169,6 @@ void bridgeJoint(Art& a,const CityLayout& city,const CityStreet& street,float st
     }
 }
 
-bool streetFixtureFits(const Art& a,const CityLayout& city,V3 center,float radius);
-
 void sidewalkFixture(Art& art,const CityLayout& city,const CityStreet& street,float station,float side,unsigned type) {
     const float width=street.vergeWidth(station,side);
     if (width<3.12f) return;
@@ -182,7 +180,12 @@ void sidewalkFixture(Art& art,const CityLayout& city,const CityStreet& street,fl
             !streetFixtureFits(art,city,p,.24f)) return;
     }
     V3 p=at(0.f,0.f);
-    p.y=art.pavingGrid.elevation(city,p)+.012f;
+    p.y=art.pavingGrid.elevation(city,p);
+    const float radius=type==0u?1.19f:type==1u?1.36f:.86f;
+    if (!streetFixtureFits(art,city,p,radius)) return;
+    if (type!=2u) for (float end:{-1.10f,1.10f})
+        if (std::abs(art.pavingGrid.elevation(city,at(end,0))-p.y)>.024f) return;
+    art.reserveFixture(p,radius,type==2u?.091f:.95f);
     const auto tangent=street.tangent(station),normal=street.lateral(station)*side;
     const float yaw=std::atan2(tangent.x,tangent.z);
     const auto point=[&](float along,float lateral,float height) { return p+tangent*along+normal*lateral+V3{0,height,0}; };

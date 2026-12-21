@@ -29,9 +29,10 @@ inline Texel casting(float x,float y,unsigned variant,unsigned seed) {
         return smooth((width-std::abs(r-radius))/.006f);
     };
     const float rust=tileNoise(x+.5f,y+.5f,14,13,variant+1943u);
-    const float oxide=smooth((rust+.15f*grain-.52f)*3.f);
+    const float wear=tileNoise(x+.5f,y+.5f,5,4,variant+3989u);
+    const float oxide=smooth((.76f*rust+.24f*wear+.15f*grain-.52f)*3.f);
     const auto iron=[&](float value,float relief,float polish,float occlusion=1.f) {
-        const float tone=value*(.86f+.23f*grain);
+        const float tone=value*(.83f+.18f*grain+.15f*wear);
         const float stain=oxide*(1.f-.82f*polish);
         return Texel{{tone+.09f*stain,tone*.98f-.021f*stain,tone*.93f-.057f*stain},1.f,
             relief+.00083f*grain,occlusion,.68f-.34f*polish+.18f*stain,
@@ -51,7 +52,10 @@ inline Texel casting(float x,float y,unsigned variant,unsigned seed) {
     if (recess<.0085f) return iron(.102f,-.006f,.03f,.28f);
     if (r>.326f) {
         const float bevel=circle(.339f,.0095f)+circle(.372f,.010f);
-        return iron(.37f+.15f*bevel,.002f+.0035f*bevel,.39f+.55f*bevel);
+        // Short cast lugs break up the two machined edges on the frame.
+        const float lug=smooth((.013f-std::abs(std::remainder(angle,rf::pi/16.f))*r)/.007f);
+        const float ridge=std::max(bevel,lug);
+        return iron(.34f+.18f*ridge,.002f+.0035f*ridge,.35f+.55f*ridge);
     }
 
     // Recessed lifting slots, captive fasteners and a worn raised seating ring.
@@ -65,6 +69,33 @@ inline Texel casting(float x,float y,unsigned variant,unsigned seed) {
     if (r>.267f) {
         const float bead=circle(.309f,.010f);
         return iron(.31f+.17f*bead,.0005f+.004f*bead,.34f+.63f*bead);
+    }
+
+    // Two lids have a perforated grate. Keep the recessed bore opaque and
+    // dark, otherwise alpha testing would expose the road directly below.
+    // Resolve the chamfer in height, occlusion and roughness together.
+    if (ventedCasting(variant)) {
+        const auto slotDistance=[](float u,float v,float span) {
+            return std::hypot(std::max(0.f,std::abs(u)-span),v);
+        };
+        float distance=slotDistance(x,y,.022f);
+        if (variant==1u) {
+            const float theta=std::remainder(angle+rf::pi/16.f,rf::pi/8.f);
+            distance=std::min(distance,slotDistance(r*std::cos(theta)-.166f,r*std::sin(theta),.042f));
+        } else {
+            // Stagger the short rows on either side of the solid central web.
+            for (float row:{-.150f,-.075f,0.f,.075f,.150f}) {
+                const float end=std::sqrt(.202f*.202f-row*row);
+                const float begin=std::abs(row)>.13f?.049f:.109f;
+                distance=std::min(distance,slotDistance(std::abs(x)-(begin+end)*.5f,y-row,(end-begin)*.5f));
+            }
+        }
+        if (distance<.031f) {
+            const float wall=smooth((distance-.011f)/.010f);
+            const float lip=wall*smooth((.031f-distance)/.007f);
+            return iron(.066f+.20f*wall+.22f*lip,-.014f+.013f*wall+.004f*lip,
+                        .05f+.79f*lip,.11f+.89f*wall);
+        }
     }
 
     // Cast ribs, radial grooves, chevrons or a diamond tread. Raised edges

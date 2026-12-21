@@ -62,6 +62,7 @@ add_library(relay-world STATIC
     src/scenery/junction_lighting.cpp
     src/scenery/junctions.cpp
     src/scenery/landmarks.cpp
+    src/scenery/market_furniture.cpp
     src/scenery/material_upload.cpp
     src/scenery/metro.cpp
     src/scenery/metro_materials.cpp

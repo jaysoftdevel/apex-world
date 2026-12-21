@@ -378,8 +378,22 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
         Atlas{LoungeRoom,"room-lounge"},Atlas{KitchenRoom,"room-kitchen"},Atlas{ReadingRoom,"room-reading"},
         Atlas{StudioRoom,"room-studio"},Atlas{WorkRoom,"room-workroom"},Atlas{StairRoom,"room-stairs"},
         Atlas{ConferenceRoom,"room-conference"},Atlas{ServerRoom,"room-server"},Atlas{CafeRoom,"room-cafe"},
-        Atlas{ConservatoryRoom,"room-conservatory"},Atlas{MusicRoom,"room-music"},Atlas{LaundryRoom,"room-laundry"}
+        Atlas{ConservatoryRoom,"room-conservatory"},Atlas{MusicRoom,"room-music"},Atlas{LaundryRoom,"room-laundry"},
+        Atlas{HearthRoom,"room-hearth"},Atlas{GalleyRoom,"room-galley"},Atlas{LibraryRoom,"room-library"},
+        Atlas{DraftingRoom,"room-drafting"},Atlas{ToolRoom,"room-tool"},Atlas{LiftRoom,"room-lift"},
+        Atlas{Boardroom,"room-boardroom"},Atlas{NetworkRoom,"room-network"},Atlas{BakeryRoom,"room-bakery"},
+        Atlas{OrchidRoom,"room-orchid"},Atlas{StringsRoom,"room-strings"},Atlas{UtilityRoom,"room-utility"},
+        Atlas{CinemaRoom,"room-cinema"},Atlas{PantryRoom,"room-pantry"},Atlas{StudyRoom,"room-study"},
+        Atlas{Newsroom,"room-newsroom"},Atlas{MachineRoom,"room-machine"},Atlas{LandingRoom,"room-landing"},
+        Atlas{LectureRoom,"room-lecture"},Atlas{ElectronicsRoom,"room-electronics"},Atlas{EspressoRoom,"room-espresso"},
+        Atlas{NurseryRoom,"room-nursery"},Atlas{MixingRoom,"room-mixing"},Atlas{LaundromatRoom,"room-laundromat"},
     };
+    static_assert(rooms.size()==roomStyleCount);
+    static_assert([](const auto& slots) {
+        for (unsigned i=0;i<slots.size();++i)
+            if (slots[i].finish!=roomBackdrop(i)) return false;
+        return true;
+    }(rooms));
     constexpr auto facadeCount=facadeMaterials.size()*facadeMaterials.front().size();
     std::array<FinishTexture,facadeCount+rooms.size()> atlasTextures{};
     std::size_t atlasIndex=0;
@@ -407,17 +421,23 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
             m.emissiveTexture=maps.emission;
             if (m.albedoTexture.value && m.normalTexture.value && m.ormTexture.value && m.emissiveTexture.value)
                 a.art.facadeAtlases.push_back(m.albedoTexture);
+            const auto profile=districtProfile(finish);
             if (group==unsigned(FacadeGroup::District)) {
                 // Coverage lives in the same mip as the pane roughness, never in the frame colour.
                 constexpr std::array paneReflection{.32f,.29f,.265f,.30f};
-                m.glassReflectance=finish<=FacadeAurum?paneReflection[finish-FacadeGlacier]:
-                    finish<=FacadeModular?.19f:.149f;
+                m.glassReflectance=profile<=FacadeAurum?paneReflection[profile-FacadeGlacier]:
+                    profile<=FacadeModular?.19f:.149f;
+                m.filterDistantEmission=true;
+                m.wetnessVariation=0.f;
+            } else if (quayFacade(finish)) {
+                constexpr std::array reflectance{.245f,.134f,.153f,.119f};
+                m.glassReflectance=reflectance[group];
                 m.filterDistantEmission=true;
                 m.wetnessVariation=0.f;
             }
             m.normalScale=response.normal;
             m.detail=response.detail;
-            m.indirectSpecular=response.environmentSpecular*(finish>=FacadeGlacier && finish<=FacadeModular?.83f:1.f);
+            m.indirectSpecular=response.environmentSpecular*(profile>=FacadeGlacier && profile<=FacadeModular?.83f:1.f);
             m.occlusionStrength=response.occlusion;
             m.emissive={response.nightRadiance,response.nightRadiance,response.nightRadiance,1};
             // The packed map separates dielectric panes and masonry from exposed metal.
@@ -430,14 +450,14 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
         auto& m=a.finish[room.finish];
         maps.surface.bind(m);
         m.emissiveTexture=maps.emission;
-        const bool cool=room.finish==StudioRoom || room.finish==ServerRoom ||
-            room.finish==ConferenceRoom || room.finish==WorkRoom;
-        const bool amber=room.finish==LoungeRoom || room.finish==CafeRoom || room.finish==ReadingRoom;
+        const auto family=roomFamily(room.finish);
+        const bool cool=family==StudioRoom || family==ServerRoom || family==ConferenceRoom || family==WorkRoom;
+        const bool amber=family==LoungeRoom || family==CafeRoom || family==ReadingRoom;
         m.emissive=cool?Color{1.31f,1.84f,2.29f,1}:amber?Color{2.32f,1.52f,.87f,1}:Color{1.88f,1.70f,1.39f,1};
         m.normalScale=.20f;
         m.occlusionStrength=.72f;
         m.interiorDepthMetres=.80f;
-        auto& dark=a.finish[unsigned(DarkLoungeRoom)+unsigned(room.finish-LoungeRoom)];
+        auto& dark=a.finish[darkRoomFinish(room.finish)];
         dark=m;
         dark.emissive={0,0,0,1};
         dark.emissiveTexture={};

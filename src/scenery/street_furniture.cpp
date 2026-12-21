@@ -41,27 +41,24 @@ bool streetFixtureFits(const Art& a,const CityLayout& city,V3 center,float radiu
 }
 
 bool clearFixtureFootprint(const Art& a,const CityLayout& city,V3 center,float radius) {
+    center.y=a.pavingGrid.elevation(city,center);
     return city.roadClearance(center)>1.25f && city.waterDistance(center.x,center.z)>3.4f &&
         !city.highway().reserves(center,radius) && a.clearOfStreetWalks(center,radius) &&
-        std::none_of(a.art.obstacles.begin(),a.art.obstacles.end(),[&](const WorldObstacle& obstacle) {
-            const V3 delta=center-obstacle.position;
-            const float extent=radius+std::max(obstacle.halfExtent.x,obstacle.halfExtent.z)*1.42f;
-            if (std::abs(delta.x)>extent || std::abs(delta.z)>extent) return false;
-            const V3 local=rf::rotate(delta,-obstacle.yaw);
-            return std::abs(local.x)<obstacle.halfExtent.x+radius && std::abs(local.z)<obstacle.halfExtent.z+radius;
-        });
+        a.fixtureFits(center,radius,1.50f);
 }
 
 void transitStopPost(Art& a,V3 base,V3 front,unsigned route) {
+    if (!a.fixtureFits(base,.27f,2.61f)) return;
+    a.reserveFixture(base,.27f,2.61f);
     const auto right=rf::cross({0,1,0},front);
     const float yaw=std::atan2(front.x,front.z);
     const auto height=[&](float y,float z=0.f) { return base+V3{0,y,0}+front*z; };
     const Color ink{.32f,.77f,.81f,1},cream{.94f,.95f,.87f,1};
-    const unsigned appearance=a.roadsideProp(height(1.30f),{.16f,2.60f,.16f},yaw,RoadsideKind::Sign);
-    a.cyl(Galvanized,height(1.27f),{.090f,2.54f,.090f});
-    a.rounded(SignHousing,height(2.38f,.042f),{.44f,.39f,.065f},ink,yaw);
+    const unsigned appearance=a.roadsideProp(height(1.30f,-.090f),{.16f,2.60f,.16f},yaw,RoadsideKind::Sign);
+    a.cyl(Galvanized,height(1.27f,-.090f),{.090f,2.54f,.090f});
+    signTray(a,height(2.38f,.033f),front,.40f,.35f);
     a.cube(CoolWindow,height(2.38f,.085f),{.408f,.352f,.016f},ink,yaw);
-    a.cube(SignHousing,height(1.60f,.058f),{.251f,.34f,.047f},{.71f,.76f,.77f,1},yaw);
+    signTray(a,height(1.60f,.035f),front,.211f,.30f);
     a.cube(White,height(1.60f,.087f),{.211f,.286f,.012f},cream,yaw);
     a.flushRoadside(appearance);
     lettering(a,White,"BUS",height(2.47f,.095f),right,{0,1,0},.013f,cream);
@@ -123,12 +120,21 @@ void pedestrianWayfinding(Art& a,const CityLayout& city) {
         if (city.nearestRoad(base).street!=id || city.sidewalkClearance(base)>-.32f ||
             !streetFixtureFits(a,city,base,.63f) || !clearAboveRoad(city.highway(),base,2.1f,~0u) ||
             std::ranges::any_of(boards,[&](V3 p){return rf::flatDistance(p,base)<112.f;})) continue;
-        base.y=a.pavingGrid.elevation(city,base)+.014f;
+        base.y=a.pavingGrid.elevation(city,base);
+        if (!a.fixtureFits(base,.63f,1.81f)) continue;
+        a.reserveFixture(base,.63f,1.81f);
         const auto front=road.lateral(station)*(-side);
         const auto right=rf::cross(up,front);
         const float yaw=std::atan2(front.x,front.z);
         const auto trim=finishes[district];
-        a.rounded(PressedSteel,base+up*.876f,{.88f,1.752f,.207f},{.48f,.54f,.56f,1},yaw);
+        a.rounded(BrushedAluminum,base+up*.876f,{.88f,1.752f,.207f},{.71f,.78f,.81f,1},yaw);
+        // Flush service door on the pedestrian side of the illuminated directory.
+        const auto rear=base+up*.936f-front*.104f;
+        a.cube(SignHousing,rear,{.747f,1.475f,.011f},trim,yaw);
+        a.cube(BrushedAluminum,rear-front*.009f,{.715f,1.44f,.013f},{},yaw);
+        for (float dy:{-.602f,.602f}) {
+            a.cube(SignHousing,rear+right*.313f+up*dy-front*.020f,{.022f,.037f,.014f},{},yaw);
+        }
         a.rounded(Galvanized,base+up*.066f,{.976f,.132f,.298f},{.57f,.60f,.59f,1},yaw);
         a.rounded(SignHousing,base+up*1.174f+front*.106f,{.826f,1.008f,.025f},{.40f,.51f,.54f,1},yaw);
         a.rounded(White,base+up*1.546f+front*.121f,{.785f,.180f,.008f},trim,yaw);
@@ -204,8 +210,12 @@ void lightSidewalks(Art& a,const CityLayout& city) {
                 const auto inward=road.lateral(station)*(-side);
                 const auto yaw=std::atan2(inward.x,inward.z);
                 const auto pose=objectBasis(foot,yaw);
-                const auto source=rf::transformPoint(pose,lens);
-                if (city.roadClearance(source)<=1.f || city.sidewalkClearance(source)>=0.f) continue;
+                const auto source=rf::transformPoint(pose,lens+V3{0,.013f,0});
+                const auto back=foot+V3{0,height,0};
+                if (city.roadClearance(source)<=1.f || city.sidewalkClearance(source)>=0.f ||
+                    !a.fixtureFits(foot,.17f,height+.15f) || !a.spanFits(back,source,.235f)) continue;
+                a.reserveFixture(foot,.17f,height+.15f);
+                a.reserveSpan(back,source,.235f);
                 const auto appearance=a.roadsideProp(foot+V3{0,height*.5f,0},
                     {.19f,height,.19f},yaw,RoadsideKind::StreetLight);
                 const float sine=std::abs(std::sin(yaw)),cosine=std::abs(std::cos(yaw));
@@ -236,23 +246,37 @@ void streetAmenities(Art& a,const CityLayout& city) {
     const auto available=[&](V3 center,float radius) { return streetFixtureFits(a,city,center,radius); };
     for (unsigned i=0;i<city.streets().size();++i) {
         const auto& street=city.streets()[i];
-        if (street.plannedNeighborhood || street.kind==StreetKind::Bridge || street.length<63.f) continue;
+        if (street.plannedNeighborhood || street.kind==StreetKind::Bridge || street.length<63.f ||
+            street.rampDirection || street.airportExpress || street.access!=CityStreet::AirportAccess::Public) continue;
         const unsigned seed=i*12143u+1189u;
         const float side=i%2u?1.f:-1.f;
         const bool orchard=street.kind==StreetKind::Orchard;
         const bool shelter=street.kind==StreetKind::Avenue && street.sidewalk>=2.97f && i%3u!=0u;
         if (orchard && i%3u!=0u) continue;
         if (!orchard && !shelter && i%4u!=0u) continue;
-        const float offset=street.halfWidth+(orchard?3.46f:shelter?street.sidewalk-.78f:1.56f);
+        if (!orchard && street.sidewalk<2.52f) continue;
         const float station=street.length*(.32f+.36f*random01(seed));
-        V3 base=street.at(station,side*offset);
-        if (!available(base,shelter?1.63f:1.25f)) {
-            base=street.at(station,-side*offset);
-            if (!available(base,shelter?1.63f:1.25f)) continue;
+        const float radius=shelter?1.81f:orchard?1.22f:1.02f;
+        const float height=shelter?2.54f:orchard?1.44f:.97f;
+        const auto candidate=[&](float flank) {
+            const float edge=street.vergeWidth(station,flank);
+            auto pos=street.at(station,flank*(street.halfWidth+(orchard?3.46f:edge-(shelter?.78f:.54f))));
+            pos.y=a.pavingGrid.elevation(city,pos);
+            return pos;
+        };
+        const auto fits=[&](V3 p) {
+            return available(p,radius) && a.fixtureFits(p,radius,height) &&
+                city.roadClearance(p)>radius+.18f &&
+                (orchard || city.sidewalkClearance(p)<-(shelter?.65f:.41f));
+        };
+        auto base=candidate(side);
+        if (!fits(base)) {
+            base=candidate(-side);
+            if (!fits(base)) continue;
         }
         const auto district=districtAt(city,base);
         if (orchard?city.landUse(base)!=LandUse::Orchard:district==District::Orchard) continue;
-        base.y=a.pavingGrid.elevation(city,base)+.018f;
+        a.reserveFixture(base,radius,height);
         const V3 across=street.lateral(station);
         const V3 front=across*(rf::dot(base-street.at(station),across)>0.f?-1.f:1.f);
         const V3 right=rf::cross({0,1,0},front);
@@ -334,16 +358,21 @@ void streetAmenities(Art& a,const CityLayout& city) {
             }
             a.flushRoadside(appearance,SceneryLayer::ArchitectureDetail);
             V3 post=at(2.24f,0.f,.57f);
-            post.y=a.pavingGrid.elevation(city,post)+.012f;
-            if (city.sidewalkClearance(post)<-.24f && available(post,.18f))
+            post.y=a.pavingGrid.elevation(city,post);
+            if (city.sidewalkClearance(post)<-.24f && available(post,.27f))
                 transitStopPost(a,post,front,1u+i%11u);
         } else {
             roadsideBench(a,base,yaw+rf::pi,stain);
-            a.rounded(WeatheredMetal,at(1.30f,.392f,-.09f),{.392f,.784f,.37f},paint,yaw);
-            a.rounded(Charcoal,at(1.30f,.787f,-.09f),{.42f,.063f,.39f},{.66f,.68f,.64f,1},yaw);
-            a.flushRoadside(a.roadsideProp(at(1.30f,.41f,-.09f),{.42f,.82f,.39f},yaw,RoadsideKind::TrashBin));
-            const V3 bikeAt=at(-2.71f,0,.13f);
-            if (i%8u==0u && available(bikeAt,.92f)) {
+            auto bin=at(1.48f,0,0);
+            bin.y=a.pavingGrid.elevation(city,bin);
+            if (city.sidewalkClearance(bin)<-.35f && available(bin,.37f))
+                wasteBin(a,bin,yaw,(i/4u)%2u);
+            auto bikeAt=at(-2.71f,0,.13f);
+            bikeAt.y=a.pavingGrid.elevation(city,bikeAt);
+            if (i%8u==0u && city.sidewalkClearance(bikeAt)<-.32f && available(bikeAt,.94f) &&
+                std::abs(bikeAt.y-base.y)<.045f) {
+                a.reserveFixture(bikeAt,.94f,1.08f);
+                a.obstacle(bikeAt+V3{0,.43f,0},{1.75f,.86f,.49f},yaw);
                 a.pipe(Steel,std::array{at(-2.38f,.025f,.08f),at(-2.38f,.66f,.08f),at(-2.49f,.78f,.08f),
                     at(-3.09f,.78f,.08f),at(-3.21f,.66f,.08f),at(-3.21f,.025f,.08f)},.031f);
                 bicycle(a,bikeAt,right,paint);
@@ -354,10 +383,20 @@ void streetAmenities(Art& a,const CityLayout& city) {
 }
 
 void sidewalkFurniture(Art& a,const CityLayout& city) {
+    // Entrances, overpasses, waiting shelters and tree wells are all indexed now.
+    // Previously cycle racks and rain gardens were emitted during street meshing.
     for (unsigned i=0;i<city.streets().size();++i) {
         const auto& road=city.streets()[i];
         if (road.plannedNeighborhood || road.kind==StreetKind::Bridge || road.kind==StreetKind::Orchard ||
+            road.rampDirection || road.airportExpress || road.access!=CityStreet::AirportAccess::Public ||
             road.sidewalk<2.85f) continue;
+        const float start=city.junctions()[road.junctions[0]].radius+15.2f;
+        const float end=road.length-city.junctions()[road.junctions[1]].radius-15.2f;
+        for (unsigned slot=0;start+float(slot)*36.f<end;++slot) {
+            const unsigned key=i*2179u+slot*6581u;
+            const float station=start+float(slot)*36.f+random01(key)*4.f;
+            sidewalkFixture(a,city,road,station,key%2u?1.f:-1.f,(key/3u)%3u);
+        }
         const float first=city.junctions()[road.junctions[0]].radius+12.f;
         const float last=road.length-city.junctions()[road.junctions[1]].radius-12.f;
         if (last-first<14.f) continue;
@@ -367,8 +406,8 @@ void sidewalkFurniture(Art& a,const CityLayout& city) {
         const auto front=road.lateral(s)*(-side);
         const float yaw=std::atan2(front.x,front.z);
         const auto position=[&](float at,float inset) {
-            auto p=road.at(at,side*(road.halfWidth+road.sidewalk-inset));
-            p.y=a.pavingGrid.elevation(city,p)+.010f;
+            auto p=road.at(at,side*(road.halfWidth+road.vergeWidth(at,side)-inset));
+            p.y=a.pavingGrid.elevation(city,p);
             return p;
         };
         const auto available=[&](V3 p,float radius) {
@@ -378,32 +417,15 @@ void sidewalkFurniture(Art& a,const CityLayout& city) {
         const bool avenue=road.kind==StreetKind::Avenue;
         if (avenue && i%3u==0u) {
             const auto at=position(s,.49f);
-            if (available(at,.19f)) transitStopPost(a,at,front,1u+i%11u);
+            if (available(at,.27f)) transitStopPost(a,at,front,1u+i%11u);
         }
         if (avenue || i%3u==0u) {
             const auto at=position(std::min(s+4.2f,last),.48f);
-            if (available(at,.28f)) wasteBin(a,at,yaw,i%2u);
+            if (available(at,.36f)) wasteBin(a,at,yaw,i%2u);
         }
         const auto at=position(std::max(s-6.2f,first),.48f);
-        if (i%2u!=0u || !available(at,.38f)) continue;
-        if (i%6u==0u) {
-            // A cast hydrant sits back from the pedestrian corridor and the traffic lane.
-            a.cyl(Vermilion,at+V3{0,.29f,0},{.228f,.57f,.228f},{.89f,.70f,.59f,1});
-            a.cyl(CastIron,at+V3{0,.045f,0},{.292f,.081f,.291f});
-            a.rounded(Vermilion,at+V3{0,.58f,0},{.249f,.139f,.249f},{.94f,.79f,.62f,1},yaw);
-            const auto right=rf::cross({0,1,0},front);
-            a.cyl(Vermilion,at+V3{0,.495f,0},{.273f,.044f,.273f});
-            a.cyl(CastIron,at+V3{0,.66f,0},{.061f,.063f,.061f});
-            const auto barrel=at+V3{0,.345f,0};
-            a.beam(Vermilion,barrel-front*.071f,barrel+front*.149f,.161f,.159f);
-            a.beam(CastIron,barrel+front*.142f,barrel+front*.193f,.133f,.133f);
-            for (float flank:{-1.f,1.f}) {
-                const auto outlet=barrel+V3{0,.065f,0};
-                a.beam(Vermilion,outlet+right*(flank*.065f),outlet+right*(flank*.16f),.10f,.10f);
-                a.beam(CastIron,outlet+right*(flank*.151f),outlet+right*(flank*.19f),.113f,.113f);
-            }
-            a.obstacle(at+V3{0,.31f,0},{.38f,.62f,.38f},yaw);
-        } else if (i%6u==2u) {
+        if (i%2u!=0u || i%6u==0u || !available(at,.407f)) continue;
+        if (i%6u==2u) {
             a.rounded(PressedSteel,at+V3{0,.50f,0},{.595f,.954f,.411f},{.66f,.80f,.67f,1},yaw);
             a.cube(Charcoal,at+front*.218f+V3{0,.63f,0},{.257f,.019f,.032f},{.56f,.65f,.56f,1},yaw);
             a.cube(Galvanized,at+V3{0,.055f,0},{.653f,.092f,.459f},{.70f,.71f,.66f,1},yaw);
@@ -430,6 +452,7 @@ void sidewalkFurniture(Art& a,const CityLayout& city) {
     }
     lightSidewalks(a,city);
     pedestrianWayfinding(a,city);
+    marketFurniture(a,city);
 }
 
 void sidewalkWalks(Art& a,const CityLayout& city) {

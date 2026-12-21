@@ -61,9 +61,14 @@ void overheadLight(Art& art,const CityLayout& city,unsigned index,V3 center,bool
                 auto foot=top;
                 foot.y=art.pavingGrid.elevation(city,foot);
                 const float clearance=top.y-foot.y-.24f;
-                if (clearance<4.4f) continue;
-                art.cube(Charcoal,top-up*.09f,{1.14f,.18f,.54f},{.28f,.32f,.35f,1});
-                art.cube(NeutralDiffuser,top-up*.196f,{1.f,.04f,.42f},{.94f,.97f,1,1});
+                // Keep the casing clear of the banked soffit and any
+                // crossing signal arm. Only its centre bracket touches it.
+                const auto bottom=top-up*.26f;
+                if (clearance<4.4f || !art.fixtureFits(bottom,.65f,.14f)) continue;
+                art.reserveFixture(bottom,.65f,.14f);
+                art.cube(BridgeSteel,top-up*.06f,{.14f,.12f,.14f},{.28f,.32f,.35f,1});
+                art.cube(Charcoal,top-up*.17f,{1.14f,.10f,.54f},{.28f,.32f,.35f,1});
+                art.cube(NeutralDiffuser,top-up*.24f,{1.f,.04f,.42f},{.94f,.97f,1,1});
                 const auto out=rf::normalized(deck->direction*along+station.right*side);
                 auto lamp=stripLight(top-up*.24f,rf::normalized(out*.10f-up),{.46f,0,0},
                     .17f,1.f,2.1f*coverage+clearance,1.22f,1.51f,tint);
@@ -124,7 +129,8 @@ void intersectionLamp(Art& art,const CityJunction& node,unsigned junction,V3 foo
         art.art.batches.push_back(std::move(part));
     }
     const float aim=rf::clamp(.85f*rf::flatDistance(head,node.position)/height,.78f,1.32f);
-    addJunctionLight(art,node,junction,foot,head-up*.16f,inward*aim-up,tangent*.44f,owner,shadow,optic.spectrum);
+    addJunctionLight(art,node,junction,foot,head-up*(.096f*scale.y),inward*aim-up,
+        tangent*.44f,owner,shadow,optic.spectrum);
 }
 }
 
@@ -144,9 +150,11 @@ void junctionStreetLights(Art& art,const CityLayout& city,const StreetLampMeshes
             if (count && rf::dot(inward,first)>-.60f) return false;
             if (rf::flatDistance(foot,center)>node.radius+10.f || std::abs(foot.y-center.y)>3.f) return false;
             const auto arm=inward*armReach;
-            for (float t:{0.f,.5f,1.f})
-                if (!clearAboveRoad(city.highway(),foot+arm*t,height+.30f,~0u)) return false;
-            if (!junctionPoleFits(art,city,foot)) return false;
+            const auto peak=foot+up*height;
+            if (!junctionPoleFits(art,city,foot) || !art.fixtureFits(foot,.37f,height+.24f) ||
+                !art.spanFits(peak,peak+arm,.78f)) return false;
+            art.reserveFixture(foot,.37f,height+.24f);
+            art.reserveSpan(peak,peak+arm,.78f);
             intersectionLamp(art,node,index,foot,height,lamps[3],count==0u,optic);
             first=inward;
             ++count;

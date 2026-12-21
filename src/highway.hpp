@@ -41,6 +41,9 @@ struct HighwaySection {
     bool mainline() const { return mergeSide==0.f; }
     bool ring() const { return mainline() && closed; }
     bool connector() const { return sourceHighway!=noHighway; }
+    // A motorway link has both ends. Only its source is a departure.
+    bool hasDeparture() const { return !mainline() && (!entrance || connector()); }
+    bool entryRamp() const { return !mainline() && entrance && !connector(); }
     unsigned lanes() const;
     float laneHalfWidth() const;
     float length() const { return stations.back().distance; }
@@ -182,7 +185,11 @@ private:
     std::vector<HighwayMedianOpening> medianOpenings_;
     std::vector<std::array<std::vector<std::pair<float,float>>,2>> wallRanges_;
     std::vector<V3> triangles_;
-    std::map<std::pair<int,int>,std::vector<Segment>> cells_;
+    struct IndexedSegment {
+        Segment span;
+        float minX, maxX, minZ, maxZ;
+    };
+    std::map<std::pair<int,int>,std::vector<IndexedSegment>> cells_;
     void gradeSections(const CityLayout&,const std::vector<Joins>& joins);
     void buildWalls();
     bool sharesDeck(unsigned ramp,unsigned segment,unsigned trunk) const;

@@ -1,4 +1,5 @@
 #include "architecture.hpp"
+#include "building_infill.hpp"
 #include "windows.hpp"
 #include "sign_atlas.hpp"
 #include "props.hpp"
@@ -16,7 +17,7 @@ void facadePanels(MeshBuilder& mesh,V3 left,V3 right,V3 up,V3 n0,V3 n1,Finish at
     const int groups=bays>=8 && levels<=8?3:bays>=5 && levels<=22?2:1;
     const int slices=12/groups;
     const int stride=std::max(2+int(seed%2u),(levels+slices-1)/slices);
-    const bool glazed=atlas>=FacadeGlacier && atlas<=FacadeAurum;
+    const bool glazed=glazedFacade(atlas);
     for (int level=0;level<levels;level+=stride) {
         const int run=std::min(stride,levels-level);
         const unsigned storey=seed+unsigned(first+level)*32491u;
@@ -57,8 +58,205 @@ float openingWidth(float bay,BuildingKind kind,bool glazed,bool modern,bool retr
     return bay*(shape+(random01(seed+9301u)-.5f)*.14f);
 }
 
+namespace {
+
+bool businessHall(const BuildingDesign& design) {
+    return design.largeWindows() && (design.kind==BuildingKind::Tower || design.kind==BuildingKind::Office);
+}
+
+int lobbyLevels(const BuildingDesign& design) {
+    return !design.infill && (design.kind==BuildingKind::Tower || design.floors>=12)?2:1;
+}
+
+// Local coordinates are relative to the actual path and threshold. The
+// wider wing gets reception so neither a chair nor the desk blocks the doors.
+void lobby(Art& a,float width,float depth,float entry,float sill,float rise,
+           const BuildingDesign& design,unsigned seed,bool detail) {
+    const auto appearance=buildingFacadeAppearance(design,seed);
+    const bool mineral=design.family==FacadeFamily::Concrete;
+    const TowerFinish skin(appearance,mineral,seed);
+    const bool atrium=lobbyLevels(design)>1;
+    const bool brass=districtProfile(appearance.atlas)==FacadeAurum || appearance.seed%4u==0;
+    const bool warm=brass || appearance.seed%3u==1;
+    const auto trim=brass?ChampagneAlloy:AnodizedTrim;
+    const auto frame=brass?Color{.99f,.79f,.53f,1}:skin.metal;
+    const auto wall=warm?InteriorWarm:InteriorCool;
+    const auto glow=warm?WarmDiffuser:NeutralDiffuser;
+    constexpr Color bone{.93f,.90f,.83f,1},black{.22f,.28f,.31f,1},wood{.91f,.69f,.45f,1};
+    const Color ink=colored(skin.coat,.39f);
+    const float front=depth*.5f,half=width*.5f;
+    const float gate=std::min(.68f,half-std::abs(entry)-.48f);
+    const float side=entry>0.f?-1.f:1.f;
+    const float reach=std::min(atrium?9.8f:6.65f,half+std::abs(entry)-1.44f);
+    const float other=std::min(atrium?9.8f:6.65f,std::max(gate+.47f,half-std::abs(entry)-1.44f));
+    const float left=side<0?-reach:-other,right=side>0?reach:other;
+    const float span=right-left;
+    const float top=rise-.27f,transom=std::min(2.42f,top-.40f);
+    const auto point=[&](float x,float y,float z) { return V3{entry+x,sill+y,front+z}; };
+    const auto box=[&](Finish f,float x,float y,float z,float w,float h,float d,Color c) {
+        a.cube(f,point(x,y,z),{w,h,d},c);
+    };
+    const auto plane=[&](Finish f,float l,float r,float y,float h,float z,Color c) {
+        a.bucket[f].quad(point(l,y,z),point(r,y,z),point(r,y+h,z),point(l,y+h,z),c,{0,0,1});
+    };
+    constexpr float recess=.53f,back=2.31f;
+    const float deskWidth=std::min(atrium?3.24f:2.52f,reach-1.54f);
+    const float desk=side*(1.29f+(reach-1.29f)*.49f);
+    const auto accent=warm?wood:Color{.71f,.81f,.86f,1};
+    if (!detail) {
+        // Only the two corner returns and the lintel are opaque. The room
+        // ends before the solid inner core, 2.4 m behind the façade.
+        for (float end:{-1.f,1.f}) {
+            const float edge=end<0?left:right;
+            const float corner=end*half-entry;
+            const float distance=std::abs(corner-edge);
+            if (distance>skin.pitch*.87f) {
+                const auto n=std::max(1,int(std::round(distance/skin.pitch)));
+                const auto key=appearance.seed+(end>0?1699u:7127u);
+                facadePanels(a.bucket[appearance.atlas],point(std::min(edge,corner),0,0),
+                    point(std::max(edge,corner),0,0),{0,rise,0},{0,0,1},{0,0,1},appearance.atlas,key,0,
+                    lobbyLevels(design),n,skin.coat,FacadeExposure(key,!mineral),0.f,float(lobbyLevels(design))/float(design.floors));
+            } else plane(appearance.cladding,std::min(edge,corner),std::max(edge,corner),0,rise,0,skin.coat);
+            a.bucket[InteriorOak].quad(point(edge,0,0),point(edge,0,-back),point(edge,top,-back),
+                point(edge,top,0),accent,{-end,0,0});
+            box(skin.frame,edge,top*.5f,.054f,.225f,top,.26f,skin.metal);
+        }
+        plane(skin.frame,left,right,top,rise-top,0,skin.metal);
+        a.bucket[PlazaTerrazzo].quad(point(left,.009f,0),point(right,.009f,0),
+            point(right,.009f,-back),point(left,.009f,-back),bone,{0,1,0});
+        a.bucket[InteriorPlaster].quad(point(left,top,0),point(right,top,0),
+            point(right,top,-back),point(left,top,-back),bone,{0,-1,0});
+        plane(wall,left,right,0,top,-back,colored(bone,.58f));
+        plane(InteriorOak,desk-deskWidth*.57f,desk+deskWidth*.57f,.06f,top-.12f,-back+.022f,accent);
+        // Keep both the recess and counter when ornamental meshes are out of range.
+        box(FoundryStone,desk,.53f,-1.30f,deskWidth,1.02f,.56f,skin.coat);
+        box(trim,desk,1.06f,-1.30f,deskWidth+.12f,.067f,.66f,frame);
+        plane(glow,desk-deskWidth*.45f,desk+deskWidth*.45f,.13f,.044f,-1.01f,accent);
+        plane(ArchitecturalGlass,-gate,gate,.01f,transom-.01f,-recess,skin.glaze);
+        plane(trim,-.021f,.021f,.021f,transom-.021f,-recess+.034f,frame);
+        box(trim,0,transom+.015f,-.175f,2.f*gate,.105f,.76f,frame);
+        // The right pier supports the existing address plate and entry light.
+        for (float end:{-1.f,1.f}) {
+            const float edge=end<0?left:right;
+            const float outside=end*(gate+.42f);
+            box(trim,end*(gate+.21f),transom*.5f,-.213f,.42f,transom,.68f,frame);
+            if (std::abs(edge-outside)<.15f) {
+                plane(trim,std::min(edge,outside),std::max(edge,outside),0,transom,-.08f,frame);
+                continue;
+            }
+            const float l=std::min(edge,outside),r=std::max(edge,outside);
+            plane(ArchitecturalGlass,l,r,.01f,transom-.01f,-.08f,skin.glaze);
+            plane(trim,l,r,0,.117f,.018f,frame);
+            const int count=std::max(1,int(std::round((r-l)/1.62f)));
+            for (int i=1;i<count;++i) {
+                const float x=rf::mix(l,r,float(i)/float(count));
+                box(trim,x,top*.5f,-.009f,.072f,top,.178f,frame);
+            }
+        }
+        plane(CurtainGlass,left,right,transom,top-transom,-.081f,skin.glaze);
+        for (float end:{-1.f,1.f})
+            box(trim,end*(gate+.21f),(top+transom)*.5f,-.008f,.112f,top-transom,.18f,frame);
+        box(trim,(right+left)*.5f,transom,.032f,span,.107f,.176f,frame);
+        if (atrium) {
+            box(skin.frame,(right+left)*.5f,design.floorHeight,.007f,span,.175f,.20f,skin.metal);
+            plane(wall,left+.04f,right-.04f,design.floorHeight+.32f,top-design.floorHeight-.53f,
+                -back+.04f,colored(skin.coat,.73f));
+        }
+        return;
+    }
+
+    // The automatic door, wayfinding, furniture and pendant suspension
+    // are batched only in the close architecture layer.
+    const float labelWidth=std::min(3.84f,2.f*(other-.08f));
+    constexpr std::array<std::string_view,12> names{"CANAL HOUSE","QUAY COURT","THE ATRIUM","MARKET HOUSE",
+        "LARCH EXCHANGE","CROWN GALLERY","MARINERS COURT","KESTREL TOWER","THE VERGE","HARBOR POINT",
+        "UNION CHAMBERS","GLASS COURT"};
+    const auto name=names[appearance.seed%names.size()];
+    box(Charcoal,0,transom+.012f,.167f,labelWidth,.348f,.085f,black);
+    // Large retail complexes already carry destination lettering on their canopy.
+    const bool named=width<45.f;
+    const auto plaque=atrium || !named?std::string_view{"MAIN ENTRANCE"}:name;
+    lettering(a,NeutralDiffuser,plaque,point(0,transom+.01f,.218f),{1,0,0},{0,1,0},
+        std::min(.034f,(labelWidth-.14f)/(float(plaque.size())*6.5f)),bone);
+    for (float end:{-1.f,1.f}) {
+        const float u=gate*end;
+        plane(trim,u-.03f,u+.03f,.025f,transom-.053f,-recess+.035f,frame);
+        plane(trim,end<0?-gate:0,end<0?0:gate,.032f,.13f,-recess+.030f,frame);
+        plane(InteriorLinen,end<0?-gate:0,end<0?0:gate,1.16f,.064f,-recess+.015f,bone);
+    }
+    box(Charcoal,0,.022f,-.28f,gate*1.94f,.018f,.48f,ink);
+    box(trim,0,.025f,-.024f,gate*2.f,.017f,.032f,frame);
+    box(Charcoal,0,transom-.079f,-.23f,.23f,.055f,.104f,ink);
+    // Two recessed lift doors and a call strip on the wall behind the desk.
+    plane(trim,-.80f,.80f,.035f,2.25f,-back+.055f,frame);
+    plane(Charcoal,-.014f,.014f,.035f,2.25f,-back+.071f,black);
+    plane(glow,-.17f,.17f,2.336f,.045f,-back+.06f,bone);
+    const float screen=desk+side*.24f;
+    box(Charcoal,screen,1.20f,-1.30f,.058f,.21f,.076f,ink);
+    box(Charcoal,screen,1.39f,-1.32f,.48f,.284f,.057f,black);
+    plane(InteriorCool,screen-.075f,screen+.075f,1.377f,.021f,-1.284f,accent);
+    for (int i=-4;i<=4;++i) {
+        const float u=desk+float(i)*deskWidth*.12f;
+        plane(trim,u-.024f,u+.024f,.20f,.828f,-1.009f,frame);
+    }
+    lettering(a,glow,"RECEPTION",point(desk,1.921f,-back+.059f),{1,0,0},{0,1,0},
+        std::min(.036f,deskWidth/64.f),bone);
+    if (other>2.66f) {
+        const float w=std::min(other-1.45f,2.45f),x=-side*(other+1.12f)*.5f;
+        box(trim,x,.18f,-1.72f,w-.18f,.31f,.49f,ink);
+        box(InteriorLinen,x,.415f,-1.62f,w,.18f,.72f,accent);
+        box(InteriorLinen,x,.697f,-1.921f,w,.43f,.127f,accent);
+        for (float dx:{-.24f,.24f}) {
+            const float edge=x+dx*w;
+            plane(Charcoal,edge-w*.19f,edge+w*.19f,1.36f,.81f,-back+.039f,ink);
+            plane(wall,edge-w*.165f,edge+w*.165f,1.404f,.72f,-back+.052f,dx<0?skin.glaze:wood);
+        }
+    }
+    if (atrium) {
+        // Mount the tenant identity inside the clerestory. Keep the end
+        // bays free for the pendant cluster and planting at each return.
+        if (named) {
+            const float size=std::min(.074f,(2.f*other-.55f)/(float(name.size())*6.5f));
+            const float y=design.floorHeight+(top-design.floorHeight)*.51f;
+            lettering(a,glow,name,point(0,y,-back+.071f),{1,0,0},{0,1,0},size,bone);
+            for (float end:{-1.f,1.f}) {
+                const float edge=std::min(other-.22f,4.1f);
+                plane(trim,-edge,edge,y+end*.54f,.034f,-back+.067f,frame);
+            }
+        }
+        for (float edge:{left,right}) {
+            if (std::abs(edge)<(side*edge>0.f?7.2f:4.1f)) continue;
+            const float u=edge-std::copysign(.64f,edge);
+            box(FoundryStone,u,.316f,-.76f,.63f,.604f,.62f,bone);
+            box(trim,u,.596f,-.76f,.64f,.055f,.63f,frame);
+            box(Charcoal,u,.623f,-.76f,.54f,.012f,.51f,ink);
+            const auto root=point(u,.629f,-.76f);
+            for (unsigned leaf=0;leaf<12u;++leaf) {
+                const float t=float(leaf)/12.f;
+                const float angle=2.40f*float(leaf)+float(seed%21u);
+                const V3 axis{std::cos(angle),0,std::sin(angle)};
+                const V3 spread=rf::cross(V3{0,1,0},axis)*(.067f+.035f*t);
+                const auto bend=root+axis*(.12f+.25f*t)+V3{0,1.04f-.57f*t,0};
+                const auto tip=root+axis*(.16f+.38f*t)+V3{0,1.51f-1.11f*t,0};
+                const Color green{.48f+.26f*t,.94f-.38f*t,.48f,1};
+                a.bucket[FoliageDark].triangle(root,bend+spread,bend-spread,green,axis);
+                a.bucket[FoliageDark].triangle(bend-spread,bend+spread,tip,colored(green,1.21f),axis);
+            }
+        }
+        for (int i=-3;i<=3;++i) {
+            const float u=desk+deskWidth*.136f*float(i);
+            const float length=.92f+.88f*random01(seed+unsigned(i+3)*971u);
+            box(trim,u,top-length*.50f,-1.24f,.019f,length,.019f,frame);
+            box(glow,u,top-length-.29f,-1.24f,.064f,.58f,.064f,bone);
+        }
+    } else box(glow,desk,top-.04f,-1.24f,deskWidth,.062f,.175f,bone);
+}
+
+} // namespace
+
 void streetElevationFront(Art& a,float w,float d,const BuildingDesign& design,unsigned seed) {
     const auto kind=design.kind;
+    if (businessHall(design)) return; // mullions and door share the structural lobby grid
     const bool glazed=design.largeWindows();
     const bool industrial=kind==BuildingKind::Workshop;
     const bool house=kind==BuildingKind::House;
@@ -399,6 +597,8 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
     const int podium=tower?towerPodium(design,seed):design.floors;
     const float walls=base+floor*float(podium);
     const auto frontGrid=facadeGrid(w,kind,seed);
+    const bool hall=businessHall(design);
+    const TowerFinish skin(appearance,design.family==FacadeFamily::Concrete,seed);
     if (!detail) {
         a.cube(BuildingPlinth,{0,(base-design.foundation)*.5f,0},{w+.13f,base+design.foundation,d+.13f},
             colored(c,.74f));
@@ -422,10 +622,10 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
             if (design.family==FacadeFamily::Glass && !crown && !podiumEdge && level%4) continue;
             const float reach=design.family==FacadeFamily::Concrete?.245f:modernWindows?.099f:workshop?.124f:.152f;
             const float accent=crown?1.56f:podiumEdge?1.38f:level%3==0?1.14f:1.f;
-            const auto skin=design.family==FacadeFamily::Concrete?HonedConcrete:
+            const auto belt=hall?skin.frame:design.family==FacadeFamily::Concrete?HonedConcrete:
                 modernWindows && roll==1u && podiumEdge?ChampagneAlloy:trim;
             const float projection=podiumEdge && (office || tower)?rf::mix(.42f,.78f,random01(seed+8551u)):reach*accent;
-            floorCourse(a,skin,w,d,base+float(level)*floor-.048f,projection,
+            floorCourse(a,belt,w,d,base+float(level)*floor-.048f,projection,
                 colored(stone,.88f+.035f*float((level+roll)%4u)));
         }
         if (slopedRoof(design.roof)) {
@@ -445,6 +645,8 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
     }
 
     if (detail && includeFixtures) buildingFacadeFixtures(a,w,d,design,seed);
+    if (hall) lobby(a,w,d,frontGrid.bay(frontGrid.door).center(),base,
+        floor*float(lobbyLevels(design)),design,seed,detail);
 
     for (int side=0;side<4;++side) {
         const float sign=side%2==0?1.f:-1.f;
@@ -474,7 +676,9 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
         const bool entrance=front && !shop;
         const int streetLevels=std::min(podium,front && !workshop?2:1);
         const int upperLevels=office || tower?(front?3:2):apartments || rowhouse || shop?(front?4:2):1;
-        const int levels=std::min(podium,streetLevels+upperLevels);
+        // Continue the upper façade atlas right down to the actual lobby
+        // lintel. Retain the walk-by window rooms on all three side walls.
+        const int levels=std::min(podium,hall?(front?lobbyLevels(design):1):streetLevels+upperLevels);
         const auto grid=front?frontGrid:facadeGrid(length,kind,seed,unsigned(side));
         const int bays=grid.count;
         const auto pattern=windowLayoutIndex(kind,faceSeed);
@@ -502,18 +706,19 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
                 panel(facade,band-border,band,bottom,walls,tint);
                 panel(facade,-band+border,band-border,walls-.15f,walls,tint);
                 const V3 l=at(-band+border,bottom),r=at(band-border,bottom),up={0,walls-bottom-.15f,0};
-                const Color coat=colored(tint,glazed?1.02f:.91f);
+                const Color coat=hall?skin.coat:colored(tint,glazed?1.02f:.91f);
                 facadePanels(a.bucket[atlas],l,r,up,normal,normal,atlas,faceSeed,levels,podium-levels,
-                    bays,coat,exposure,(bottom-base)/(walls-base),1.f);
+                    hall?std::max(1,int(std::round((length-2.f*border)/skin.pitch))):bays,
+                    coat,exposure,float(levels)/float(design.floors),float(podium)/float(design.floors));
                 if (a.finish[atlas].alphaMode==gfx::AlphaMode::Opaque)
                     a.art.opaqueFacades.push_back({l,r-l,up,normal});
             }
             if (modernWindows && podium>2) {
-                const float height=walls-(front?grade:base);
+                const float height=walls-(front?(hall?base+float(levels)*floor:grade):base);
                 const float yaw=std::atan2(normal.x,normal.z);
                 constexpr std::array<Color,3> metals{{{.82f,.87f,.91f,1},{.56f,.69f,.76f,1},{.85f,.66f,.46f,1}}};
                 constexpr std::array<Color,3> brickMetals{{{.29f,.33f,.36f,1},{.45f,.34f,.29f,1},{.33f,.40f,.43f,1}}};
-                const Color frame=retrofit?brickMetals[roll]:metals[roll];
+                const Color frame=hall?skin.metal:retrofit?brickMetals[roll]:metals[roll];
                 // At a junction the street camera often sees the flank, not
                 // the lobby. Fold sun hoods around a group of real bays.
                 // Use the shell's metal batch; open backs sit against the wall.
@@ -523,7 +728,7 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
                     const float l=grid.boundary(start)+.14f,r=grid.boundary(start+count)-.14f;
                     const float lip=rf::mix(.48f,.94f,random01(faceSeed+914u));
                     auto& metalwork=a.bucket[TowerBand];
-                    for (int level=1;level<std::min(3,levels);++level) {
+                    for (int level=1;level<std::min(3,podium);++level) {
                         const float y=grade+floor*float(level)-.47f;
                         const auto a0=at(l,y),a1=at(r,y);
                         const auto p0=at(l,y-.09f,lip),p1=at(r,y-.09f,lip);
@@ -537,7 +742,7 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
                 }
                 for (float direction:{-1.f,1.f}) {
                     const float x=direction*(band-.19f);
-                    a.cube(TowerBand,at(x,walls-height*.5f,.139f),{.23f,height,.31f},frame,yaw);
+                    a.cube(hall?skin.frame:TowerBand,at(x,walls-height*.5f,.139f),{.23f,height,.31f},frame,yaw);
                     panel(AnodizedTrim,x-.040f,x+.040f,walls-height,walls,frame,.298f);
                 }
                 if (front && (office || tower || apartments) && roll!=1u) {
@@ -549,6 +754,7 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
             }
         }
 
+        if (hall && front) continue;
         if (detail) {
             const float yaw=std::atan2(normal.x,normal.z);
             const float edge=band-.36f;
@@ -711,10 +917,21 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
     }
 }
 
+void infillLobby(Art& a,const Parcel& plot,const BuildingDesign& design,unsigned seed,bool detail) {
+    // The shared neighbourhood prototype scales its base as well as its floors.
+    const float scale=design.height()/(BuildingDesign::base+float(design.floors)*infillFloor);
+    const float entry=plot.width*(seed%2u==0u?.18f:-.18f);
+    lobby(a,plot.width,plot.depth,entry,BuildingDesign::base*scale,infillFloor*scale,design,seed,detail);
+}
+
 void frontageDetail(Art& a,const Parcel& plot,const BuildingDesign& design,unsigned seed) {
     const float width=plot.width,front=plot.depth*.50f,height=design.height();
     const bool retail=design.kind==BuildingKind::Shop;
     const bool glazed=design.kind==BuildingKind::Office;
+    if (glazed && infillMidrise(design)) {
+        infillLobby(a,plot,design,seed,true);
+        return;
+    }
     const auto trim=glazed?AnodizedTrim:PaintedCladding;
     const Color coat=colored(buildingFacadeAppearance(design,seed).color,1.08f);
     // The façade atlas supplies window and cladding detail. Only nearby blocks need

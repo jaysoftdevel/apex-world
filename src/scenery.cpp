@@ -8,6 +8,10 @@
 #include "scenery/furniture.hpp"
 #include "scenery/highway_groves.hpp"
 #include "scenery/landmarks.hpp"
+#include "scenery/glassport_ridge.hpp"
+#include "scenery/northstar_track.hpp"
+#include "scenery/northstar_facilities.hpp"
+#include "scenery/southern_rocks.hpp"
 #include "scenery/materials.hpp"
 #include "scenery/metro.hpp"
 #include "scenery/parcels.hpp"
@@ -75,14 +79,11 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
 
     setStage("Building streets and bridges",.30f);
     a.clusterBatches=true;
+    a.fixtures.prepare(city);
     const auto lamps=streetLampMeshes(a);
     for (unsigned i=0;i<city.streets().size();++i) {
         progress=.30f+.16f*float(i)/city.streets().size();
-        streetMesh(a,city,city.streets()[i],i,lamps);
-        if (a.deferred && i%32u==31u) a.finishClusters();
-    }
-    for (unsigned i=0;i<city.junctions().size();++i) {
-        junctionMesh(a,city,i);
+        streetMesh(a,city,city.streets()[i],i);
         if (a.deferred && i%32u==31u) a.finishClusters();
     }
     const IslandPlants islandPlants(a);
@@ -108,14 +109,24 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
         if (a.deferred) a.finishClusters();
     };
     orchardCircuit(a,city,world.track(Venue::Orchard));
+    northstarTrack(a);
+    northstarFacilities(a);
     setStage("Building Glassport International Airport",.78f);
     buildAirport(a,city);
-    // Airport buildings, signs and parking entrances must participate in
-    // the same clearance checks as the rest of the city.
-    junctionStreetLights(a,city,lamps);
     setStage("Building the Glassport Metro",.81f);
     buildMetro(a,city);
     buildingEntries(a,city);
+    // Resolve the structural envelope first. Signals have priority over
+    // lighting and movable furniture at every junction, including the airport.
+    for (unsigned i=0;i<city.junctions().size();++i) {
+        junctionMesh(a,city,i);
+        if (a.deferred && i%32u==31u) a.finishClusters();
+    }
+    for (unsigned i=0;i<city.streets().size();++i) {
+        streetLamps(a,city,city.streets()[i],i,lamps);
+        if (a.deferred && i%32u==31u) a.finishClusters();
+    }
+    junctionStreetLights(a,city,lamps);
     setStage("Adding street fixtures and landscaping",.82f);
     orchardRows(a,city,lots);
     countryTreeBelts(a,city,lots);
@@ -142,10 +153,13 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
     bakeNightIrradiance(a,city);
     releaseClusterSource();
     landscapeDetails(a,city,assets);
+    southernRocks(a,city);
+    glassportRidge(a,city);
     sidewalkWalks(a,city);
     highwayGroves(a,city,lots);
     // Later visual recipes use stored placement parameters; the placement index is no longer needed.
     a.streetWalks.clear();
+    a.fixtures.finish(a.art);
     setStage("Preparing scenery for rendering",.92f);
     a.finishClusters();
     a.finishRoadMeshes();
@@ -335,7 +349,14 @@ CityBuild::CityBuild(gfx::Renderer& renderer,const OpenWorld& world,V3 start,con
         loading(phase,.94f+.05f*completion);
     }}:LoadingProgress{};
     impl_->warm(start,CityVisuals::startupRadius,districtProgress);
-    impl_->art.art.indexBatches();
+    // Avoid copying the entire city when late street detail crosses the
+    // initial capacity. Reserve slots, not initialized geometry. The busiest
+    // mixed districts publish about 60 batches/cell on the ring route.
+    const std::size_t extra=impl_->deferred.cells.size()*96u;
+    auto& scene=impl_->art.art;
+    scene.batches.reserve(scene.batches.size()+extra);
+    scene.visibility.reserve((scene.batches.size()+extra)/2u);
+    scene.indexBatches();
     impl_->retireTerrainFallback();
     impl_->art.renderDispatch={};
     if (loading) loading("Ready to drive",1.f);
@@ -379,7 +400,9 @@ bool CityBuild::advance(V3 eye,std::span<const V3> ahead,const rf::CullingFrustu
     }
     const bool stageTerrain=state.preparingTerrain.size()+unsigned(state.readyTerrain.has_value())<
                             state.preparationThreads+1u;
-    if (state.active==end || stageTerrain) {
+    // Do not pay for a fresh district search after a heavy terrain upload.
+    // Once those queues drain, the next frame can select work again.
+    if ((state.active==end || stageTerrain) && Clock::now()<deadline) {
         constexpr float viewReach=1500.f,forecastReach=1150.f,firstPenalty=33.f;
         V3 low{eye.x-viewReach,0.f,eye.z-viewReach},high{eye.x+viewReach,0.f,eye.z+viewReach};
         state.routeSamples.clear();

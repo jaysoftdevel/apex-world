@@ -82,6 +82,28 @@ void highwayNetwork(Art& art,const CityLayout& city) {
             std::max(.75f,station.normal.y)+highwayPaintLift;
         return p;
     };
+    // The survey mesh describes the viaduct slab. Reserve the side
+    // trusses and cross-bracing too, before placing signs and masts.
+    const auto structure=road.bridgePlan(city);
+    for (const auto& span:structure.spans) {
+        if (span.trussHeight<=0.f) continue;
+        const auto& section=sections[span.section];
+        const auto panels=std::max(3u,unsigned(std::ceil((span.trussEnd-span.trussStart)/7.f)));
+        const float radius=section.mainline()?.31f:.24f;
+        const auto edge=[&](const HighwayStation& at,float side,float offset) {
+            return at.at(section.edge(at,side)-side*.34f)+V3{0,span.trussHeight+radius,0}+at.right*offset;
+        };
+        auto a=section.atRouteDistance(span.trussStart);
+        for (unsigned i=1;i<=panels;++i) {
+            const auto b=section.atRouteDistance(rf::mix(span.trussStart,span.trussEnd,float(i)/float(panels)));
+            for (float side:{-1.f,1.f})
+                art.fixtures.slab(edge(a,side,-radius),edge(a,side,radius),
+                    edge(b,side,radius),edge(b,side,-radius),span.trussHeight+radius);
+            if (span.trussHeight>=6.35f)
+                art.fixtures.slab(edge(a,-1.f,0),edge(a,1.f,0),edge(b,1.f,0),edge(b,-1.f,0),2.f*radius);
+            a=b;
+        }
+    }
     highwayGuideSigns(art,road);
     for (unsigned index=0;index<sections.size();++index) {
         const auto& section=sections[index];
@@ -386,7 +408,6 @@ void highwayNetwork(Art& art,const CityLayout& city) {
         }
         art.flush();
     }
-    const auto structure=road.bridgePlan(city);
     unsigned lastSection=~0u;
     float lastSeal=0.f;
     for (const auto& support:structure.supports) {
@@ -517,51 +538,41 @@ void highwayNetwork(Art& art,const CityLayout& city) {
         art.flush(SceneryLayer::Infrastructure);
     }
 
-    // Repeat arrows over the full approach lane, aligned to the travel direction.
-    const auto paintMergeArrow=[&](const HighwayStation& at,float side,float offset,bool entrance) {
-        const auto forward=rf::cross(at.right,V3{0,1,0})*Highway::travelSign(side);
-        const auto lateral=at.right*side*(entrance?-1.f:1.f);
-        const auto center=at.at(side*offset);
-        const auto arrow=rf::normalized(forward+lateral*.42f);
-        const auto across=rf::cross(arrow,V3{0,1,0});
-        const auto root=center+arrow*.54f,tip=center+arrow*2.35f;
+    // Keep the tail aligned to the lane. The shaft only bends toward a
+    // real split or a taper. Sample the road frame along each stencil so
+    // the paint follows curved, banked and graded approaches.
+    const auto paintArrow=[&](const HighwaySection& section,float station,float side,float offset,float bend) {
         auto& paint=art.bucket[MotorwayPaint];
-        const auto mark=[&](V3 p){return roadPaintVertex(paintOnDeck(at,p),at.normal,white,.58f);};
-        const auto point=mark(tip);
-        paint.smoothQuad(point,mark(root-across*.57f),mark(root+across*.57f),point);
-        paint.smoothQuad(mark(root-across*.15f),mark(root+across*.15f),mark(center+across*.15f-forward*1.78f),
-            mark(center-across*.15f-forward*1.78f));
+        const auto mark=[&](float along,float across) {
+            const auto at=section.atRouteDistance(station+along*Highway::travelSign(side));
+            return roadPaintVertex(at.at(side*(offset+across))+V3{0,highwayPaintLift,0},at.normal,white,.58f);
+        };
+        paint.smoothQuad(mark(-1.96f,-.15f),mark(-1.96f,.15f),mark(-.49f,.15f),mark(-.49f,-.15f));
+        paint.smoothQuad(mark(-.49f,-.15f),mark(-.49f,.15f),mark(.76f,bend*.41f+.15f),
+            mark(.76f,bend*.41f-.15f));
+        const auto tip=mark(2.28f,bend);
+        paint.smoothQuad(tip,mark(.76f,bend*.41f-.58f),mark(.76f,bend*.41f+.58f),tip);
     };
-    const auto paintAuxiliary=[&](unsigned index,float merge,float side,bool entrance,unsigned lanes) {
-        const auto& section=road.sections()[index];
-        const float direction=Highway::travelSign(side);
-        for (const float fraction:{.22f,.56f,.90f}) {
-            const float relative=Highway::accelerationLength(index)*fraction*(entrance?1.f:-1.f);
-            const float s=section.station(merge+direction*relative);
-            if (s<=0.f || s>=section.length()) continue;
-            const auto at=section.at(s);
-            const float width=at.auxiliary(side);
-            if (width<Highway::auxiliaryLaneWidth*float(lanes)*.96f) continue;
-            const float offset=Highway::outerLaneEdge+Highway::auxiliaryBuffer(width);
-            for (unsigned lane=0;lane<lanes;++lane)
-                paintMergeArrow(at,side,offset+Highway::auxiliaryLaneWidth*(float(lane)+.5f),entrance);
-        }
-        art.flush();
-    };
+    using Arrow=MotorwayLaneArrow::Direction;
+    const auto arrows=motorwayLaneArrows(road);
+    for (unsigned i=0;i<arrows.size();++i) {
+        const auto& mark=arrows[i];
+        const auto& section=road.sections()[mark.section];
+        const float width=section.at(mark.station).auxiliary(mark.side);
+        const float offset=Highway::outerLaneEdge+Highway::auxiliaryBuffer(width)+
+            Highway::auxiliaryLaneWidth*(float(mark.lane)+.5f);
+        const float bend=mark.direction==Arrow::Merge?-.93f:(mark.direction==Arrow::Depart?.93f:0.f);
+        paintArrow(section,mark.station,mark.side,offset,bend);
+        if (i+1u==arrows.size() || arrows[i+1u].section!=mark.section ||
+            arrows[i+1u].station!=mark.station) art.flush();
+    }
     for (const auto& ramp:road.sections()) {
-        if (ramp.mainline()) continue;
-        if (!ramp.mergeTerminal)
-            paintAuxiliary(ramp.mergeHighway,ramp.mergeDistance,ramp.mergeSide,ramp.entrance,ramp.lanes());
-        if (!ramp.connector()) continue;
-        if (!ramp.sourceTerminal) {
-            paintAuxiliary(ramp.sourceHighway,ramp.sourceMergeDistance,ramp.sourceMergeSide,false,ramp.lanes());
-            continue;
-        }
+        if (!ramp.connector() || !ramp.sourceTerminal) continue;
         const auto& section=road.sections()[ramp.sourceHighway];
         const float side=ramp.sourceMergeSide,travel=Highway::travelSign(side);
         for (const float distance:{80.f,52.f}) {
-            const auto at=section.at(ramp.sourceMergeDistance-travel*distance);
-            paintMergeArrow(at,side,Highway::laneCenter(Highway::lanesPerDirection-1u),true);
+            paintArrow(section,ramp.sourceMergeDistance-travel*distance,side,
+                Highway::laneCenter(Highway::lanesPerDirection-1u),-.93f);
         }
         art.flush();
     }
@@ -573,7 +584,10 @@ void highwayNetwork(Art& art,const CityLayout& city) {
             rampChevrons(art,road,index);
             const V3 up{0,1,0};
             const float side=section.entrance?-1.f:1.f;
-            constexpr float height=4.9f;
+            // Leave room for the bottom of the case and the distant
+            // crossbar even where a banked link joins a main carriageway.
+            constexpr float height=Highway::streetClearance+.55f;
+            constexpr float shaft=height-.02f-.81f;
             constexpr Color galvanized{.64f,.69f,.73f,1};
             const float length=section.length();
             const unsigned poles=std::max(1u,unsigned(length/41.f));
@@ -586,19 +600,24 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                 const auto head=foot+up*height-outward*.82f;
                 if (!clearAboveRoad(road,foot,height+.14f,index) ||
                     !clearAboveRoad(road,head-up*height,height+.14f,index)) continue;
+                const auto arm=foot+up*height;
+                const auto mount=FixtureMount::barrier(foot.y);
+                if (!art.fixtureFits(foot,.145f,height+.15f,mount) || !art.spanFits(arm,head,.37f)) continue;
+                art.reserveFixture(foot,.145f,height+.15f,mount);
+                art.reserveSpan(arm,head,.37f);
                 const auto forward=rf::cross(station.right,up);
                 const float yaw=std::atan2(forward.x,forward.z);
-                const unsigned appearance=art.roadsideProp(foot+up*2.88f,{.14f,4.14f,.14f},yaw,
+                const unsigned appearance=art.roadsideProp(foot+up*(.81f+shaft*.5f),{.14f,shaft,.14f},yaw,
                     RoadsideKind::StreetLight,true);
                 const auto first=art.art.batches.size();
-                art.repeatedBevel(Galvanized,foot+up*2.88f,{.14f,4.14f,.14f},galvanized,yaw);
+                art.repeatedBevel(Galvanized,foot+up*(.81f+shaft*.5f),{.14f,shaft,.14f},galvanized,yaw);
                 art.repeatedBevel(Galvanized,head+outward*.44f,{.94f,.088f,.10f},galvanized,yaw);
                 art.repeatedBevel(Charcoal,head,{.38f,.123f,.54f},{.71f,.76f,.81f,1},yaw);
                 art.repeatedBevel(WarmDiffuser,head-up*.068f,{.29f,.026f,.44f},{.97f,.92f,.82f,1},yaw);
                 art.art.batches.back().lampDiffuser=true;
                 for (auto part=first;part<art.art.batches.size();++part)
                     art.art.batches[part].roadsideSign=appearance;
-                auto lamp=stripLight(head-up*.102f,V3{0,-1,0}-outward*.48f,forward*.22f,.085f,
+                auto lamp=stripLight(head-up*.096f,V3{0,-1,0}-outward*.48f,forward*.22f,.085f,
                     1370.f,32.f,.55f,1.15f,lampTint);
                 lamp.castShadow=false;
                 lamp.contactShadowReach=lamp.fogScattering=0.f;
@@ -644,6 +663,16 @@ void highwayNetwork(Art& art,const CityLayout& city) {
             const auto up=V3{0,1,0};
             const auto forward=rf::cross(station.right,up);
             const auto mast=station.center+up*7.10f;
+            const auto heads=mast+up*.37f;
+            const auto left=heads-station.right*3.1f,right=heads+station.right*3.1f;
+            const auto floor=FixtureMount::barrier(station.center.y);
+            if (!art.fixtureFits(station.center,.21f,7.33f,floor) || !art.spanFits(left,right,.68f) ||
+                !art.spanFits(mast-up*.87f,mast+station.right*1.53f+up*.16f,.12f) ||
+                !art.spanFits(mast-up*.87f,mast-station.right*1.53f+up*.16f,.12f)) continue;
+            art.reserveFixture(station.center,.21f,7.33f,floor);
+            art.reserveSpan(left,right,.68f);
+            for (float side:{-1.f,1.f})
+                art.reserveSpan(mast-up*.87f,mast+station.right*(side*1.53f)+up*.16f,.12f);
             const float yaw=std::atan2(forward.x,forward.z);
             const Color galvanized{.64f,.69f,.73f,1};
             const auto appearance=art.roadsideProp(station.center+up*4.235f,{.22f,6.83f,.22f},yaw,
@@ -664,7 +693,7 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                 art.cube(WarmDiffuser,head-up*.088f,{.42f,.032f,1.03f},{.98f,.95f,.84f,1},yaw);
                 for (float end:{-1.f,1.f})
                     art.cube(Charcoal,head+forward*(end*.23f)-up*.105f,{.449f,.023f,.031f},galvanized,yaw);
-                auto lamp=stripLight(head-up*.14f,station.right*(side*.58f)-up,forward*.43f,.16f,
+                auto lamp=stripLight(head-up*.119f,station.right*(side*.58f)-up,forward*.43f,.16f,
                     4300.f,112.f,.57f,1.486f,lampTint);
                 lamp.spotPattern=gfx::SpotPattern::Roadway;
                 lamp.shadowId=opticalId+unsigned(side>0.f);
