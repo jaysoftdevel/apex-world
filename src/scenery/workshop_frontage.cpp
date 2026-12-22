@@ -27,7 +27,7 @@ constexpr auto layouts=std::to_array<WorkshopExterior>({
     {HonedConcrete,PressedSteel,{.75f,.66f,.51f,1},{.53f,.34f,.28f,1},{.93f,.68f,.46f,1},
         {RoofForm::Flat},4.72f,.41f,1.26f,2,0,"REPAINT AND REPAIR"},
     {SilkSpandrel,MarineSteel,{.58f,.68f,.72f,1},{.36f,.43f,.54f,1},{.84f,.72f,.44f,1},
-        {RoofForm::Butterfly,true,1.24f,.2f},5.20f,.95f,1.73f,3,1,"HARBOR SERVICE"},
+        {RoofForm::RaisedRidge,true,1.24f,.2f},5.20f,.95f,1.73f,3,1,"HARBOR SERVICE"},
     {RusticatedStone,Timber,{.71f,.62f,.49f,1},{.46f,.34f,.30f,1},{.95f,.77f,.51f,1},
         {RoofForm::Saltbox,false,1.91f,-.22f},4.62f,.44f,1.41f,1,0,"LOCAL REPAIRS"},
     {PressedSteel,Galvanized,{.65f,.69f,.71f,1},{.43f,.49f,.52f,1},{.96f,.75f,.29f,1},
@@ -41,7 +41,7 @@ constexpr auto layouts=std::to_array<WorkshopExterior>({
     {CreamBrick,MarineSteel,{.89f,.78f,.62f,1},{.34f,.28f,.24f,1},{.96f,.55f,.26f,1},
         {RoofForm::Gable,true,1.28f,.1f},4.88f,.34f,1.25f,2,0,"WHEEL ALIGNMENT"},
     {SilkSpandrel,AnodizedTrim,{.46f,.49f,.52f,1},{.20f,.22f,.26f,1},{.99f,.38f,.26f,1},
-        {RoofForm::Butterfly,true,1.12f,.1f},6.10f,.81f,2.38f,4,0,"DYNO AND ENGINE WORKS"},
+        {RoofForm::RaisedRidge,true,1.12f,.1f},6.10f,.81f,2.38f,4,0,"DYNO AND ENGINE WORKS"},
     {RibbedConcrete,OxidizedZinc,{.71f,.79f,.84f,1},{.21f,.33f,.51f,1},{.52f,.87f,.95f,1},
         {RoofForm::Sawtooth,false,1.48f,.5f},5.38f,.55f,1.96f,3,0,"TRACK PREPARATION"},
 });

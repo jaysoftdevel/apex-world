@@ -130,7 +130,9 @@ void bakeNightIrradiance(Art& art,const CityLayout& city) {
     constexpr int maskSize=2304;
     static_assert(width*height<=maskSize && width==depth && (width-1)*step.x==maskSize*4.f);
     std::vector<unsigned char> data(std::size_t(maskSize)*(maskSize+depth)*4u,0u);
-    bakeDeckMask(std::span(data).subspan(maskSize*depth*4u),maskSize,origin,4.f,height*step.y,city.highway());
+    const auto mask=std::span(data).subspan(maskSize*depth*4u);
+    bakeDeckMask(mask,maskSize,origin,4.f,height*step.y,city.highway());
+    bakeBuildingMask(mask,maskSize,origin,4.f,height*step.y,art.art.mapBuildings);
     for (std::size_t i=0;i<field.size();++i) {
         const auto rgb=field[i];
         const float soften=1.f/(1.f+1.55f*std::max({rgb.x,rgb.y,rgb.z}));

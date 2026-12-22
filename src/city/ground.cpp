@@ -347,15 +347,25 @@ float CityLayout::sampleHeight(const GroundLocation& location,float x,float z) c
         height=rf::mix(height,approach,smooth(cut));
     }
     if (stadium::nearby(position,18.f) && location.edge>0.f) {
-        const float gap=stadium::edge(position);
-        const float ramp=stadium::access(position);
+        const auto& apron=stadium::nearest(stadium::lots,position);
+        const auto& lane=stadium::nearest(stadium::drives,position);
+        const float gap=apron.edge(position);
+        const float ramp=lane.edge(position);
         const float blend=smooth(location.edge/15.f);
-        if (gap<14.f) height=rf::mix(height,stadium::origin.y,blend*smooth(1.f-gap/14.f));
-        if (ramp<3.f && gap>0.f && location.street) {
-            const float edge=streetElevation(*location.street,location.along,
-                std::copysign(location.street->halfWidth,location.offset));
-            const float slope=location.edge/(location.edge+gap);
-            height=rf::mix(height,rf::mix(edge,stadium::origin.y,smooth(slope)),smooth(1.f-ramp/3.f));
+        if (gap<14.f) height=rf::mix(height,apron.level,blend*smooth(1.f-gap/14.f));
+        if (ramp<3.f && gap>0.f && (location.street || location.junction)) {
+            // The nearest road can switch between its centreline and a
+            // junction disc inside one driveway. Use the same ramp on both.
+            const float edge=location.junction?location.junction->position.y:
+                streetElevation(*location.street,location.along,
+                    std::copysign(location.street->halfWidth,location.offset));
+            const float t=location.edge/(location.edge+gap);
+            // Parabolic transitions onto a constant grade avoid a steep
+            // midpoint while meeting both pavements with a level tangent.
+            constexpr float easing=.16f;
+            const float end=std::min(t,1.f-t);
+            const float grade=(end<easing?end*end/(2.f*easing):end-easing*.5f)/(1.f-easing);
+            height=rf::mix(height,rf::mix(edge,lane.level,t<.5f?grade:1.f-grade),smooth(1.f-ramp/3.f));
         }
     }
     const float visitor=northstar::parkingEdge(position);

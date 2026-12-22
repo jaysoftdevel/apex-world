@@ -1,4 +1,5 @@
 #include "architecture.hpp"
+#include "roof_profiles.hpp"
 #include "windows.hpp"
 #include "tower_massing.hpp"
 #include "sign_atlas.hpp"
@@ -9,31 +10,54 @@ namespace relay::scenery {
 void buildSlopedRoof(Art& a,float w,float d,float h,Finish wall,Color coat,unsigned seed,const RoofPlan& plan,
                      bool trim,MeshBuilder* silhouette) {
     const float half=(plan.across?d:w)*.5f,run=(plan.across?w:d)*.5f;
-    const float peak=plan.rise;
+    const float peak=std::max(.35f,plan.rise);
     const auto at=[&](float x,float y,float z) {
         return plan.across?V3{z,h+y,-x}:V3{x,h+y,z};
     };
     const V3 along=plan.across?V3{1,0,0}:V3{0,0,1};
     const V3 across=plan.across?V3{0,0,-1}:V3{1,0,0};
-    const bool seams=plan.form==RoofForm::Sawtooth || plan.form==RoofForm::Shed || plan.form==RoofForm::Butterfly;
+    const bool seams=plan.form==RoofForm::Sawtooth || plan.form==RoofForm::Shed || plan.form==RoofForm::RaisedRidge;
     const auto tile=seams?StandingSeamRoof:plan.form==RoofForm::Gambrel?TerracottaRoof:
-        trim?std::array{SuburbanShingles,TerracottaRoof,RoofTile,StandingSeamRoof}[seed%4u]:SuburbanShingles;
+        std::array{SuburbanShingles,TerracottaRoof,RoofTile,StandingSeamRoof}[seed/17u%4u];
     const Color slate=tile==TerracottaRoof?Color{.94f,.81f,.72f,1}:Color{.70f,.75f,.79f,1};
     const auto mesh=[&](Finish slot)->MeshBuilder& { return silhouette?*silhouette:a.bucket[slot]; };
     const auto plane=[&](V3 p,V3 q,V3 r,V3 s) {
         mesh(tile).quad(p,q,r,s,silhouette?colored(coat,.73f):slate,{0,1,0});
     };
+    // A continuous return below the sloped overhang stops light leaks at
+    // the eaves. Use the existing roof batch, also on instanced cottages.
+    const auto fascia=[&](V3 p,V3 q,V3 outward) {
+        if (silhouette) return;
+        const V3 drop{0,.118f,0};
+        mesh(tile).quad(p,q,q-drop,p-drop,colored(slate,.66f),outward);
+    };
     const auto end=[&](float z,float l,float r,float top,float height) {
         mesh(wall).triangle(at(l,0,z),at(r,0,z),at(top,height,z),coat,along*std::copysign(1.f,z),
             {l,h},{r,h},{top,h+height});
     };
-    // The profile is proportional to the eaves height so the same contours
-    // survive the vertically scaled neighbourhood meshes and distant shells.
+    // Extend the terminal slopes beyond each wall at their actual pitch.
     const auto profile=[&](const auto& points) {
         for (std::size_t i=1;i<points.size();++i) {
             const auto [l,low]=points[i-1];
             const auto [r,high]=points[i];
-            plane(at(l,low,-run),at(l,low,run),at(r,high,run),at(r,high,-run));
+            const float dx=.26f;
+            const float slope=(high-low)/(r-l);
+            const float x0=l-(i==1?dx:0.f),x1=r+(i+1==points.size()?dx:0.f);
+            const float y0=low+slope*(x0-l),y1=high+slope*(x1-r);
+            const auto a0=at(x0,y0,-run),a1=at(x0,y0,run),b0=at(x1,y1,-run),b1=at(x1,y1,run);
+            plane(a0,a1,b1,b0);
+            fascia(a0,b0,along*-1.f);
+            fascia(a1,b1,along);
+            if (i==1) fascia(a0,a1,across*-1.f);
+            if (i+1==points.size()) fascia(b0,b1,across);
+            if (!silhouette && (i==1 || i+1==points.size())) {
+                const auto outer=i==1?a0:b0;
+                const auto outerEnd=i==1?a1:b1;
+                const float edge=i==1?l:r;
+                const V3 drop{0,.118f,0};
+                mesh(tile).quad(outer-drop,outerEnd-drop,at(edge,i==1?low:high,run)-drop,
+                    at(edge,i==1?low:high,-run)-drop,colored(slate,.56f),{0,-1,0});
+            }
             for (float z:{-run,run})
                 mesh(wall).quad(at(l,0,z),at(r,0,z),at(r,high,z),at(l,low,z),coat,along*std::copysign(1.f,z));
         }
@@ -45,16 +69,16 @@ void buildSlopedRoof(Art& a,float w,float d,float h,Finish wall,Color coat,unsig
         }
     };
     if (plan.form==RoofForm::Saltbox) {
-        profile(std::array{std::pair{-half,0.f},std::pair{half*.42f,h*.51f},std::pair{half,h*.13f}});
+        profile(std::array{std::pair{-half,0.f},std::pair{half*.255f,peak},std::pair{half,.10f*peak}});
         return;
     }
     if (plan.form==RoofForm::Gambrel) {
-        profile(std::array{std::pair{-half,0.f},std::pair{-half*.62f,h*.39f},std::pair{0.f,h*.57f},
-            std::pair{half*.62f,h*.39f},std::pair{half,0.f}});
+        profile(std::array{std::pair{-half,0.f},std::pair{-half*.66f,peak*.74f},std::pair{0.f,peak*1.14f},
+            std::pair{half*.66f,peak*.74f},std::pair{half,0.f}});
         return;
     }
-    if (plan.form==RoofForm::Butterfly) {
-        profile(std::array{std::pair{-half,h*.28f},std::pair{0.f,h*.046f},std::pair{half,h*.39f}});
+    if (plan.form==RoofForm::RaisedRidge) {
+        profile(raisedRidge(half,peak));
         return;
     }
     if (plan.form==RoofForm::Mansard) {
@@ -93,24 +117,57 @@ void buildSlopedRoof(Art& a,float w,float d,float h,Finish wall,Color coat,unsig
         for (float z:{-run,run}) end(z,-high,high,high,peak*.81f);
         mesh(wall).quad(at(high,0,-run),at(high,0,run),at(high,peak*.81f,run),
             at(high,peak*.81f,-run),coat,across*std::copysign(1.f,high));
-        plane(at(-high,0,-run),at(-high,0,run),at(high,peak*.81f,run),at(high,peak*.81f,-run));
+        const float extension=.24f/half;
+        const float extra=peak*.405f*extension;
+        const float outer=high*(1.f+extension);
+        const auto l0=at(-outer,-extra,-run),l1=at(-outer,-extra,run);
+        const auto h0=at(outer,peak*.81f+extra,-run),h1=at(outer,peak*.81f+extra,run);
+        plane(l0,l1,h1,h0);
+        fascia(l0,h0,along*-1.f);
+        fascia(l1,h1,along);
+        fascia(l0,l1,across*std::copysign(1.f,-high));
+        fascia(h0,h1,across*std::copysign(1.f,high));
         if (trim) a.beam(WeatheredMetal,at(-high,0,-run),at(-high,0,run),.16f,.12f);
         return;
     }
-    const float ridge=half*plan.offset;
+    const float ridge=half*std::clamp(plan.offset,-.28f,.28f);
     const bool hip=plan.form==RoofForm::Hip;
-    const float spine=hip?run*rf::mix(.29f,.59f,random01(seed+1523u)):run;
+    const float spine=hip?run*.46f:run+.20f;
+    // Extend all hip planes about the same ridge, so the four drip
+    // edges meet exactly. The wall triangles stay on the original parcel.
+    const float extension=.30f/half;
+    const float edgeY=-peak*extension;
+    const float edgeZ=hip?run+(run-spine)*extension:spine;
     for (float side:{-1.f,1.f}) {
         const float x=side*half;
-        plane(at(x,0,-run),at(x,0,run),at(ridge,peak,spine),at(ridge,peak,-spine));
+        const float outer=x+(x-ridge)*extension;
+        const auto rear=at(outer,edgeY,-edgeZ),front=at(outer,edgeY,edgeZ);
+        plane(rear,front,at(ridge,peak,spine),at(ridge,peak,-spine));
+        fascia(rear,front,across*side);
+        const V3 drop{0,.118f,0};
+        if (!silhouette) {
+            mesh(tile).quad(rear-drop,front-drop,at(x,0,run)-drop,at(x,0,-run)-drop,
+                colored(slate,.61f),{0,-1,0});
+            if (!hip) for (float sign:{-1.f,1.f}) {
+                fascia(at(outer,edgeY,sign*edgeZ),at(ridge,peak,sign*spine),along*sign);
+                mesh(tile).quad(at(x,0,sign*edgeZ)-drop,at(x,0,sign*run)-drop,
+                    at(ridge,peak,sign*run)-drop,at(ridge,peak,sign*spine)-drop,colored(slate,.68f),{0,-1,0});
+            }
+        }
         if (trim) a.beam(WeatheredMetal,at(x,-.064f,-run),at(x,-.064f,run),.14f,.12f,colored(slate,.71f));
         const float z=side*run;
-        if (hip) mesh(tile).triangle(at(-half,0,z),at(half,0,z),at(ridge,peak,side*spine),
-            silhouette?colored(coat,.73f):slate,{0,1,0});
-        else end(z,-half,half,ridge,peak);
+        if (hip) {
+            const auto l=at(-half+(-half-ridge)*extension,edgeY,side*edgeZ);
+            const auto r=at(half+(half-ridge)*extension,edgeY,side*edgeZ);
+            mesh(tile).triangle(l,r,at(ridge,peak,side*spine),silhouette?colored(coat,.73f):slate,{0,1,0});
+            fascia(l,r,along*side);
+            if (!silhouette) mesh(tile).quad(l-drop,r-drop,at(half,0,z)-drop,at(-half,0,z)-drop,
+                colored(slate,.61f),{0,-1,0});
+        } else end(z,-half,half,ridge,peak);
     }
-    if (!trim) return;
+    if (silhouette) return;
     a.beam(tile,at(ridge,peak,-spine),at(ridge,peak,spine),.20f,.124f,slate);
+    if (!trim) return;
     const float chimneyX=std::copysign(half*.45f,plan.offset);
     const V3 chimney=at(chimneyX,peak*.65f,-spine*.36f);
     a.cube(wall==SootBrick || wall==CreamBrick || wall==RedBrick?Brick:AnodizedTrim,chimney+V3{0,.47f,0},{.69f,1.85f,.74f},colored(coat,.93f));

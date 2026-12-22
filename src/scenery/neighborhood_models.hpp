@@ -23,7 +23,7 @@ class NeighborhoodModels {
 public:
     explicit NeighborhoodModels(Art& art) : art_(art) {}
 
-    void place(const Parcel& plot,const BuildingDesign& design,unsigned seed,unsigned buildingLod,
+    void place(const Parcel& plot,BuildingDesign& design,unsigned seed,unsigned buildingLod,
                bool wing=false,bool compact=false) {
         const auto form=wing?RoofForm::Shed:design.roof.form;
         const bool across=!wing && design.roof.across;
@@ -49,6 +49,8 @@ public:
             prototype.roof=planRoof(prototype.kind,prototypeWidth,prototypeDepth,seeds[style],false);
             prototype.roof.form=form;
             prototype.roof.across=across;
+            if (form==RoofForm::Gable || form==RoofForm::Hip) prototype.roof.offset=0.f;
+            model.roof=prototype.roof;
             cacheParts(model,prototype,seeds[style],wing,compact,style);
         }
 
@@ -56,6 +58,12 @@ public:
         const float levels=float(wing?1:design.floors);
         const float heightScale=(BuildingDesign::base+design.floorHeight*levels)/
             (BuildingDesign::base+prototypeFloorHeight*levels);
+        // recordBuilding builds the resident silhouette after placement.
+        // Match the exact scaled pitch and shed direction of this prototype.
+        if (!wing && slopedRoof(design.roof)) {
+            design.roof.rise=model.roof.rise*heightScale;
+            design.roof.offset=model.roof.offset;
+        }
         const V3 scale{plot.width/prototypeWidth,heightScale,plot.depth/prototypeDepth};
         const auto transform=objectBasis(plot.center,yaw)*rf::compose({}, {}, scale);
         const auto scaled=[&](V3 p) { return V3{p.x*scale.x,p.y*scale.y,p.z*scale.z}; };
@@ -106,8 +114,30 @@ public:
             }
             const bool localFinish=design.quarter!=Quarter::Unspecified &&
                 ((relief && part.finish==BuildingPlinth) || (!relief && part.finish==PaintedCladding));
-            auto material=art_.buildingMaterial(localFinish?unsigned(quarterFinish(design.quarter)):part.finish);
-            material.albedo=tint(material.albedo,appearance.color);
+            const bool roof=part.finish==SuburbanShingles || part.finish==TerracottaRoof ||
+                part.finish==StandingSeamRoof || part.finish==RoofTile;
+            // Keep the shared meshes but select a roof finish per property.
+            // A painted facade should never tint the stone, tile or metal roof.
+            unsigned finish=localFinish?unsigned(quarterFinish(design.quarter)):part.finish;
+            Color paint=appearance.color;
+            if (roof) {
+                constexpr std::array clay{TerracottaRoof,RoofTile,SuburbanShingles,StandingSeamRoof,
+                    SuburbanShingles,YardCedar,RoofTile,TerracottaRoof};
+                constexpr std::array metal{StandingSeamRoof,CorrugatedMetal,StandingSeamRoof,CopperPanel};
+                const unsigned sample=unsigned(65536.f*random01(seed+72187u));
+                finish=design.kind==BuildingKind::Workshop || form==RoofForm::Shed?
+                    metal[sample%metal.size()]:clay[sample%clay.size()];
+                constexpr std::array tones{Color{.78f,.81f,.87f,1},Color{.68f,.74f,.79f,1},
+                    Color{1.04f,.93f,.81f,1},Color{.92f,.97f,1.f,1},Color{.86f,.77f,.68f,1},
+                    Color{.77f,.84f,.79f,1}};
+                paint=colored(tones[sample/11u%tones.size()],rf::mix(.86f,1.12f,random01(seed+12467u)));
+            }
+            auto material=art_.buildingMaterial(finish);
+            material.albedo=tint(material.albedo,paint);
+            if (roof) {
+                material.projection=gfx::TextureProjection::Triplanar;
+                material.textureScale*=rf::mix(.88f,1.17f,random01(seed+91309u));
+            }
             if (relief && part.finish==BuildingPlinth) material.castShadow=true;
             const bool fixture=material.emissive.r>0.f || material.emissive.g>0.f || material.emissive.b>0.f;
             art_.art.batches.push_back({part.mesh,material,rf::transformPoint(transform,part.center),
@@ -144,6 +174,7 @@ private:
         Mesh vertices;
     };
     struct Model {
+        RoofPlan roof;
         std::vector<Part> parts;
         std::vector<OpaqueFacade> facades;
         std::vector<WorldObstacle> obstacles;

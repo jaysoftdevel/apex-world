@@ -10,7 +10,7 @@ constexpr V3 up{0,1,0},east{1,0,0},north{0,0,1};
 constexpr Color pearl{.93f,.96f,.99f,1},steel{.52f,.61f,.69f,1},ink{.035f,.055f,.095f,1},
     teal{.055f,.91f,.86f,1},gold{1.f,.55f,.13f,1},coral{1.f,.12f,.29f,1},
     ice{.57f,.84f,1.f,1},warm{1.f,.81f,.56f,1},blue{.12f,.38f,.94f,1};
-constexpr int bays=80;
+constexpr int bays=stadium::bays;
 constexpr float tau=6.28318530718f;
 constexpr V3 centre=stadium::origin;
 V3 point(float x,float y,float z) { return centre+V3{x,y,z}; }
@@ -69,33 +69,65 @@ void field(Art& a) {
 // The three seating decks, aisles and fascia share radial divisions with
 // the concourse. The broad bands stay legible from above the ring road.
 void seating(Art& a) {
+    // Build contiguous stepped decks in four-bay chunks. Chairs are paired
+    // faces in the same mesh, with no individual objects or draw calls.
+    constexpr std::array fabric{Color{.04f,.41f,.49f,1},Color{.69f,.12f,.09f,1},blue};
     for (int b=0;b<bays;++b) {
         const float i=float(b),j=i+1.f;
-        for (int tier=0;tier<3;++tier) {
-            const float m=float(tier);
-            const float x=66.f+m*11.4f,z=54.f+m*10.4f,h=1.35f+m*10.6f;
-            const auto inner=ring(i,x,z,h),outer=ring(i,x+9.8f,z+9.5f,h+8.f);
-            const auto finish=tier==1?coral:((b/4)%3==0?blue:ice);
-            a.bucket[Cement].quad(inner,ring(j,x,z,h),ring(j,x+9.8f,z+9.5f,h+8.f),outer,ink,up);
-            for (int row=0;row<12;++row) {
-                const float f=row/12.f;
-                const float height=h+8.f*f;
-                const float aisle=b%3==0?.14f:.018f;
-                const auto seat=[&](float index,float u) {
-                    return ring(index,x+9.8f*u,z+9.5f*u,height+.71f);
-                };
-                a.bucket[White].quad(seat(i+aisle,f),seat(j-.018f,f),seat(j-.018f,f+.057f),
-                    seat(i+aisle,f+.057f),colored(finish,row%2?.78f:1.f),up);
+        const V3 outward=rf::normalized(ring(i+.5f,1,1,0)-centre);
+        const V3 inward=outward*-1.f;
+        unsigned tier=0;
+        for (const auto& deck:stadium::stands) {
+            const auto corner=[&](float sector,float r,float y){
+                return ring(sector,deck.x+stadium::tread*r,deck.z+stadium::tread*r,deck.base+y);
+            };
+            const auto front=corner(i,0,0),end=corner(j,0,0);
+            a.bucket[BoardConcrete].quad(front-up*2.7f,end-up*2.7f,end,front,ink,inward);
+            a.beam(NeutralDiffuser,front-up*.53f,end-up*.53f,.17f,.49f,b%8<3?teal:pearl);
+            a.beam(AnodizedTrim,front+up*.72f,end+up*.72f,.06f,.06f,steel);
+            a.beam(AnodizedTrim,front,front+up*.72f,.06f,.06f,steel);
+            for (int r=0;r<deck.rows;++r) {
+                const float f=float(r),y=f*deck.rise;
+                const V3 l=corner(i,f,y),h=corner(j,f,y),lo=corner(i,f+1,y),hi=corner(j,f+1,y);
+                const V3 left=corner(i,f+.48f,y),right=corner(j,f+.48f,y);
+                const float span=rf::distance(left,right);
+                const V3 side=(right-left)*(1.f/span);
+                const int count=stadium::rowSeats(b,r,span);
+                if (!count) {
+                    if (r==3) {
+                        const V3 mid=(left+right)*.5f;
+                        a.cube(SignHousing,mid+up*1.22f,{span,2.52f,.18f},ink,yaw(inward));
+                        a.beam(WarmDiffuser,left+up*2.56f,right+up*2.56f,.2f,.17f,warm);
+                        a.bucket[Cement].quad(l,h,corner(j,f+5,y),corner(i,f+5,y),steel,up);
+                    }
+                    continue;
+                }
+                a.bucket[Cement].quad(l,h,hi,lo,steel,up);
+                a.bucket[BoardConcrete].quad(lo,hi,hi+up*deck.rise,lo+up*deck.rise,ink,inward);
+                const bool stairs=(b%2)==0;
+                if (stairs) {
+                    const V3 step=lo+up*(deck.rise*.25f)-outward*.18f;
+                    a.cube(Cement,step+side*.65f,{1.27f,deck.rise*.5f,.36f},pearl,yaw(inward));
+                }
+                const auto tint=(r%12==10 || (b%10==0 && r>15))?pearl:fabric[tier];
+                const V3 start=left+side*((span+(stairs?1.27f:0.f)-(count-1)*stadium::seatPitch)*.5f);
+                a.art.stadiumSeats+=unsigned(count);
+                const V3 w=side*.216f,v=outward*.205f,back=up*.435f+outward*.06f;
+                for (int k=0;k<count;++k) {
+                    const V3 p=start+side*(float(k)*stadium::seatPitch)+up*.39f;
+                    const Color c=colored(tint,.79f+.065f*float((k+3*r+b)%4));
+                    a.bucket[White].quad(p-v-w,p-v+w,p+v+w,p+v-w,c,up);
+                    a.bucket[White].quad(p+v-w,p+v+w,p+v+w+back,p+v-w+back,c,inward);
+                }
             }
-            a.beam(NeutralDiffuser,inner-up*.32f,ring(j,x,z,h-.32f),.17f,.44f,
-                b%8<3?teal:pearl);
+            ++tier;
         }
-        if (b%10==9) a.flush(SceneryLayer::Main);
+        if (b%4==3) a.flush(SceneryLayer::StadiumInterior);
     }
     for (auto end:{east,east*-1.f}) {
         for (float side:{-9.f,9.f})
-            a.cube(BridgeSteel,centre+end*88.f+rf::cross(up,end)*side+up*33.f,{.9f,15.f,.9f},ink);
-        panel(a,centre+end*87.f+up*33.f,end*-1.f,"G P   2   -   1   U T D",26.f,8.f,teal);
+            a.cube(BridgeSteel,centre+end*81.f+rf::cross(up,end)*side+up*46.f,{.9f,18.f,.9f},ink);
+        panel(a,centre+end*80.f+up*37.f,end*-1.f,"G P   2   -   1   U T D",26.f,8.f,teal);
     }
     a.flush();
 }
@@ -104,40 +136,43 @@ void bowl(Art& a) {
     for (int b=0;b<bays;++b) {
         const float i=float(b),j=i+1.f;
         const auto n=rf::normalized(ring(i+.5f,1.f,1.f,0)-centre);
-        const auto base=ring(i,99,84,0),next=ring(j,99,84,0);
+        const auto base=ring(i,stadium::shellX,stadium::shellZ,0),next=ring(j,stadium::shellX,stadium::shellZ,0);
         const auto accent=(b/10)%2?teal:coral;
         const auto strip=(b/10)%2?NeonMint:NeonRose;
         const auto ribbon=[&](Finish mat,float x,float z,float low,float high,Color col) {
             a.bucket[mat].quad(ring(i,x,z,low),ring(j,x,z,low),ring(j,x,z,high),ring(i,x,z,high),col,n);
         };
-        ribbon(BoardConcrete,99,84,-1,1.15f,steel);
-        ribbon(ArchitecturalGlass,99,84,1.15f,8.65f,ice);
-        ribbon(PressedSteel,99,84,8.65f,10.4f,steel);
-        ribbon(SpandrelGlass,99,84,10.4f,33.6f,ink);
+        ribbon(BoardConcrete,stadium::shellX,stadium::shellZ,-1,1.15f,steel);
+        ribbon(BoardConcrete,stadium::shellX,stadium::shellZ,1.15f,8.65f,ink);
+        for (float y:{1.65f,2.7f,3.75f,4.8f,5.85f,6.9f,7.95f})
+            a.beam(PressedSteel,ring(i,135.24f,122.24f,y),ring(j,135.24f,122.24f,y),.45f,.48f,steel);
+        ribbon(WarmDiffuser,135.33f,122.33f,8.34f,8.53f,warm);
+        ribbon(PressedSteel,stadium::shellX,stadium::shellZ,8.65f,10.4f,steel);
+        ribbon(SpandrelGlass,stadium::shellX,stadium::shellZ,10.4f,45.6f,ink);
         a.obstacle((base+next)*.5f+up*7.f,{rf::distance(base,next)+.12f,15.f,1.15f},
                    std::atan2(base.z-next.z,next.x-base.x));
-        for (float y:{0.f,8.7f,17.4f,25.9f,33.7f}) {
-            a.beam(AnodizedTrim,ring(i,99.15f,84.15f,y),ring(j,99.15f,84.15f,y),.6f,.37f,steel);
-            if (y>0.f && y<32.f) {
-                ribbon(CurtainGlass,99.3f,84.3f,y+.5f,y+4.8f,steel);
-                ribbon(b%4==0?InteriorWarm:InteriorCool,99.35f,84.35f,y+2.7f,y+3.78f,warm);
-                ribbon(strip,99.6f,84.6f,y+.18f,y+.47f,accent);
+        for (float y:{0.f,10.4f,17.4f,24.4f,31.4f,38.4f,45.7f}) {
+            a.beam(AnodizedTrim,ring(i,135.15f,122.15f,y),ring(j,135.15f,122.15f,y),.6f,.37f,steel);
+            if (y>0.f && y<39.f) {
+                ribbon(CurtainGlass,135.30f,122.30f,y+.5f,y+4.8f,steel);
+                ribbon(b%4==0?InteriorWarm:InteriorCool,135.35f,122.35f,y+2.7f,y+3.78f,warm);
+                ribbon(strip,135.60f,122.60f,y+.18f,y+.47f,accent);
             }
         }
         for (float u:{i,i+.5f}) {
-            a.beam(AnodizedTrim,ring(u,99.47f,84.47f,0),ring(u,99.47f,84.47f,33.6f),.24f,.27f,steel);
+            a.beam(AnodizedTrim,ring(u,135.47f,122.47f,0),ring(u,135.47f,122.47f,45.6f),.24f,.27f,steel);
         }
         // Cross-braced exoskeleton with folded silver fins and recessed light.
         const float lift=3.6f*std::cos(i*tau*4.f/bays);
         const float endLift=3.6f*std::cos(j*tau*4.f/bays);
-        const auto toe=ring(i,101,86,0),shoulder=ring(j,108,93,35.8f+endLift);
+        const auto toe=ring(i,137.00f,124.00f,0),shoulder=ring(j,141.00f,128.00f,47.8f+endLift);
         a.beam(BridgeSteel,toe,shoulder,1.06f,.9f,pearl);
-        a.beam(AnodizedTrim,ring(j,101,86,8.4f),ring(i,108,93,35.8f+lift),.56f,.5f,steel);
-        a.beam(strip,ring(i,103,88,10),ring(j,109,94,35.8f+endLift),.18f,.18f,accent);
+        a.beam(AnodizedTrim,ring(j,137.00f,124.00f,8.4f),ring(i,141.00f,128.00f,47.8f+lift),.56f,.5f,steel);
+        a.beam(strip,ring(i,139.00f,126.00f,10),ring(j,142.00f,129.00f,47.8f+endLift),.18f,.18f,accent);
         a.obstacle(toe+up*2.f,{1.44f,5.f,1.44f});
-        const auto cap=ring(i,113,98,37.5f+lift),end=ring(j,113,98,37.5f+endLift);
-        const auto rim=ring(i,75,60,42.7f+lift*.26f),rimEnd=ring(j,75,60,42.7f+endLift*.26f);
-        const auto peak=ring(i+.5f,94.f,79.f,42.2f+.31f*(lift+endLift));
+        const auto cap=ring(i,143.00f,130.00f,49.5f+lift),end=ring(j,143.00f,130.00f,49.5f+endLift);
+        const auto rim=ring(i,75,60,54.7f+lift*.26f),rimEnd=ring(j,75,60,54.7f+endLift*.26f);
+        const auto peak=ring(i+.5f,109.00f,95.00f,54.2f+.31f*(lift+endLift));
         for (auto [l,r]:std::array{std::pair{cap,end},std::pair{end,rimEnd},std::pair{rimEnd,rim},std::pair{rim,cap}}) {
             a.bucket[CanopyFabric].triangle(l,r,peak,b%2?pearl:ice,up);
             a.beam(AnodizedTrim,l+up*.055f,peak+up*.055f,.14f,.16f,pearl);
@@ -157,16 +192,16 @@ void bowl(Art& a) {
             a.beam(strip,edge+out*.24f-up*.42f,toe+out*.24f,.15f,.14f,pearl);
         }
         a.beam(NeutralDiffuser,rim,rimEnd,.74f,.66f,pearl);
-        a.beam(BridgeSteel,ring(i,99,84,30),rim,.41f,.45f,steel);
-        a.beam(BridgeSteel,ring(i,99,84,31.2f),cap,.46f,.47f,pearl);
+        a.beam(BridgeSteel,ring(i,stadium::shellX,stadium::shellZ,42),rim,.41f,.45f,steel);
+        a.beam(BridgeSteel,ring(i,stadium::shellX,stadium::shellZ,43.2f),cap,.46f,.47f,pearl);
         if (b%5==0) {
-            const auto tip=ring(i,108,93,52+lift);
-            a.beam(BridgeSteel,ring(i,99,84,24),tip,.88f,.88f,steel);
+            const auto tip=ring(i,141.00f,128.00f,64+lift);
+            a.beam(BridgeSteel,ring(i,stadium::shellX,stadium::shellZ,37),tip,.88f,.88f,steel);
             a.beam(Galvanized,tip,rim,.16f,.16f);
-            a.beam(Galvanized,tip,ring(i+2,112,97,37.6f+endLift),.14f,.14f);
+            a.beam(Galvanized,tip,ring(i+2,145.00f,132.00f,49.6f+endLift),.14f,.14f);
             a.cube(NeutralDiffuser,tip,{.43f,.51f,.43f},coral);
-            const auto light=ring(i,110,95,31.f);
-            wash(a,light,ring(i,109,94,.1f),rf::cross(up,n)*2.1f,23400.f,51.f,.86f,accent);
+            const auto light=ring(i,143.00f,130.00f,43.f);
+            wash(a,light,ring(i,142.00f,129.00f,.1f),rf::cross(up,n)*2.1f,31600.f,65.f,.86f,accent);
         }
         if (b%10==9) a.flush(SceneryLayer::Ridge);
     }
@@ -177,15 +212,15 @@ void bowl(Art& a) {
 void floodlights(Art& a) {
     for (int b=0;b<bays;b+=10) {
         const float i=float(b)+5.f;
-        const auto tower=ring(i,94,79,63);
+        const auto tower=ring(i,109.00f,95.00f,76);
         const auto normal=rf::normalized(centre+up*63.f-tower),right=rf::cross(up,normal);
         const auto target=ring(i,35,22,.15f);
         const auto aim=rf::normalized(target-tower);
         const auto pitch=rf::normalized(rf::cross(aim,right));
         for (float d:{-3.f,3.f}) {
             const auto head=tower+right*d;
-            a.beam(BridgeSteel,ring(i,102,87,28)+right*d,head,1.06f,1.18f,steel);
-            a.beam(BridgeSteel,head,ring(i,102,87,28)-right*d,.39f,.39f,pearl);
+            a.beam(BridgeSteel,ring(i,138.00f,125.00f,40)+right*d,head,1.06f,1.18f,steel);
+            a.beam(BridgeSteel,head,ring(i,138.00f,125.00f,40)-right*d,.39f,.39f,pearl);
         }
         for (float row:{-1.f,0.f,1.f}) {
             const auto c=tower+pitch*(row*1.35f);
@@ -197,7 +232,7 @@ void floodlights(Art& a) {
             }
         }
         a.beam(NeutralDiffuser,tower-right*7.9f-aim*1.07f,tower+right*7.9f-aim*1.07f,.54f,.72f,ice);
-        wash(a,tower+aim*1.1f,target,right*6.f,286000.f,123.f,.64f,pearl);
+        wash(a,tower+aim*1.1f,target,right*6.f,375000.f,155.f,.64f,pearl);
     }
     a.flush(SceneryLayer::Ridge);
 }
@@ -208,7 +243,7 @@ void entries(Art& a) {
     for (int k=0;k<4;++k) {
         const auto face=std::array{north,east,V3{0,0,-1},V3{-1,0,0}}[k];
         const auto along=rf::cross(up,face);
-        const auto foot=centre+face*(k%2?100.f:85.f);
+        const auto foot=centre+face*(k%2?136.f:123.f);
         const auto at=[&](float x,float y,float z){return foot+along*x+up*y+face*z;};
         const auto angle=yaw(face);
         const auto accent=k%2?coral:teal;
@@ -243,7 +278,14 @@ void entries(Art& a) {
             if (j==3) continue;
             x+=3.f;
             const auto gate=at(x,2.2f,2.2f);
-            a.cube(DisplayGlass,gate,{5.8f,4.4f,.22f},ice,angle);
+            a.cube(PressedSteel,gate,{5.8f,4.4f,.22f},ink,angle);
+            for (int rib=-8;rib<=8;++rib)
+                a.cube(AnodizedTrim,gate+along*(float(rib)*.32f)+face*.12f,{.048f,4.35f,.08f},steel,angle);
+            for (float dx:{-2.1f,-.7f,.7f,2.1f}) {
+                const auto validator=gate+along*dx+face*1.44f-up*1.62f;
+                a.cube(PressedSteel,validator,{.29f,1.16f,1.51f},steel,angle);
+                a.cube(NeonMint,validator+up*.59f,{.24f,.06f,.45f},teal,angle);
+            }
             a.obstacle(gate,{5.8f,4.4f,.22f},angle);
             for (float dx:{-2.85f,-1.43f,0.f,1.43f,2.85f})
                 a.cube(AnodizedTrim,gate+along*dx+face*.15f,{.11f,4.38f,.12f},pearl,angle);
@@ -298,54 +340,61 @@ void parked(Art& a,V3 p,unsigned seed) {
     a.obstacle(p+up*h*.5f,{1.94f,h,4.52f});
 }
 
-void parking(Art& a) {
-    // Two-sided rows, continuous through aisles and a pair of clear entry
-    // lanes. Slot positions stay deterministic across streaming rebuilds.
-    const auto mark=[&](float x,float z,float w,float d,Color c) {
-        const auto p=point(x,.043f,z),u=east*(w*.5f),v=north*(d*.5f);
+void parkingGate(Art& a,V3 foot,V3 arrival,std::string_view name,Color band) {
+    const auto face=arrival*-1.f,along=rf::cross(up,face);
+    const auto angle=yaw(face);
+    const auto at=[&](float x,float y,float z){return foot+along*x+up*y+face*z;};
+    ++a.art.stadiumParkingGates;
+    for (float side:{-1.f,1.f}) {
+        const auto island=at(side*6.86f,.14f,0);
+        a.cube(HonedConcrete,island,{1.9f,.28f,6.f},pearl,angle);
+        const auto post=at(side*6.86f,2.88f,0);
+        a.cube(PressedSteel,post,{.64f,5.75f,.85f},ink,angle);
+        a.obstacle(post,{1.84f,5.76f,5.85f},angle);
+        a.cube(AnodizedTrim,at(side*6.86f,1.08f,1.65f),{1.72f,1.82f,1.82f},steel,angle);
+        a.cube(SignHousing,at(side*6.86f,2.38f,1.65f),{1.76f,.86f,1.86f},ink,angle);
+        a.cube(PressedSteel,at(side*6.86f,2.92f,1.65f),{2.04f,.22f,2.17f},pearl,angle);
+        // Booms are raised on both sides. A full two-lane throat stays open.
+        for (int j=0;j<9;++j)
+            a.cube(j%2?White:PressedSteel,at(side*5.91f,1.18f+.45f*j,2.14f),
+                   {.17f,.45f,.13f},j%2?pearl:coral,angle);
+        a.cube(NeonMint,at(side*3.f,5.24f,.27f),{.97f,.15f,.23f},teal,angle);
+        a.cube(NeutralDiffuser,at(side*3.f,5.35f,-.2f),{1.68f,.13f,.46f},pearl,angle);
+    }
+    a.cube(BridgeSteel,at(0,5.68f,0),{15.8f,.48f,1.15f},steel,angle);
+    panel(a,at(0,6.51f,.46f),face,name,13.7f,1.94f,band);
+    panel(a,at(0,6.51f,-.46f),arrival,"EXIT",13.7f,1.94f,teal);
+    wash(a,at(0,5.29f,0),at(0,.15f,1),along*3.1f,6900.f,22.f,1.24f,warm);
+    a.flush();
+}
+
+void parking(Art& a,const CityLayout& city) {
+    const auto mark=[&](V3 p,float w,float d,Color c) {
+        const auto u=east*(w*.5f),v=north*(d*.5f);
+        p.y+=.043f;
         a.bucket[RoadPaint].quad(p-u-v,p-u+v,p+u+v,p+u-v,c,up);
     };
-    unsigned serial=0;
-    const auto row=[&](float x0,float z,int spaces) {
-        constexpr float pitch=2.84f;
+    const auto row=[&](V3 start,int spaces) {
+        if (spaces<=0) return;
+        constexpr float pitch=2.65f;
         const float span=spaces*pitch;
-        mark(x0+span*.5f,z,span,.17f,pearl);
+        mark(start+east*(span*.5f),span,.13f,pearl);
         for (int i=0;i<=spaces;++i) {
-            const float x=x0+pitch*float(i);
-            mark(x,z,.123f,10.64f,pearl);
+            const auto corner=start+east*(pitch*float(i));
+            mark(corner,.108f,10.48f,pearl);
             if (i==spaces) continue;
             for (float dir:{-1.f,1.f}) {
-                ++serial;
+                const auto serial=++a.art.stadiumParkingSpaces;
                 const auto seed=(serial*2654435761u)^(serial<<15u);
-                const auto slot=point(x+pitch*.5f,.024f,z+dir*2.73f);
-                if (random01(seed)>.69f) parked(a,slot,seed);
+                const auto slot=corner+V3{pitch*.5f,.024f,dir*2.7f};
+                if (random01(seed)>.967f) parked(a,slot,seed);
                 else if (i%6==0)
                     a.cube(Cement,slot-north*(dir*2.16f)+up*.09f,{1.66f,.18f,.18f},steel);
             }
         }
-        a.flush(SceneryLayer::Infrastructure);
     };
-    for (int i=0;i<5;++i) {
-        const float z=-202.f+17.6f*i;
-        row(-50,z,22);
-        row(38,z,16);
-        if (i>2) row(-80,z,7);
-    }
-    for (float z:{127.f,144.5f}) {
-        row(-101,z,26);
-        row(-4,z,21);
-    }
-    // Keep the P4 driveway open between rows, including its light standards.
-    for (float z:{-49.f,-32.f,-15.f,9.f,26.f,43.f}) row(-145.f,z,7);
-    for (int i=0;i<3;++i) row(119.f,-52.f+17.6f*i,4);
-    for (int i=0;i<24;++i) {
-        mark(26,-209.f+float(i)*4.f,.16f,1.64f,gold);
-        mark(-14.f,114.f+float(i)*1.6f,.16f,.82f,gold);
-    }
-    for (int i=0;i<12;++i) mark(14.f+2.f*i,-118,1.f,4.5f,pearl);
-    a.flush();
-    const auto lamp=[&](float x,float z,V3 approach,std::string_view zone,Color band) {
-        const auto pos=point(x,0,z),top=pos+up*12.f;
+    const auto lamp=[&](V3 pos,V3 approach,std::string_view zone,Color band) {
+        const auto top=pos+up*12.f;
         a.cube(BoardConcrete,pos+up*.54f,{.93f,1.08f,.93f},steel);
         a.cube(BridgeSteel,pos+up*6.f,{.23f,12,.23f},ink);
         a.obstacle(pos+up*5.96f,{.85f,12,.85f});
@@ -359,12 +408,40 @@ void parking(Art& a) {
         }
         wash(a,top-up*.26f,pos,east*1.78f,14500.f,38.f,1.23f,ice);
     };
-    for (float z:{-202.f,-166.8f,-131.6f}) for (float x:{-53.f,14.4f,36.f,85.6f})
-        lamp(x,z,north*-1.f,"P1",teal);
-    for (float x:{-105.f,-24.f,-6.f,59.f}) lamp(x,127.f,north,"P3",teal);
-    for (float z:{-49.f,-15.f,43.f}) lamp(-149.f,z,east*-1.f,"P4",coral);
-    for (float z:{-52.f,-17.f}) lamp(133.f,z,east,"P2",coral);
-    a.flush();
+    constexpr std::array names{"P1  SOUTH","P2  WEST","P3  NORTH","P4  DROP OFF","P5  BLUE",
+        "P6  CLUB","P7  GOLD","P8  NORTH","P9  EAST","P10  SOUTH"};
+    constexpr std::array zones{"P1","P2","P3","P4","P5","P6","P7","P8","P9","P10"};
+    constexpr std::array<unsigned,10> pads{2,4,3,5,7,8,9,10,11,12};
+    for (unsigned k=0;k<stadium::drives.size();++k) {
+        const auto& road=stadium::drives[k];
+        const auto& lot=stadium::lots[pads[k]];
+        const float x=(road.x0+road.x1)*.5f;
+        const Color band=k%2?coral:teal;
+        if (k==1 || k==3) {
+            const float z=(road.z0+road.z1)*.5f;
+            const float gx=k==1?road.x0+5.f:road.x1-12.f;
+            parkingGate(a,{gx,city.elevation(gx,z),z},east*(k==1?-1.f:1.f),names[k],band);
+            continue;
+        }
+        const float dir=road.z0<lot.z0?1.f:-1.f;
+        const float entry=dir>0.f?lot.z0:lot.z1;
+        const float depth=k==0?71.f:k==2?35.f:lot.z1-lot.z0;
+        parkingGate(a,{x,lot.level,entry+dir*4.f},north*dir,names[k],band);
+        for (float d=9.f;d<depth-6.f;d+=4.f)
+            mark({x,lot.level,entry+dir*d},.14f,1.82f,gold);
+        // 5.24 m stalls, at least 7 m cross aisles. Both arms have a
+        // return lane at the far end, including the two short main lots.
+        int line=0;
+        for (float d=19.f;d<depth-12.5f;d+=17.6f,++line) {
+            const float z=entry+d*dir;
+            const int left=int((x-9.f-lot.x0-8.f)/2.65f),right=int((lot.x1-8.f-x-9.f)/2.65f);
+            row({x-9.f-float(left)*2.65f,lot.level,z},left);
+            row({x+9.f,lot.level,z},right);
+            if (line%2==0) for (float side:{-1.f,1.f})
+                lamp({x+side*8.15f,lot.level,z},north*-dir,zones[k],band);
+            a.flush(SceneryLayer::Infrastructure);
+        }
+    }
 }
 
 void directions(Art& a,const CityLayout& city) {
@@ -400,7 +477,7 @@ void glassportStadium(Art& art,const CityLayout& city) {
     bowl(art);
     entries(art);
     floodlights(art);
-    parking(art);
+    parking(art,city);
     directions(art,city);
 }
 

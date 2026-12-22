@@ -19,6 +19,10 @@ inline float concreteWeatherField(V3 p,float scale,uint32_t seed) {
 // All motorway faces share one aggregate. Use the same color, normal and
 // roughness chain at the same physical size, even on a sloped or curved wall.
 inline gfx::Material highwayCastFinish(gfx::Material cast) {
+    // The driving surface is a non-casting road finish. The single deck
+    // underside faces down, so the sunlight pass must see its reverse face.
+    cast.castShadow=true;
+    cast.doubleSided=true;
     cast.projection=gfx::TextureProjection::WeatheredUV;
     cast.textureScale=1.f;
     cast.albedo={.91f,.93f,.96f,1.f};

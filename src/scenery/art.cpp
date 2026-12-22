@@ -537,6 +537,9 @@ void Art::finishBuildingLods() {
 
 gfx::Material Art::buildingMaterial(unsigned slot) const {
     auto material=finish[slot];
+    // Opaque curtain-wall panels close the shell. Transparent display
+    // windows and the optical glass layers retain their transmission.
+    if (slot==Glass && material.alphaMode==gfx::AlphaMode::Opaque) material.castShadow=true;
     if (material.albedoTexture.value || material.alphaMode!=gfx::AlphaMode::Opaque || material.glassIOR>0.f ||
         material.emissive.r>0.f || material.emissive.g>0.f || material.emissive.b>0.f) return material;
     const auto& finishMaps=finish[material.metallic>.30f?PressedSteel:LimeRender];

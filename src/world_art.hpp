@@ -18,7 +18,7 @@ namespace scene_detail { struct StreamBranch; }
 
 enum class SceneryLayer {
     Main, SurfaceDetail, Clutter, ArchitectureDetail, CloseDetail, Advertising, VegetationDetail, Billboard, PublicSpace,
-    Buildings, Skyline, Infrastructure, Ridge
+    Buildings, Skyline, Infrastructure, Ridge, StadiumInterior
 };
 enum class ReflectiveSurface { None, StreetFilm, Asphalt, Pools, Waterway };
 enum class RoadsideLod { None, Mast, Bench, Bin, Count };
@@ -117,7 +117,7 @@ struct RoadsideSignArt {
 struct StaticNode {
     V3 center, halfExtent;
     unsigned begin, end, left{}, right{};
-    bool casts:1{}, reflects:1{}, hasBuildings:1{}, hasRidge:1{};
+    bool casts:1{}, reflects:1{}, hasBuildings:1{}, hasRidge:1{}, hasStructure:1{};
     std::uint8_t distantMask{}; // One bit per batch in each eight-entry leaf.
 };
 struct MapBuildingWing {
@@ -242,6 +242,7 @@ struct WorldArt {
     std::vector<gfx::Light> airportSpots;
     unsigned airportGuideSigns{};
     unsigned parkingEntrySigns{},buildingEntryLights{};
+    unsigned stadiumSeats{},stadiumParkingSpaces{},stadiumParkingGates{};
     std::array<std::array<std::vector<MetroMeshPart>,2>,2> metroCars;
     unsigned metroStations{},metroPiers{};
     std::vector<MetroAccess> metroAccess;

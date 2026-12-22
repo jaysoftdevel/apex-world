@@ -27,7 +27,7 @@ namespace relay::scenery {
 Parcels cityBlocks(Art& a,const CityLayout& city) {
     Parcels lots;
     const auto reserve=[&](stadium::Pad site) {
-        lots.insert({{(site.x0+site.x1)*.5f,stadium::origin.y,(site.z0+site.z1)*.5f},
+        lots.insert({{(site.x0+site.x1)*.5f,site.level,(site.z0+site.z1)*.5f},
             {0,0,1},{1,0,0},site.x1-site.x0+6.f,site.z1-site.z0+6.f});
     };
     for (auto pad:stadium::lots) reserve(pad);
@@ -1023,7 +1023,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
             design.character=BuildingCharacter::Terrace;
             design.roof.form=villa?(seed%3u?RoofForm::Terrace:RoofForm::Flat):
                 std::array{RoofForm::Flat,RoofForm::Shed,RoofForm::Terrace,
-                RoofForm::Butterfly,RoofForm::Flat}[seed/271u%5u];
+                RoofForm::RaisedRidge,RoofForm::Flat}[seed/271u%5u];
         }
         elevations.assign(design,seed,false);
         // Share compact roof and wall meshes across suburban blocks and stream

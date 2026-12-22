@@ -16,7 +16,7 @@ constexpr Quarter quarterAt(V3 p) {
 constexpr Finish quarterFinish(Quarter q) {
     return std::array{NorthEnamel,EastBasalt,SouthClay,WestAlloy,PaintedCladding}[unsigned(q)];
 }
-enum class RoofForm { Flat, Terrace, Gable, Hip, Shed, Sawtooth, Saltbox, Gambrel, Butterfly, Mansard, Count };
+enum class RoofForm { Flat, Terrace, Gable, Hip, Shed, Sawtooth, Saltbox, Gambrel, RaisedRidge, Mansard, Count };
 static_assert(std::tuple_size_v<decltype(WorldArt::buildingRoofForms)> == static_cast<unsigned>(RoofForm::Count));
 
 struct RoofPlan {

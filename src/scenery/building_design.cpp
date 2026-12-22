@@ -31,7 +31,7 @@ void ElevationPlan::assign(BuildingDesign& design,unsigned seed,bool urban,bool 
         const bool periodRoof=design.roof.form==RoofForm::Mansard;
         const float chance=design.character==BuildingCharacter::Foundry?.44f:
             design.character==BuildingCharacter::Terrace?.23f:urban?.075f:.20f;
-        const bool old=periodRoof || (design.roof.form!=RoofForm::Butterfly &&
+        const bool old=periodRoof || (design.roof.form!=RoofForm::RaisedRidge &&
             random01(identity+413u)<chance);
         design.family=old?Skin::Historic:Skin::Modern;
     }
@@ -41,7 +41,7 @@ bool modernFacade(const BuildingDesign& design,unsigned seed) {
     if (design.family==FacadeFamily::Historic) return false;
     if (design.largeWindows() || design.family==FacadeFamily::Modern) return true;
     switch (design.roof.form) {
-    case RoofForm::Butterfly: return true;
+    case RoofForm::RaisedRidge: return true;
     case RoofForm::Saltbox:
     case RoofForm::Gambrel:
     case RoofForm::Mansard: return false;
@@ -152,17 +152,19 @@ RoofPlan planRoof(BuildingKind kind,float w,float d,unsigned seed,bool rural) {
             RoofForm::Hip,rural?RoofForm::Gable:RoofForm::Terrace}[style];
         if (subtype<2u) form=RoofForm::Saltbox;
         else if (subtype<4u) form=RoofForm::Gambrel;
-        else if (!rural && subtype==4u) form=RoofForm::Butterfly;
+        else if (!rural && subtype==4u) form=RoofForm::RaisedRidge;
         break;
     case BuildingKind::Rowhouse:
         form=std::array{RoofForm::Gable,RoofForm::Hip,RoofForm::Shed,RoofForm::Terrace,
             RoofForm::Flat,RoofForm::Terrace}[style];
         if (subtype<3u) form=RoofForm::Mansard;
-        else if (subtype==3u) form=RoofForm::Butterfly;
+        else if (subtype==3u) form=RoofForm::RaisedRidge;
         break;
     case BuildingKind::Workshop:
-        form=std::array{RoofForm::Sawtooth,RoofForm::Shed,RoofForm::Shed,RoofForm::Gable,
-            rural?RoofForm::Gable:RoofForm::Flat,RoofForm::Sawtooth}[style];
+        form=rural?std::array{RoofForm::Gable,RoofForm::Hip,RoofForm::Shed,
+            RoofForm::Gable,RoofForm::Gambrel,RoofForm::RaisedRidge}[style]:
+            std::array{RoofForm::Sawtooth,RoofForm::Shed,RoofForm::Shed,RoofForm::Gable,
+            RoofForm::Flat,RoofForm::Sawtooth}[style];
         break;
     case BuildingKind::Tower:
         form=RoofForm::Flat;
@@ -171,8 +173,16 @@ RoofPlan planRoof(BuildingKind kind,float w,float d,unsigned seed,bool rural) {
         form=style<4u?RoofForm::Terrace:RoofForm::Flat;
         break;
     }
-    return {form,form!=RoofForm::Mansard && seed/773u%2u==0u,std::min(w,d)*rf::mix(.15f,.29f,random01(seed+1229u)),
-        (random01(seed+3571u)-.5f)*.38f};
+    // On long cottages run the ridge along the long axis. Keep the two
+    // gable ends centred, with a shallower pitch on low outbuildings.
+    const bool across=form!=RoofForm::Mansard &&
+        ((rural || kind==BuildingKind::House) && std::abs(w-d)>1.4f?w>d:seed/773u%2u==0u);
+    const float span=across?d:w;
+    const bool lowRise=rural || kind==BuildingKind::House || kind==BuildingKind::Rowhouse;
+    const float rise=lowRise?std::clamp(span*rf::mix(.177f,.273f,random01(seed+1229u)),1.12f,3.55f):
+        std::min(w,d)*rf::mix(.15f,.29f,random01(seed+1229u));
+    return {form,across,rise,form==RoofForm::Hip || form==RoofForm::Gable?
+        0.f:(random01(seed+3571u)-.5f)*.38f};
 }
 
 bool slopedRoof(const RoofPlan& plan) {
