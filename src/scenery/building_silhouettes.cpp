@@ -235,13 +235,17 @@ std::vector<unsigned char> makeSkylineColorMap() {
         const int u=x%cell,v=y%cell;
         const unsigned room=unsigned(y/cell*skylineWindowCells+x/cell);
         const unsigned level=room/skylineWindowCells;
+        // Unwindowed silhouettes, including the port sheds, sample UV (0,0).
+        // Leave the same four wrapped cells as the emission mask neutral
+        // white so neither jamb shading nor glass obscures their vertex tint.
+        const unsigned bay=room%skylineWindowCells;
+        if ((level==0 || level==skylineWindowCells-1) && (bay==0 || bay==skylineWindowCells-1)) continue;
         const float relief=random01(room+617u);
         const float coating=random01(level*17u+(room%skylineWindowCells)/3u+1473u);
         const float glass=windowShape((float(u)+.5f)/float(cell),(float(v)+.5f)/float(cell),room);
         // Encode recessed heads and a narrow mullion directly in the
         // resident texture. Mip filtering integrates them at a distance.
         const bool curtain=room%skylineWindowCells<skylineWindowCells/2;
-        const unsigned bay=room%skylineWindowCells;
         const bool service=level%11u==5u;
         const float sill=v==0?.58f:v==cell-1?.84f:1.f;
         const float jamb=(u==0 && bay%4u==0u)?.69f:1.f;
@@ -269,7 +273,7 @@ void addBuildingSilhouette(Art& a,const Parcel& plot,const BuildingDesign& desig
     const float w=plot.width,d=plot.depth;
     const bool tower=!wing && design.kind==BuildingKind::Tower;
     const bool midrise=!wing && infillMidrise(design);
-    const InfillEnvelope block(design,appearance.seed,w,d);
+    const InfillEnvelope block(design,infillStyle(design,appearance.seed),w,d);
     const float h=midrise?block.shoulder:wing?BuildingDesign::base+design.floorHeight*rf::mix(.71f,.91f,random01(seed+4723u)):
         tower?BuildingDesign::base+design.floorHeight*float(towerPodium(design,seed)):design.height();
     const bool glazed=!wing && design.family==FacadeFamily::Glass;

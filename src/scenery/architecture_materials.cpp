@@ -11,12 +11,12 @@ namespace relay::scenery {
 void architectureFinishes(Art& a,const std::filesystem::path& assets) {
     const auto brick=scannedFinish(a,assets/"scans"/"masonry","arm.jpg");
     a.material(Brick,{.89f,.85f,.81f,1},1.f);
-    bindFinish(a,Brick,brick,2.f,.66f,{39.f,.093f,.105f,.18f});
+    bindFinish(a,Brick,brick,2.f,.72f,{39.f,.074f,.09f,.19f});
     a.finish[Brick].macroVariation=.49f;
 
     const auto concrete=scannedFinish(a,assets/"scans"/"concrete");
     a.material(Cement,{.68f,.667f,.647f,1},1.f);
-    bindFinish(a,Cement,concrete,2.8f,.54f,{38.f,.10f,.12f,.19f});
+    bindFinish(a,Cement,concrete,2.8f,.50f,{38.f,.084f,.10f,.18f});
     a.finish[Cement].macroVariation=.52f;
     auto& apron=a.finish[CircuitApron];
     apron=a.finish[Cement];
@@ -35,7 +35,7 @@ void architectureFinishes(Art& a,const std::filesystem::path& assets) {
     const auto maps=preparedFinishes(a,assets/"materials",standard);
 
     a.material(Stucco,{.79f,.762f,.716f,1},.97f);
-    bindFinish(a,Stucco,maps[Plaster].surface,2.40f,.53f,{48.f,.18f,.22f,.23f});
+    bindFinish(a,Stucco,maps[Plaster].surface,2.40f,.46f,{48.f,.122f,.164f,.20f});
     a.finish[Stucco].macroVariation=.40f;
 
     a.material(Siding,{.75f,.73f,.70f,1},.91f);
@@ -52,7 +52,7 @@ void architectureFinishes(Art& a,const std::filesystem::path& assets) {
     bindFinish(a,CorrugatedMetal,maps[MetalSheet].surface,3.65f,.69f,{31.f,.12f,.12f,.24f});
     a.finish[CorrugatedMetal].metallic=.68f;
     a.finish[CorrugatedMetal].macroVariation=.34f;
-    a.finish[CorrugatedMetal].clearcoat=.06f;
+    a.finish[CorrugatedMetal].clearcoat=.095f;
     a.finish[CorrugatedMetal].clearcoatRoughness=.36f;
 
     a.material(RoofTile,{.52f,.49f,.48f,1},.95f);
@@ -68,7 +68,7 @@ void architectureFinishes(Art& a,const std::filesystem::path& assets) {
         bindFinish(a,slot,maps[Glazing].surface,curtain?3.2f:2.55f,curtain?.024f:.041f);
         auto& pane=a.finish[slot];
         pane.clearcoatRoughness=std::max(pane.clearcoatRoughness,curtain?.123f:.100f);
-        pane.occlusionStrength=.30f;
+        pane.occlusionStrength=.25f;
     }
 
     a.material(Timber,{.55f,.48f,.39f,1},.91f);
@@ -85,8 +85,8 @@ void architectureFinishes(Art& a,const std::filesystem::path& assets) {
         bindFinish(a,slot,maps[Leaf].surface,1.12f,.34f);
         a.finish[slot].macroVariation=.41f;
         a.finish[slot].sheen=.09f;
-        a.finish[slot].diffuseWrap=.32f;
-        a.finish[slot].subsurface=.19f;
+        a.finish[slot].diffuseWrap=.27f;
+        a.finish[slot].subsurface=.235f;
         a.finish[slot].subsurfaceRadius=.022f;
         a.finish[slot].subsurfaceColor={.46f,.65f,.24f,1};
     }
@@ -141,7 +141,7 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
     std::array<FinishTexture,variants.size()> surfaceTextures{};
     for (std::size_t i=0;i<variants.size();++i) {
         const auto& v=variants[i];
-        const bool glass=v.finish==SatinGlass || v.finish==SpandrelGlass;
+        const bool glass=v.finish==SatinGlass || v.finish==SpandrelGlass || v.finish==SilkSpandrel;
         surfaceTextures[i]={v.name,false,32,!glass};
     }
     const auto surfaces=preparedFinishes(a,root,surfaceTextures);
@@ -152,13 +152,15 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
         surfaces[i].surface.bind(finish);
         finish.surface=gfx::SurfaceKind::Textured;
         if (v.scale>0.f) finish.textureScale=v.scale;
-        if (v.finish==SatinGlass || v.finish==SpandrelGlass || !finish.normalTexture.value ||
+        if (v.finish==SatinGlass || v.finish==SpandrelGlass || v.finish==SilkSpandrel || !finish.normalTexture.value ||
             finish.alphaMode!=gfx::AlphaMode::Opaque) continue;
         // Baked material maps define the main relief. Keep the extra grain
         // shallow enough to preserve grout, timber grain and metal profiling.
         if (finish.detail.cellsPerMetre>0.f) {
-            finish.detail.color*=1.13f;
-            finish.detail.roughness*=1.20f;
+            const bool coated=finish.metallic>.45f || finish.clearcoat>.12f;
+            finish.detail.color*=coated?.60f:.84f;
+            finish.detail.relief*=coated?.65f:.92f;
+            finish.detail.roughness*=coated?.90f:1.08f;
         } else {
             finish.detail={34.f,.073f,.062f,.136f};
         }
@@ -198,7 +200,9 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
     girder.projection=gfx::TextureProjection::UV;
     girder.albedo={.86f,.91f,.93f,1};
     girder.metallic=.63f;
-    girder.roughness=.95f;
+    girder.roughness=.81f;
+    girder.clearcoat=.14f;
+    girder.clearcoatRoughness=.36f;
     girder.normalScale=.49f;
     girder.wetness=.28f;
     auto& tide=a.finish[TidalGranite];
@@ -206,7 +210,8 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
     tide.albedo={.84f,.87f,.88f,1};
     tide.normalScale=.81f;
     tide.occlusionStrength=.88f;
-    tide.wetness=.37f;
+    tide.wetness=.47f;
+    tide.clearcoatRoughness=.48f;
     tide.wetnessVariation=.81f;
     auto& ceramic=a.finish[StorefrontCeramic];
     ceramic.projection=gfx::TextureProjection::Triplanar;
@@ -262,10 +267,10 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
     a.finish[BlueBrick].clearcoatRoughness=.39f;
     a.finish[BattenCladding].metallic=0.f;
     a.finish[PressedSteel].metallic=.73f;
-    a.finish[OxidizedZinc].metallic=.62f;
+    a.finish[OxidizedZinc].metallic=.48f;
     a.finish[OxidizedZinc].roughness=.92f;
     a.finish[CopperPanel].metallic=.68f;
-    a.finish[CopperPanel].roughness=.86f;
+    a.finish[CopperPanel].roughness=.78f;
     a.finish[TerracottaRoof].metallic=0.f;
     a.finish[StandingSeamRoof].metallic=.72f;
     a.finish[StandingSeamRoof].roughness=.76f;

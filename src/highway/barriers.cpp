@@ -196,7 +196,7 @@ void Highway::buildWalls() {
                 return true;
             };
             if (open(target)) continue;
-            for (float move=10.f;move<spacing*.31f;move+=10.f)
+            for (float move=10.f;move<spacing*.47f;move+=10.f)
                 if (open(target+move) || open(target-move)) break;
         }
 

@@ -1,4 +1,5 @@
-#include "northstar.hpp"
+#include "city/southern_ridge.hpp"
+#include "northstar_entry.hpp"
 #include "open_world.hpp"
 
 #include <algorithm>
@@ -86,6 +87,20 @@ OpenWorld::OpenWorld() {
     for (unsigned i=0;i<CityLayout::originalFuelCount;++i) waypoints_[firstFuel+i]=fuelWaypoint(fuels[i]);
     for (std::size_t i=0;i<tracks_.size();++i) {
         const auto& course=tracks_[i];
+        if (northstarRace(course.venue())) {
+            // Public, two-way frontage. Keep the meetup rings off the racing
+            // surface and away from the gate junction and both approach bends.
+            constexpr std::array offsets{256.f,196.f,136.f,10.f,-50.f,-110.f,-170.f};
+            static_assert(offsets.size()==unsigned(Venue::NorthstarEndurance)-unsigned(Venue::NorthstarOval)+1);
+            const float z=offsets[i-unsigned(Venue::NorthstarOval)];
+            const auto road=city.nearestRoad(northstar::origin+V3{456.f,0.f,z},true);
+            const auto& street=city.streets()[road.street];
+            const bool forward=z>70.f;
+            auto p=street.at(road.along,street.laneCenter(forward,0));
+            p.y=city.elevation(p.x,p.z);
+            events_[i]={course.venue(),p,street.heading(road.along,forward)};
+            continue;
+        }
         if (airportRace(course.venue())) {
             const auto lane=city.airportEventLane();
             const float station=32.f+36.f*float(i-firstAirportEvent);
@@ -139,20 +154,30 @@ OpenWorld::OpenWorld() {
             return approach.appendedBeltway && approach.street==street;
         });
     };
-    const auto ramps=[&](bool regional,bool newAccess=false) {
+    // Keep previous pin indices stable. Both directions of each new
+    // regional interchange go after the last published Northstar event.
+    enum class RampGroup { Original, Regional, Beltway, Highlands, Expressways, Additional };
+    const auto group=[&](const HighwaySection& r) {
+        if (r.interchange>=60u) return RampGroup::Additional;
+        if (appended(r.street)) {
+            if (r.mergeHighway!=0u) return RampGroup::Expressways;
+            return r.interchange>=37u?RampGroup::Highlands:RampGroup::Beltway;
+        }
+        return r.interchange>=firstRegionalInterchange?RampGroup::Regional:RampGroup::Original;
+    };
+    const auto ramps=[&](RampGroup wanted) {
         for (const auto& ramp:city.highway().sections()) {
-            if (!ramp.entrance || ramp.connector() || appended(ramp.street)!=newAccess ||
-                (!newAccess && (ramp.interchange>=firstRegionalInterchange)!=regional)) continue;
+            if (!ramp.entryRamp() || group(ramp)!=wanted) continue;
             waypoints_.push_back({ramp.name,{ramp.street,ramp.approach},ramp.stations.front().center,false,false,{},{},true});
         }
     };
-    ramps(false);
+    ramps(RampGroup::Original);
     waypoints_.push_back(facilityWaypoint(Facility::GrandTouring));
     waypoints_.push_back(facilityWaypoint(Facility::Signature));
 
     for (unsigned i=originalEvents;i<previousRegionalEvents;++i) waypoints_.push_back(eventWaypoint(i));
-    ramps(true);
-    for (const auto& site:std::span(city.garages()).subspan(unsigned(Facility::Count)))
+    ramps(RampGroup::Regional);
+    for (const auto& site:std::span(city.garages()).first(CityLayout::previousGarageCount).subspan(unsigned(Facility::Count)))
         waypoints_.push_back(facilityWaypoint(site));
     for (const auto& site:std::span(fuels).first(CityLayout::publishedFuelCount).subspan(CityLayout::originalFuelCount))
         waypoints_.push_back(fuelWaypoint(site));
@@ -161,17 +186,17 @@ OpenWorld::OpenWorld() {
         const auto location=site.commercial()?site.entrance():city.roadPosition(site.approach);
         waypoints_.push_back({site.name,site.approach,location,false,false,{},{},false,site.kind});
     };
-    for (const auto& site:city.destinationSites()) if (!outerLandmark(site.kind)) landmark(site);
+    for (const auto& site:city.destinationSites()) if (!site.retail() && !outerLandmark(site.kind)) landmark(site);
     for (unsigned i=previousRegionalEvents;i<previousEvents;++i) waypoints_.push_back(eventWaypoint(i));
     const auto arrival=city.airportArrival();
     waypoints_.push_back({airport::name,arrival,city.roadPosition(arrival),
         false,false,{},{},false,DestinationKind::Airport});
     // New entries are appended after all previously published waypoint IDs.
-    ramps(true,true);
+    ramps(RampGroup::Beltway);
     for (const auto& site:city.destinationSites()) if (outerLandmark(site.kind)) landmark(site);
     for (unsigned i=previousEvents;i<firstAirportEvent;++i) waypoints_.push_back(eventWaypoint(i));
-    for (const auto& site:std::span(fuels).subspan(CityLayout::publishedFuelCount)) waypoints_.push_back(fuelWaypoint(site));
-    for (unsigned i=firstAirportEvent;i<events_.size();++i) waypoints_.push_back(eventWaypoint(i));
+    for (const auto& site:std::span(fuels).first(CityLayout::previousFuelCount).subspan(CityLayout::publishedFuelCount)) waypoints_.push_back(fuelWaypoint(site));
+    for (unsigned i=firstAirportEvent;i<unsigned(Venue::NorthstarOval);++i) waypoints_.push_back(eventWaypoint(i));
     for (const auto& [label,location]:std::array{
         std::pair{airport::galleryName,V3{3101.f,0.f,airport::eventDriveZ}},
         std::pair{airport::plazaName,V3{airport::compassPlaza.x,0.f,airport::publicParkingZ}}}) {
@@ -187,14 +212,29 @@ OpenWorld::OpenWorld() {
         waypoints_.push_back(pin);
     }
     // Append to keep the indices of existing saved destinations stable.
-    auto gate=roadWaypoint(northstar::path(northstar::Route::Access).front());
+    // End navigation at the split for the checkpoint and public parking.
+    auto gate=roadWaypoint(northstar::entryPoint(427.f,0.f,70.f));
     gate.name=northstar::gateName;
     gate.destination=DestinationKind::MotorPark;
     waypoints_.push_back(gate);
-    auto ridge=roadWaypoint({-2510,0,-2430});
-    ridge.name="Glassport Ridge";
+    auto ridge=roadWaypoint({southern::lookoutX,0,southern::lookoutZ});
+    ridge.name="Glassport Sign Overlook";
     ridge.destination=DestinationKind::RidgeSign;
     waypoints_.push_back(ridge);
+    ramps(RampGroup::Highlands);
+    for (const auto& site:std::span(city.garages()).subspan(CityLayout::previousGarageCount))
+        waypoints_.push_back(facilityWaypoint(site));
+    for (const auto& site:std::span(fuels).subspan(CityLayout::previousFuelCount))
+        waypoints_.push_back(fuelWaypoint(site));
+    for (const auto& site:city.destinationSites()) if (site.retail()) landmark(site);
+    for (unsigned i=unsigned(Venue::NorthstarOval);i<events_.size();++i)
+        waypoints_.push_back(eventWaypoint(i));
+    ramps(RampGroup::Expressways);
+    auto port=roadWaypoint({3780.f,0.f,-3380.f});
+    port.name="Southhaven Docks";
+    port.destination=DestinationKind::Port;
+    waypoints_.push_back(port);
+    ramps(RampGroup::Additional);
 }
 Waypoint OpenWorld::facilityWaypoint(Facility kind) const {
     return facilityWaypoint(cityLayout().facility(kind));
@@ -209,6 +249,94 @@ Waypoint OpenWorld::roadWaypoint(V3 position) const {
     const auto& city=cityLayout();
     const auto road=city.nearestRoad(position,true);
     return {city.streets()[road.street].name,road,city.roadPosition(road),false,false,{},{}};
+}
+Waypoint OpenWorld::mapWaypoint(V3 position,float tolerance) const {
+    const auto& city=cityLayout();
+    const auto& roads=city.highway();
+    const float radius=Highway::outerLaneEdge+tolerance+2.f;
+    float best=std::numeric_limits<float>::max(),height=-1.e6f;
+    std::optional<Waypoint> pin;
+    for (const auto seg:roads.nearby(position-V3{radius,500.f,radius},position+V3{radius,500.f,radius})) {
+        const auto& road=roads.sections()[seg.road];
+        const auto& a=road.stations[seg.from];
+        const auto& b=road.stations[seg.from+1u];
+        const auto d=b.center-a.center,q=position-a.center;
+        const float u=rf::clamp((q.x*d.x+q.z*d.z)/std::max(.0001f,d.x*d.x+d.z*d.z));
+        const auto at=road.at(rf::mix(a.distance,b.distance,u));
+        const float across=rf::dot(position-at.center,at.right);
+        const float gap=rf::flatDistance(position,at.center);
+        if (gap>road.halfWidth+tolerance) continue;
+        const float score=std::max(0.f,gap-road.halfWidth)+gap*.02f;
+        if (score>best+.022f || (score>=best && at.center.y<=height)) continue;
+        const float side=road.mainline()?std::copysign(1.f,across):road.entrance?-1.f:1.f;
+        const float margin=road.mainline()?Highway::terminalTaperLength:std::min(5.f,road.length()*.1f);
+        const float s=road.ring()?at.distance:std::clamp(at.distance,margin,road.length()-margin);
+        const float offset=road.mainline()?side*Highway::laneCenter(Highway::lanesPerDirection-1u):
+            road.connector()?-.5f*Highway::rampLaneWidth:0.f;
+        const auto point=road.at(s).at(offset);
+        pin=Waypoint{road.name,city.nearestRoad(point,true),point};
+        pin->motorway=MotorwayPoint{seg.road,s,side};
+        best=score;
+        height=at.center.y;
+    }
+    return pin?*pin:roadWaypoint(position);
+}
+std::optional<std::pair<V3,V3>> OpenWorld::travelArrival(const Waypoint& pin) const {
+    // Resolve the original driveway, even when two branches share a facility type.
+    const auto& city=cityLayout();
+    if (pin.motorway) {
+        const auto& m=*pin.motorway;
+        const auto& sections=city.highway().sections();
+        if (m.section>=sections.size()) return {};
+        const auto station=sections[m.section].at(m.station);
+        const auto forward=rf::cross(station.right,{0,1,0})*Highway::travelSign(m.side);
+        return std::pair{pin.position,forward};
+    }
+    if (pin.ramp) return {};
+    if (pin.event) {
+        if (unsigned(*pin.event)>=events_.size()) return {};
+        const auto& start=event(*pin.event);
+        return std::pair{start.position,start.forward};
+    }
+    if (pin.garage) {
+        for (const auto& g:city.garages())
+            if (g.kind==pin.facility && rf::flatDistance(g.stall(),pin.position)<.5f)
+                return std::pair{g.stall(),g.outward};
+        return {};
+    }
+    if (pin.fuel) {
+        for (const auto& pump:city.fuelSites())
+            if (!pump.name.empty() && rf::flatDistance(pump.bay(),pin.position)<.5f)
+                return std::pair{pump.bay(),pump.heading()};
+        return {};
+    }
+    if (pin.destination==DestinationKind::MotorPark) {
+        // The venue pin arrives on the public side, aligned to the inbound
+        // lane with enough room to see the signs and turn into parking.
+        auto arrival=northstar::visitorArrival;
+        arrival.y=city.elevation(arrival.x,arrival.z);
+        return std::pair{arrival,northstar::entryArms.front().approach};
+    }
+    if (pin.destination) for (const auto& site:city.destinationSites()) {
+        if (site.commercial() && site.kind==pin.destination && site.name==pin.name)
+            return std::pair{site.entrance(),site.outward};
+    }
+    // A landmark's visual centre may be a roof, a rail platform or a cliff.
+    // Stay on its own public approach, clear of junctions and concrete medians.
+    if (pin.road.street>=city.streets().size()) return {};
+    const auto& road=city.streets()[pin.road.street];
+    if (road.access!=CityStreet::AirportAccess::Public) return {};
+    const auto margin=[&](unsigned end) {
+        return std::min(city.junctions()[road.junctions[end]].radius+3.f,road.length*.42f);
+    };
+    const float s=std::clamp(pin.road.along,margin(0),road.length-margin(1));
+    const bool forward=road.travelDirection()?road.travelDirection()>0:pin.road.along<=road.length*.5f;
+    const auto heading=road.heading(s,forward);
+    auto p=road.at(s,road.laneCenter(forward,road.lanesPerDirection()-1u));
+    p.y=city.elevation(p.x,p.z);
+    if (city.islandClearance(p)<2.7f || (p.y<=CityLayout::waterLevel+.48f && city.waterAt(p.x,p.z)))
+        return city.closestStreetRecovery(p,heading);
+    return std::pair{p,heading};
 }
 Venue OpenWorld::district(V3 position) const {
     return std::min_element(events_.begin(),events_.begin()+4,[&](const auto& a,const auto& b) {

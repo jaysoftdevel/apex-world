@@ -29,7 +29,7 @@ public:
         const bool across=!wing && design.roof.across;
         const auto appearance=buildingFacadeAppearance(design,seed);
         const bool relief=!wing && infillMidrise(design);
-        const unsigned style=(relief?appearance.seed:seed)%4u;
+        const unsigned style=relief?infillStyle(design,appearance.seed):seed%4u;
         // Offices omit the first front row for a through-glazed reception.
         // Keep them separate from opaque housing and shop prototypes.
         const bool reception=relief && design.kind==BuildingKind::Office;
@@ -104,7 +104,9 @@ public:
                 }
                 continue;
             }
-            auto material=art_.buildingMaterial(part.finish);
+            const bool localFinish=design.quarter!=Quarter::Unspecified &&
+                ((relief && part.finish==BuildingPlinth) || (!relief && part.finish==PaintedCladding));
+            auto material=art_.buildingMaterial(localFinish?unsigned(quarterFinish(design.quarter)):part.finish);
             material.albedo=tint(material.albedo,appearance.color);
             if (relief && part.finish==BuildingPlinth) material.castShadow=true;
             const bool fixture=material.emissive.r>0.f || material.emissive.g>0.f || material.emissive.b>0.f;

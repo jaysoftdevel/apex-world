@@ -2,6 +2,7 @@
 
 #include "art.hpp"
 #include "northstar.hpp"
+#include "track_lighting.hpp"
 #include <array>
 #include <string>
 
@@ -16,9 +17,7 @@ inline V3 p(float x,float y,float z) { return northstar::origin+V3{x,y,z}; }
 
 inline void wash(Art& a,V3 source,V3 aim,float lumens,float range,float width,Color tint) {
     auto lamp=stripLight(source,rf::normalized(aim),{width,0,0},.115f,lumens,range,.43f,1.10f,tint);
-    lamp.stableDirectLighting=true;
-    a.art.plazaLights.push_back(unsigned(a.art.lights.size()));
-    a.art.lights.push_back(lamp);
+    addTrackSpotlight(a,lamp);
 }
 
 // Open, folded profiles keep the occupants readable at racing speed from
@@ -239,6 +238,36 @@ inline void concourse(Art& a) {
     a.flush();
 }
 
+inline void repairBay(Art& a,float x) {
+    // All equipment stays on the apron behind the painted service box.
+    a.cube(White,p(x,2.f,220.77f),{9.04f,3.98f,.15f},navy);
+    a.cube(NeutralDiffuser,p(x,3.68f,220.89f),{8.85f,.10f,.13f},aqua);
+    lettering(a,SignWhite,"PIT SERVICE",p(x,2.88f,220.92f),{1,0,0},up,.14f);
+    a.cube(White,p(x,4.56f,222.96f),{8.73f,.79f,.24f},navy);
+    lettering(a,NeutralDiffuser,"08  REPAIR",p(x,4.53f,223.11f),{1,0,0},up,.094f);
+    wash(a,p(x,4.86f,222.05f),{0,-1,1.15f},7900.f,15.f,3.16f,cream);
+    for (float sign:{-1.f,1.f}) {
+        const float tx=x+3.83f*sign;
+        a.cube(White,p(tx,2.10f,222.7f),{.19f,4.18f,.22f},aqua);
+        a.cube(AnodizedTrim,p(tx,4.1f,224.7f),{.18f,.2f,4.2f},ice);
+        a.beam(Charcoal,p(tx,4.06f,226.69f),p(tx,1.29f,224.09f),.048f,.048f);
+        a.rounded(White,p(tx,1.2f,224.09f),{.14f,.20f,.30f},orange);
+        for (int i=0;i<4;++i) {
+            const float y=.17f+.29f*float(i);
+            a.cyl(Charcoal,p(tx-sign*.8f,y,222.06f),{.78f,.28f,.78f});
+            a.cyl(White,p(tx-sign*.8f,y+.089f,222.06f),{.79f,.024f,.79f},yellow);
+        }
+        const float cart=x+sign*1.48f;
+        a.rounded(White,p(cart,.64f,221.53f),{1.72f,1.09f,.74f},orange);
+        a.cube(AnodizedTrim,p(cart,1.2f,221.53f),{1.77f,.08f,.78f});
+        for (int i=0;i<5;++i) a.cube(Charcoal,p(cart,.30f+.19f*float(i),221.91f),{1.50f,.04f,.05f});
+        // Rest the impact wrench on the cabinet, with the socket facing the bay.
+        a.rounded(Charcoal,p(cart,1.31f,221.56f),{.19f,.14f,.34f});
+        a.cube(AnodizedTrim,p(cart,1.31f,221.78f),{.095f,.095f,.13f});
+        a.rounded(White,p(cart+sign*.13f,1.30f,221.49f),{.21f,.09f,.105f},aqua);
+    }
+}
+
 inline void pits(Art& a) {
     // The paint is a single pass on the same datum as the pit-lane tarmac.
     a.cube(CircuitApron,p(0,-.078f,195),{144,.20f,60},ice);
@@ -252,7 +281,8 @@ inline void pits(Art& a) {
         const auto colour=bay%6u<2u?aqua:bay%6u<4u?orange:yellow;
         const auto id=(bay<9u?"0":"")+std::to_string(bay+1);
         a.cube(Charcoal,p(x,2.12f,220.56f),{9.29f,4.13f,.19f});
-        a.cube(CorrugatedMetal,p(x-.67f,2.02f,220.682f),{7.57f,3.81f,.076f},ice);
+        if (bay==7) repairBay(a,x);
+        else a.cube(CorrugatedMetal,p(x-.67f,2.02f,220.682f),{7.57f,3.81f,.076f},ice);
         a.cube(White,p(x+3.82f,1.29f,220.679f),{1.13f,2.48f,.08f},navy);
         a.cube(DisplayGlass,p(x+3.82f,1.64f,220.73f),{.78f,.69f,.04f},ice);
         a.cube(White,p(x+3.83f,3.43f,220.71f),{1.35f,1.16f,.13f},colour);
@@ -261,10 +291,10 @@ inline void pits(Art& a) {
         a.cube(White,p(x-4.02f,4.54f,220.96f),{1.82f,.75f,.07f},colour);
         lettering(a,SignWhite,id,p(x-4.02f,4.55f,221.03f),{1,0,0},up,.085f);
         constexpr std::array teams{"MERIDIAN","VELOCITY","COAST RACING","ATLAS","CARBON LAB","VORTEX","ORCHARD"};
-        lettering(a,SignWhite,teams[bay/2],p(x+.82f,4.54f,220.97f),{1,0,0},up,.075f);
+        lettering(a,SignWhite,bay==7?"SERVICE":teams[bay/2],p(x+.82f,4.54f,220.97f),{1,0,0},up,.075f);
         a.cube(NeutralDiffuser,p(x,4.98f,222.05f),{6.34f,.14f,.39f},ice);
         if (bay%2u==0u) wash(a,p(x,4.86f,222.05f),{0,-1,.82f},5850.f,14.f,2.91f,cream);
-        for (float offset:{-2.f,-.67f,.66f,1.99f})
+        if (bay!=7) for (float offset:{-2.f,-.67f,.66f,1.99f})
             a.cube(MetroGlass,p(x-.67f+offset,2.02f,220.745f),{1.14f,.48f,.053f});
     }
     for(int i=0;i<=14;++i)
@@ -404,9 +434,7 @@ inline void startGantry(Art& a) {
     for (float dz:{-7.5f,7.5f}) {
         a.cube(NeutralDiffuser,p(56,8.05f,260+dz),{.82f,.16f,3.8f});
         auto light=stripLight(p(56,7.9f,260+dz),{0,-1,0},{0,0,1.84f},.12f,9100.f,18.f,.48f,1.1f,ice);
-        light.stableDirectLighting=true;
-        a.art.plazaLights.push_back(unsigned(a.art.lights.size()));
-        a.art.lights.push_back(light);
+        addTrackSpotlight(a,light);
     }
     // Unlit twin lenses. These fixtures never suggest a stop on the live course.
     for (int lane=0;lane<5;++lane) {

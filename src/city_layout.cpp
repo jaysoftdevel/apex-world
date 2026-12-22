@@ -295,15 +295,22 @@ CityLayout::CityLayout() : cells_(columns*rows) {
         }
         street.poolEnd=unsigned(pools_.size());
     }
-    highway_.build(*this);
+    highway_.build(*this,true);
     addSuburbanStreets();
-    placeRegionalServices();
+    placeRegionalServices(false);
     addFrontageStreets();
     frontageStreetEnd_=static_cast<unsigned>(streets_.size());
-    placeDestinations();
+    placeDestinations(false);
     addAirportRoads(ashFord);
     addAirportTurnarounds();
+    formPortDistrict();
+    addHighlandRoads();
+    highway_.build(*this,true);
+    // Reserve all slip roads before siting the outer forecourts.
     placeOuterFuelStops();
+    // Append commercial lots without moving any previously published driveways.
+    placeRegionalServices(true);
+    placeDestinations(true);
     // Grade after the procedural survey so steeper land cannot delete a
     // residential connection, move a service or renumber roads in old saves.
     for (auto& node:junctions_) {
@@ -316,6 +323,7 @@ CityLayout::CityLayout() : cells_(columns*rows) {
         street.start.y=a.y;
         street.direction.y=(b.y-a.y)/street.chord;
     }
+    highway_.build(*this);
     planIntersections();
     roadMarkings_=buildApproachMarkings(*this);
     for (const auto& section:highway_.sections()) {
@@ -376,7 +384,10 @@ std::span<const unsigned> CityLayout::route(Venue venue) const {
     case Venue::NorthfieldsInterchangeCircuit: case Venue::MarketToMeadowSprint: case Venue::BeltwayStaging:
     case Venue::InnerBeltwayCircuit: case Venue::NorthLinkSprint: case Venue::HarborInterchangeCircuit:
     case Venue::OrchardExchangeSprint: case Venue::RunwayTwelveSprint: case Venue::RunwayThirtyDrag:
-    case Venue::TowerCircuit: return {};
+    case Venue::TowerCircuit:
+    case Venue::NorthstarOval: case Venue::NorthstarInfield: case Venue::NorthstarSouth:
+    case Venue::NorthstarEast: case Venue::NorthstarShore: case Venue::NorthstarGP:
+    case Venue::NorthstarEndurance: return {};
     case Venue::Count: break;
     }
     throw std::invalid_argument("Unknown Glassport route");

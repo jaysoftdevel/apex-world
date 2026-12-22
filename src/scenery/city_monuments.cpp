@@ -342,9 +342,9 @@ void buildCityMonument(Art& a,DestinationKind kind,bool detail) {
     case DestinationKind::FoundersColumn: foundersColumn(a,detail); break;
     case DestinationKind::BeaconTower: beaconTower(a,detail); break;
     case DestinationKind::TreatyPavilion: treatyPavilion(a,detail); break;
-    case DestinationKind::Hotel: case DestinationKind::Mall: case DestinationKind::Airport:
+    case DestinationKind::Hotel: case DestinationKind::Store: case DestinationKind::Supermarket: case DestinationKind::Mall: case DestinationKind::Airport:
     case DestinationKind::Observatory: case DestinationKind::Windmill:
-    case DestinationKind::RailViaduct: case DestinationKind::WaterTower: case DestinationKind::MotorPark: case DestinationKind::RidgeSign: case DestinationKind::RailStation: break;
+    case DestinationKind::RailViaduct: case DestinationKind::WaterTower: case DestinationKind::MotorPark: case DestinationKind::Port: case DestinationKind::RidgeSign: case DestinationKind::RailStation: break;
     }
 }
 

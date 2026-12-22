@@ -7,6 +7,15 @@ namespace relay::scenery {
 enum class BuildingKind { House, Rowhouse, Apartments, Shop, Workshop, Office, Tower };
 enum class BuildingCharacter { Existing, Civic, HighStreet, Foundry, Waterfront, Terrace, Garden, Rural };
 enum class TowerStyle { Standard, Braced, Finned, OpenCrown };
+enum class Quarter { North, East, South, West, Unspecified };
+// The map projects -X to the right. Historic street names are not axes.
+constexpr Quarter quarterAt(V3 p) {
+    const float x=p.x<0?-p.x:p.x,z=p.z<0?-p.z:p.z;
+    return z>=x?(p.z>=0?Quarter::North:Quarter::South):(p.x<0?Quarter::East:Quarter::West);
+}
+constexpr Finish quarterFinish(Quarter q) {
+    return std::array{NorthEnamel,EastBasalt,SouthClay,WestAlloy,PaintedCladding}[unsigned(q)];
+}
 enum class RoofForm { Flat, Terrace, Gable, Hip, Shed, Sawtooth, Saltbox, Gambrel, Butterfly, Mansard, Count };
 static_assert(std::tuple_size_v<decltype(WorldArt::buildingRoofForms)> == static_cast<unsigned>(RoofForm::Count));
 
@@ -30,6 +39,7 @@ struct BuildingDesign {
     FacadeFamily family=FacadeFamily::Unassigned;
     bool innerCityMajor{};
     bool infill{};
+    Quarter quarter=Quarter::Unspecified;
     bool largeWindows() const { return family==FacadeFamily::Glass || family==FacadeFamily::Concrete; }
     float height() const { return base+floorHeight*float(floors); }
 };

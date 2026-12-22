@@ -13,7 +13,11 @@ namespace relay::scenery {
 namespace {
 
 void maskFacadeLighting(gfx::PreparedMipChain& levels,int edge,FacadeOccupancy layout) {
-    std::array<float,12u*18u> brightness{};
+    // Group colour temperature by tenancy. Brightness and occupancy still
+    // vary by room. Bake RGB energy once so all viewing distances agree.
+    std::array<std::array<float,3>,12u*18u> brightness{};
+    if (layout.columns<1 || layout.rows<1 || std::size_t(layout.rows)>brightness.size()/layout.columns)
+        throw std::invalid_argument("Invalid facade lighting grid");
     for (int row=0;row<layout.rows;++row) {
         const unsigned floor=layout.seed+unsigned(row)*34871u;
         const float usage=layout.probability+(random01(floor)*2.f-1.f)*layout.floorVariation;
@@ -23,19 +27,23 @@ void maskFacadeLighting(gfx::PreparedMipChain& levels,int edge,FacadeOccupancy l
             const unsigned suite=floor+unsigned((column+offset)/3)*17539u;
             const unsigned room=layout.seed+unsigned(bay)*11939u;
             const float occupied=std::clamp(usage+(random01(suite+4999u)-.5f)*layout.floorVariation,.025f,.98f);
-            if (random01(room)<occupied)
-                brightness[std::size_t(bay)]=rf::mix(.54f,1.f,random01(room+9413u));
+            if (random01(room)>=occupied) continue;
+            const float light=rf::mix(.57f,1.f,random01(room+9413u));
+            const float warm=random01(suite+31283u);
+            brightness[std::size_t(bay)]={light*rf::mix(.83f,1.f,warm),
+                                         light*rf::mix(.98f,.90f,warm),light*rf::mix(1.f,.72f,warm)};
         }
     }
     auto& top=levels.front();
+    std::vector<int> columns(edge);
+    for (int x=0;x<edge;++x) columns[x]=((2*x+1)*layout.columns)/(edge*2);
     for (int y=0;y<edge;++y) {
         const int row=((2*y+1)*layout.rows)/(edge*2);
         for (int x=0;x<edge;++x) {
-            const int column=((2*x+1)*layout.columns)/(edge*2);
-            const float light=brightness[std::size_t(row*layout.columns+column)];
+            const auto& light=brightness[std::size_t(row*layout.columns+columns[x])];
             const auto offset=(std::size_t(y)*edge+x)*4u;
             for (std::size_t ch=0;ch<3u;++ch)
-                top[offset+ch]=static_cast<unsigned char>(float(top[offset+ch])*light+.5f);
+                top[offset+ch]=static_cast<unsigned char>(float(top[offset+ch])*light[ch]+.5f);
         }
     }
     // Keep exact linear sums between levels. Rounding each level into the next
@@ -68,7 +76,8 @@ void maskFacadeLighting(gfx::PreparedMipChain& levels,int edge,FacadeOccupancy l
 jsd::MaterialMipmaps loadFinish(const std::filesystem::path& materials,FinishTexture texture,int sourceLimit) {
     // These finishes repeat across roads and façades. Keep their authored
     // compressed mip chains available for look-ahead on both renderers.
-    const auto storage=texture.compressColor?
+    const bool compress=texture.compressColor && !residentTurf(texture.name);
+    const auto storage=compress?
         jsd::MaterialAlbedoStorage::PreferBlocks:jsd::MaterialAlbedoStorage::Pixels;
     auto prepared=jsd::loadMaterialMipmaps(materials/(std::string(texture.name)+".png"),
         texture.emissive?4u:3u,sourceLimit,storage);
@@ -78,7 +87,7 @@ jsd::MaterialMipmaps loadFinish(const std::filesystem::path& materials,FinishTex
         preserveCompressedNormalRoughness(levels[2],levels[1],prepared.edge);
     if (texture.emissive && texture.occupancy.columns)
         maskFacadeLighting(levels[3],prepared.edge,texture.occupancy);
-    if (texture.compressColor && prepared.compressedAlbedo.empty()) {
+    if (compress && prepared.compressedAlbedo.empty()) {
         prepared.albedoBlocks=gfx::TextureBlocks::BC1;
         int edge=prepared.edge;
         for (const auto& pixels:levels.front()) {
@@ -94,7 +103,8 @@ jsd::MaterialMipmaps loadFinish(const std::filesystem::path& materials,FinishTex
 PreparedFinish registerFinish(Art& art,FinishTexture request,jsd::MaterialMipmaps prepared) {
     const auto upload=[&](int edge,gfx::PreparedMipChain levels,unsigned channel,gfx::PreparedMipChain blocks={}) {
         auto format=gfx::TextureBlocks::None;
-        if (channel==0 && request.compressColor) format=prepared.albedoBlocks;
+        const bool resident=channel==0 && residentTurf(request.name);
+        if (channel==0 && !resident && request.compressColor) format=prepared.albedoBlocks;
         if (channel==1 && !blocks.empty()) format=gfx::TextureBlocks::BC5Normal;
         if (format==gfx::TextureBlocks::None) blocks.clear();
         // Keep at least ten colour texels per storey, including at the
@@ -102,6 +112,11 @@ PreparedFinish registerFinish(Art& art,FinishTexture request,jsd::MaterialMipmap
         // residency. High-frequency relief can arrive behind colour.
         const int baseEdge=facadeResidentEdge(request.coarseEdge,request.occupancy.rows,channel);
         const auto texture=art.uploadToRenderer([&](auto& renderer) {
+            if (resident) {
+                if (levels.empty() || levels.front().size()!=4ull*edge*edge)
+                    throw std::runtime_error("Incomplete turf colour map");
+                return renderer.createTexture(edge,edge,levels.front(),true);
+            }
             return renderer.stageTextureMips(edge,edge,std::move(levels),channel==0,format,
                 baseEdge,std::move(blocks));
         });

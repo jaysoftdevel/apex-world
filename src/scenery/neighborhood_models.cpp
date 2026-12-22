@@ -17,9 +17,10 @@ void ridgeFrontage(Art& a,const Parcel& house,const BuildingDesign& design,unsig
     a.cube(WarmDiffuser,{door+sign*1.03f,base+1.85f,z+.06f},{.072f,.32f,.11f});
     // A projecting upper terrace doubles as the porch canopy. Split the
     // exposed foundation with a lighter stone sill and vertical cedar fins.
-    const bool balcony=design.floors>1 && seed/13u%4u!=0u;
+    const bool villa=width>=12.f && design.floors==2;
+    const bool balcony=design.floors>1 && (villa || seed/13u%4u!=0u);
     const float span=balcony?width*.78f:width*.61f;
-    const float overhang=balcony?1.32f:.95f;
+    const float overhang=villa?1.93f:balcony?1.32f:.95f;
     const float mid=sign*(width-span)*.31f;
     a.cube(HonedConcrete,{0,base-.102f,z+.012f},{width+.08f,.18f,.18f},stone);
     a.cube(HonedConcrete,{mid,eave-.08f,z+overhang*.49f},{span,.22f,overhang},stone);
@@ -30,6 +31,23 @@ void ridgeFrontage(Art& a,const Parcel& house,const BuildingDesign& design,unsig
         a.cube(screenFinish,{screen+sign*.17f*i,base+design.floorHeight*.46f,z+.226f},
             {.081f,design.floorHeight-.19f,.43f},timber);
     if (!balcony) return;
+    if (villa) {
+        const float ceiling=eave+design.floorHeight;
+        a.cube(HonedConcrete,{mid,ceiling-.08f,z+.91f},{span+.42f,.25f,2.13f},stone);
+        a.cube(Timber,{mid,ceiling-.221f,z+.93f},{span+.13f,.069f,1.96f},timber);
+        a.cube(WarmDiffuser,{mid,ceiling-.265f,z+1.79f},{span*.91f,.025f,.058f},{.88f,.73f,.52f,1});
+        for (int i=0;i<5;++i) {
+            const float bay=(span-.29f)/5.f;
+            const float x=mid+float(i-2)*bay;
+            a.cube(AnodizedTrim,{x,eave+1.48f,z+.17f},{bay,2.77f,.21f},bronze);
+            a.cube(SatinGlass,{x,eave+1.49f,z+.293f},{bay-.076f,2.63f,.047f},glass);
+        }
+        // Cedar louvres shade the exposed return, leaving the view open.
+        for (int i=0;i<8;++i)
+            a.cube(Timber,{mid-sign*(span*.5f-.072f),eave+1.55f,z+.27f+.193f*i},
+                {.14f,3.01f,.097f},timber);
+        a.cube(HonedConcrete,{mid+sign*span*.26f,eave+.18f,z+.78f},{1.97f,.38f,.64f},stone);
+    }
     const auto railZ=z+overhang-.121f;
     a.cube(SatinGlass,{mid,eave+.49f,railZ},{span-.31f,.90f,.037f},glass);
     a.cube(AnodizedTrim,{mid,eave+.99f,railZ},{span-.18f,.068f,.085f},bronze);

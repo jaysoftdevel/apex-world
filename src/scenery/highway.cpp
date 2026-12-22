@@ -559,7 +559,7 @@ void highwayNetwork(Art& art,const CityLayout& city) {
         const auto& mark=arrows[i];
         const auto& section=road.sections()[mark.section];
         const float width=section.at(mark.station).auxiliary(mark.side);
-        const float offset=Highway::outerLaneEdge+Highway::auxiliaryBuffer(width)+
+        const float offset=section.laneHalfWidth()+Highway::auxiliaryBuffer(width)+
             Highway::auxiliaryLaneWidth*(float(mark.lane)+.5f);
         const float bend=mark.direction==Arrow::Merge?-.93f:(mark.direction==Arrow::Depart?.93f:0.f);
         paintArrow(section,mark.station,mark.side,offset,bend);

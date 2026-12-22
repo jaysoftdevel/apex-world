@@ -10,7 +10,7 @@ struct DistrictDesign {
     float width,depth,setback;
 };
 
-inline DistrictDesign districtDesign(const CityLayout& city,V3 position,bool avenue) {
+inline DistrictDesign localDesign(const CityLayout& city,V3 position,bool avenue) {
     using Character=BuildingCharacter;
     switch (city.landUse(position)) {
     case LandUse::Orchard:
@@ -41,6 +41,34 @@ inline DistrictDesign districtDesign(const CityLayout& city,V3 position,bool ave
     if (avenue)
         return {Character::HighStreet,{.87f,.74f,.62f,1},.96f,1.05f,1.55f};
     return {Character::Terrace,{.81f,.70f,.61f,1},.92f,1.f,2.25f};
+}
+
+// Retain the street use and land constraints. Change the rhythm of
+// frontages, courtyard depth, setback and finish across the four sectors.
+struct QuarterPlan {
+    Color palette;
+    float width,depth,setback,spacing;
+    TowerStyle crown;
+};
+inline constexpr QuarterPlan quarterPlan(Quarter q) {
+    constexpr QuarterPlan plans[]{
+        {{.68f,.89f,1.f,1},1.13f,.94f,.66f,1.10f,TowerStyle::OpenCrown},
+        {{.59f,.69f,.80f,1},.90f,1.08f,-.36f,.91f,TowerStyle::Finned},
+        {{1.f,.68f,.47f,1},1.04f,.93f,1.10f,1.08f,TowerStyle::Standard},
+        {{.54f,.82f,.77f,1},1.08f,1.02f,.06f,1.02f,TowerStyle::Braced},
+        {{1,1,1,1},1,1,0,1,TowerStyle::Standard}
+    };
+    return plans[unsigned(q)];
+}
+inline DistrictDesign districtDesign(const CityLayout& city,V3 position,bool avenue) {
+    auto block=localDesign(city,position,avenue);
+    const auto plan=quarterPlan(quarterAt(position));
+    block.width*=plan.width;
+    block.depth*=plan.depth;
+    block.setback=std::max(1.48f,block.setback+plan.setback);
+    block.palette={rf::mix(block.palette.r,plan.palette.r,.60f),rf::mix(block.palette.g,plan.palette.g,.60f),
+                   rf::mix(block.palette.b,plan.palette.b,.60f),1};
+    return block;
 }
 
 inline BuildingKind districtBuilding(BuildingCharacter character,float pick,float density,bool avenue,bool primary) {

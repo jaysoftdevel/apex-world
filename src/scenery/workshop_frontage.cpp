@@ -36,6 +36,14 @@ constexpr auto layouts=std::to_array<WorkshopExterior>({
         {RoofForm::Gable,true,1.35f,.1f},5.18f,.31f,1.17f,2,0,"PARTS AND REPAIR"},
     {LimeRender,PaintedCladding,{.73f,.78f,.69f,1},{.35f,.58f,.54f,1},{.70f,.88f,.76f,1},
         {RoofForm::Terrace},4.51f,1.3f,1.49f,2,0,"COMMUNITY AUTO REPAIR"},
+    {BattenCladding,AnodizedTrim,{.58f,.39f,.26f,1},{.20f,.30f,.29f,1},{.95f,.79f,.54f,1},
+        {RoofForm::Shed,false,1.42f,1.f},4.75f,.45f,1.50f,3,0,"BRAKES AND SUSPENSION"},
+    {CreamBrick,MarineSteel,{.89f,.78f,.62f,1},{.34f,.28f,.24f,1},{.96f,.55f,.26f,1},
+        {RoofForm::Gable,true,1.28f,.1f},4.88f,.34f,1.25f,2,0,"WHEEL ALIGNMENT"},
+    {SilkSpandrel,AnodizedTrim,{.46f,.49f,.52f,1},{.20f,.22f,.26f,1},{.99f,.38f,.26f,1},
+        {RoofForm::Butterfly,true,1.12f,.1f},6.10f,.81f,2.38f,4,0,"DYNO AND ENGINE WORKS"},
+    {RibbedConcrete,OxidizedZinc,{.71f,.79f,.84f,1},{.21f,.33f,.51f,1},{.52f,.87f,.95f,1},
+        {RoofForm::Sawtooth,false,1.48f,.5f},5.38f,.55f,1.96f,3,0,"TRACK PREPARATION"},
 });
 static_assert(layouts.size()==unsigned(WorkshopBranch::Count));
 

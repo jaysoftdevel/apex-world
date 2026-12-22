@@ -283,8 +283,14 @@ std::string highwayDestination(const HighwaySection& road,float station,float si
         destination+=side>0.f?" INNER":" OUTER";
         return destination;
     }
+    // Give bends a stable destination. A compass reading at the gore can
+    // be perpendicular to the actual return junction.
+    if (destination=="M3") return side<0.f?"M3 WEST":"M3 NORTH";
+    if (destination=="M4") return side<0.f?"M4 EAST":"M4 CITY";
+    if (destination=="M6") return side<0.f?"M6 SOUTH":"M6 WEST";
+    if (destination=="M5") return side<0.f?"M5 EAST":"M5 NORTH";
     const auto forward=rf::cross(road.at(station).right,V3{0,1,0})*Highway::travelSign(side);
-    destination+=std::abs(forward.x)>std::abs(forward.z)?(forward.x>0.f?" EAST":" WEST"):
+    destination+=std::abs(forward.x)>std::abs(forward.z)?(forward.x<0.f?" EAST":" WEST"):
         (forward.z>0.f?" NORTH":" SOUTH");
     return destination;
 }

@@ -22,6 +22,7 @@ std::string metricSignDistance(float metres);
 std::string_view highwayRouteNumber(const HighwaySection& highway);
 std::string highwayDestination(const HighwaySection& road,float station,float side);
 bool clearAboveRoad(const Highway& highway,V3 foot,float height,unsigned ownSection=~0u);
+void districtEntranceSigns(Art& art,const CityLayout& city);
 void streetTrafficSigns(Art& art,const CityLayout& city);
 void roadGuideGantry(Art& a,const CityLayout& city,unsigned from,unsigned junction,unsigned toward);
 void advanceDirectionSigns(Art& art,const CityLayout& city);

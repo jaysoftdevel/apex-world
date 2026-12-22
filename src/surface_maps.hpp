@@ -28,6 +28,14 @@ SurfaceReliefMips prepareSurfaceRelief(jsd::Image normal,jsd::Image orm);
 void preserveCompressedNormalRoughness(gfx::PreparedMipChain& orm,const gfx::PreparedMipChain& normal,int edge);
 gfx::TextureId stageSurfaceMap(gfx::Renderer&,jsd::Image,SurfaceMapChannel,int coarseEdge=256,float alphaCutoff=.5f);
 using SurfaceSampler=std::function<SurfacePixel(float u,float v,uint32_t index)>;
+// Generate relief on the city builder. Only GPU resource registration
+// has to run on the thread that owns the graphics context.
+struct BakedSurface {
+    int size;
+    std::vector<unsigned char> albedo,normal,roughness;
+    SurfaceMaps upload(gfx::Renderer&,bool stream=false) &&;
+};
+BakedSurface shadeSurface(int size,float bump,const SurfaceSampler&,const std::function<void()>& heartbeat={});
 SurfaceMaps bakeSurfaceMaps(gfx::Renderer&,int size,float bump,const SurfaceSampler&,bool stream=false,
                             const std::function<void()>& heartbeat={});
 float tileNoise(float u,float v,int columns,int rows,uint32_t seed);

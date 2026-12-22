@@ -217,8 +217,7 @@ float tileNoise(float u,float v,int columns,int rows,uint32_t seed) {
     return rf::mix(rf::mix(sample(i,j),sample(i+1,j),s),rf::mix(sample(i,j+1),sample(i+1,j+1),s),t);
 }
 
-SurfaceMaps bakeSurfaceMaps(gfx::Renderer& renderer,int size,float bump,const SurfaceSampler& shade,bool stream,
-                            const std::function<void()>& heartbeat) {
+BakedSurface shadeSurface(int size,float bump,const SurfaceSampler& shade,const std::function<void()>& heartbeat) {
     const auto pixel=[=](int x,int y) { return std::size_t(((y+size)%size)*size+(x+size)%size); };
     std::vector<float> heights(std::size_t(size)*size);
     std::vector<unsigned char> albedo(heights.size()*4), normal(albedo.size()), roughness(albedo.size());
@@ -243,6 +242,15 @@ SurfaceMaps bakeSurfaceMaps(gfx::Renderer& renderer,int size,float bump,const Su
             normal[i+2]=surfaceByte(n.z*.5f+.5f);normal[i+3]=255;
         }
     }
+    return {size,std::move(albedo),std::move(normal),std::move(roughness)};
+}
+
+SurfaceMaps bakeSurfaceMaps(gfx::Renderer& renderer,int size,float bump,const SurfaceSampler& shade,bool stream,
+                            const std::function<void()>& heartbeat) {
+    return shadeSurface(size,bump,shade,heartbeat).upload(renderer,stream);
+}
+
+SurfaceMaps BakedSurface::upload(gfx::Renderer& renderer,bool stream) && {
     // Match the prepared PBR strips. Average squared perceptual roughness before taking the root.
     const auto orm=stageSurfaceMap(renderer,{size,size,4,std::move(roughness)},SurfaceMapChannel::Orm,stream?256:size);
     if (stream)

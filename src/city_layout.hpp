@@ -55,6 +55,7 @@ struct CityStreet {
     bool plannedNeighborhood{};
     enum class AirportAccess { Public, Freight, Closed };
     bool airportAccess{},airportExpress{};
+    bool dividedParkway() const { return airportExpress; }
     AirportAccess access=AirportAccess::Public;
     V3 circle{};
     float circleRadius{},circleBearing{};
@@ -130,7 +131,7 @@ struct RoadPoint {
 
 enum class DestinationKind {
     MemorialArch, FoundersColumn, BeaconTower, TreatyPavilion, Hotel, Mall, Airport,
-    Observatory, Windmill, RailViaduct, WaterTower, RailStation, MotorPark, RidgeSign
+    Observatory, Windmill, RailViaduct, WaterTower, RailStation, MotorPark, RidgeSign, Store, Supermarket, Port
 };
 constexpr bool outerLandmark(DestinationKind kind) {
     return kind>=DestinationKind::Observatory && kind<=DestinationKind::WaterTower;
@@ -145,7 +146,8 @@ struct CityDestination {
     unsigned design;
 
     V3 at(float x,float z) const { return front+right*x+outward*z; }
-    bool commercial() const { return kind==DestinationKind::Hotel || kind==DestinationKind::Mall; }
+    bool retail() const { return kind==DestinationKind::Store || kind==DestinationKind::Supermarket; }
+    bool commercial() const { return kind==DestinationKind::Hotel || kind==DestinationKind::Mall || retail(); }
     float throatOffset() const { return kind==DestinationKind::Hotel?17.f:25.5f; }
     V3 entrance() const { return commercial()?at(throatOffset(),-1.f):at(0.f,-2.5f); }
     bool occupies(V3,float margin=0.f) const;
@@ -168,7 +170,8 @@ enum class DealerTier { Budget, Mainstream, Premium, Exotic };
 enum class WorkshopBranch {
     Foundry, BeaconHill, Highridge, Glasshouse, VineFarm,
     Canal, SlateEnd, Northwood, EastMill, FenCross,
-    Harbor, Moorland, HollowEnd, Granary, WestMarsh, Count
+    Harbor, Moorland, HollowEnd, Granary, WestMarsh,
+    CedarPass, Summit, OrchardGrove, NorthShore, Count
 };
 struct GarageSite {
     static constexpr std::string_view name="Foundry Garage";
@@ -209,6 +212,7 @@ struct GarageSite {
             {9.05f,17.8f},{7.55f,13.40f},{8.64f,17.10f},{8.95f,17.65f},{6.80f,14.45f},
             {8.75f,17.50f},{7.55f,15.10f},{8.05f,16.0f},{9.02f,17.85f},{6.95f,13.25f},
             {8.35f,16.75f},{7.15f,13.95f},{7.84f,16.55f},{7.64f,17.3f},{6.70f,13.35f},
+            {8.15f,15.95f},{7.90f,16.10f},{9.02f,17.74f},{8.79f,17.34f},
             {halfWidth,depth}
         }};
         return sizes[unsigned(workshopBranch())];
@@ -255,6 +259,7 @@ struct FuelSite {
 
 class CityLayout final : public TerrainSurface {
 public:
+    static constexpr unsigned previousGarageCount=20,previousFuelCount=18;
     static constexpr unsigned originalFuelCount=4,publishedFuelCount=12;
     static constexpr float waterLevel=-1.72f;
 
@@ -349,6 +354,18 @@ private:
     void addAirportTurnarounds();
     void planIntersections();
     void addAirportInterchange();
+    void addHighlandRoads();
+    void formPortDistrict();
+    struct Slip {
+        std::string_view name;
+        unsigned junction;
+        V3 foot;
+        float merge,side;
+        bool entering;
+        unsigned interchange;
+        unsigned regionalRoute{};
+    };
+    void addBeltwaySlip(const Slip&);
     void addBeltwayInterchanges();
     void buildRiver();
     std::span<const unsigned> riverSpans(float x,float z) const;
@@ -357,9 +374,9 @@ private:
     void addMotorwayApproaches(std::vector<std::vector<V3>>& rampRunways,bool afterInfill);
     GroundLocation locate(float x,float z,bool includeSidewalk=false,float* pavedEdge=nullptr) const;
     void placeFuelSites();
-    void placeRegionalServices();
+    void placeRegionalServices(bool outer);
     void placeOuterFuelStops();
-    void placeDestinations();
+    void placeDestinations(bool retail);
     void indexGarage(unsigned id);
     void indexFuel(unsigned id);
     const Cell* serviceCell(V3 point) const;
@@ -398,6 +415,7 @@ private:
     std::array<std::vector<unsigned>,rows> beltwayEdges_;
     std::vector<Cell> cells_;
     std::array<unsigned,7> granaryCourse_{};
+    bool portGraded_{};
 };
 
 const CityLayout& cityLayout();

@@ -39,6 +39,9 @@ void Highway::gradeSections(const CityLayout& city,const std::vector<Joins>& joi
         const auto& road=sections_[index];
         if (road.mainline()) continue;
         const auto& join=joins[index];
+        // The Moorberry approaches follow the existing mountain grade.
+        // Flattening two wide merge zones here would create steep crests.
+        if (road.interchange==61u) continue;
         markFlat(road.mergeHighway,join.merge);
         levelEnds[index].push_back(road.stations[road.levelStart].distance);
         if (road.connector()) {
@@ -96,7 +99,7 @@ void Highway::gradeSections(const CityLayout& city,const std::vector<Joins>& joi
                 const float end=std::max(0.f,stations[road.levelStart].distance-middle);
                 const float fromApproach=rf::mix(.074f,.094f,smoothUnit(middle/19.f));
                 const float toJunction=rf::mix(.034f,.094f,smoothUnit(end/22.f));
-                grade=std::min(fromApproach,toJunction);
+                grade=road.interchange==61u?fromApproach:std::min(fromApproach,toJunction);
                 if (approach) grade=std::min(grade,.026f+.0033f*middle);
             }
             const auto& anchors=levelEnds[section];
@@ -116,7 +119,7 @@ void Highway::gradeSections(const CityLayout& city,const std::vector<Joins>& joi
             for (auto i=begin;i<=end;++i) connect(join,origin+i,0.f);
         };
         if (!road.mainline()) {
-            weld(road.mergeHighway,joins[section].merge,road.levelStart,stations.size()-1u);
+            if (road.interchange!=61u) weld(road.mergeHighway,joins[section].merge,road.levelStart,stations.size()-1u);
             if (road.connector()) weld(road.sourceHighway,joins[section].source,0u,road.sourceLevelEnd);
         }
     }
@@ -140,8 +143,18 @@ void Highway::gradeSections(const CityLayout& city,const std::vector<Joins>& joi
                 // The inside directional bridges can pass beneath the higher
                 // outside arcs while clearing the through decks. Their IDs
                 // stay in route order for traffic and saved event routes.
-                if (road.directionalFlyover && crossed.connector() &&
-                    road.interchange==crossed.interchange && !crossed.directionalFlyover)
+                // The M1/M4 through lanes run below the beltway. Keep
+                // the four turn spans in two pairs, so a change of motorway
+                // numbering cannot invert the decks at Southgate.
+                const bool through=road.sourceTerminal && road.mergeTerminal;
+                const auto south=[](const HighwaySection& r) {
+                    return r.interchange==7u || r.interchange==40u;
+                };
+                if (through || (south(road) && south(crossed) && crossed.directionalFlyover &&
+                                !road.directionalFlyover) ||
+                    (road.directionalFlyover && crossed.connector() &&
+                     road.interchange==crossed.interchange && !crossed.directionalFlyover &&
+                     (!south(road) || road.sourceHighway==crossed.sourceHighway)))
                     std::swap(from,to);
                 constexpr float separation=streetClearance+deckThickness+.20f;
                 for (auto n:{from,from+1u}) for (auto m:{to,to+1u})
@@ -230,6 +243,27 @@ void Highway::gradeSections(const CityLayout& city,const std::vector<Joins>& joi
             const float fade=1.f-t*t*t*(t*(6.f*t-15.f)+10.f);
             at.center.y+=approachOffset*fade;
             at.crossfall=crossfall*(1.f-smoothUnit(at.distance/rampGroundBlendLength));
+        }
+        if (road.interchange==61u) {
+            // A sloping host also imposes a transverse grade on the
+            // diverging lane. Match the deck at both pavement edges.
+            const auto& host=sections_[road.mergeHighway];
+            const auto height=[&](V3 p) {
+                float station=road.mergeDistance;
+                for (int step=0;step<5;++step) {
+                    const auto at=host.at(station);
+                    station+=rf::dot(p-at.center,rf::cross(at.right,V3{0,1,0}));
+                }
+                return host.at(station).center.y;
+            };
+            for (auto i=road.levelStart;i<stations.size();++i) {
+                auto& at=stations[i];
+                const auto l=height(at.at(-road.halfWidth)),r=height(at.at(road.halfWidth));
+                if (std::abs(height(at.center)-at.center.y)>.025f)
+                    throw std::logic_error("Moorberry ramp grade mismatch");
+                at.center.y=(l+r)*.5f;
+                at.crossfall=(r-l)/(2.f*road.halfWidth);
+            }
         }
         for (std::size_t i=0;i<stations.size();++i) {
             const auto before=i?i-1:road.ring()?stations.size()-2u:0u;

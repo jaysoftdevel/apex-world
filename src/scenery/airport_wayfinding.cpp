@@ -204,9 +204,9 @@ void airportWayfinding(Art& art,const CityLayout& city) {
             const bool outer=std::ranges::count_if(fork.streets,[&](unsigned arm) {
                 return roads[arm].airportExpress;
             })==1;
-            const auto entryName=outer?"Beltway East Entry":"Beltway West Flyover";
-            const std::array outbound{Guide{outer?"M40  BELTWAY EAST":"M40  BELTWAY WEST",
-                outer?"CITY  /  EASTBOUND":"CITY  /  WESTBOUND",branchArrow(city,from,index,entryName),true}};
+            const auto entryName=outer?"M40 Outer Ring Entry":"M40 Inner Ring Flyover";
+            const std::array outbound{Guide{outer?"M40  OUTER RING":"M40  INNER RING",
+                outer?"CITY  /  WESTBOUND":"CITY  /  EASTBOUND",branchArrow(city,from,index,entryName),true}};
             if (outer) gantry(art,city,road,true,84.f,inbound);
             gantry(art,city,road,false,outer?147.f:109.f,outbound);
         } else if (name==airport::parkwayName && to==parkwayHub) {

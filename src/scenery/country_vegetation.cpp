@@ -1,3 +1,4 @@
+#include "city/port.hpp"
 #include "furniture.hpp"
 #include "vegetation.hpp"
 
@@ -40,7 +41,7 @@ void countryTreeBelts(Art& a,const CityLayout& city,const Parcels& lots) {
                 const auto offset=edge+side*(random01(key)-.5f)*10.1f;
                 auto point=road.at(along,offset);
                 const float height=rf::mix(4.25f,10.4f,random01(key+41u));
-                if (city.sidewalkClearance(point)<height || city.waterDistance(point.x,point.z)<height ||
+                if (port::reserved(point.x,point.z,height) || city.sidewalkClearance(point)<height || city.waterDistance(point.x,point.z)<height ||
                     city.occupiesService(point,height) || !a.clearOfStreetWalks(point,height) ||
                     lots.occupied({point,{0,0,1},{1,0,0},height*1.8f,height*1.8f})) continue;
                 point.y=a.pavingGrid.elevation(city,point);

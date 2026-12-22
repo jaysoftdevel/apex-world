@@ -1,3 +1,4 @@
+#include "city/port.hpp"
 #include "parcels.hpp"
 #include "city/southern_ridge.hpp"
 #include "northstar.hpp"
@@ -36,7 +37,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
     };
     const auto fits=[&](const Parcel& parcel,float edgePad=.84f,float vergeGap=.61f) {
         const float reach=std::hypot(parcel.width,parcel.depth)*.5f;
-        if (northstar::reserved(parcel.center,reach) ||
+        if (port::reserved(parcel.center.x,parcel.center.z,reach) || northstar::reserved(parcel.center,reach) ||
             std::hypot(parcel.center.x-southern::signX,parcel.center.z-southern::signZ)<235.f+reach ||
             airport::contains(parcel.center,airport::residentialSetback+reach) || lots.occupied(parcel) ||
             city.railway().reserves(parcel.center,reach+.6f) ||
@@ -123,9 +124,11 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                 high=std::max(high,height);
             }
         }
-        if (high-low>3.1f) return false;
+        const bool terrace=design.kind==BuildingKind::House && plot.center.x<-3280.f && plot.center.z<-2730.f;
+        if (high-low>(terrace?4.6f:3.1f)) return false;
         plot.center.y=high-.16f;
         design.foundation=high-low+.44f;
+        design.quarter=quarterAt(plot.center);
         design.facadeOrdinal=unsigned(a.art.mapBuildings.size())+1u;
         return true;
     };
@@ -182,7 +185,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
             };
             const float baseHeight=BuildingDesign::base+design.floorHeight*float(podium);
             if (infillMidrise(design)) {
-                const InfillEnvelope block(design,exterior.seed,plot.width,plot.depth);
+                const InfillEnvelope block(design,infillStyle(design,exterior.seed),plot.width,plot.depth);
                 proxy({0,block.shoulder*.5f,0},plot.width,block.shoulder,plot.depth);
                 if (block.lower<design.floors)
                     proxy(block.offset+V3{0,(block.shoulder+baseHeight)*.5f,0},
@@ -671,8 +674,9 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
             const float blockDensity=city.urbanDensity(road.at(road.length*.5f,0.f));
             const float coreInfill=smooth((blockDensity-.56f)/.38f);
             for (float side:{-1.f,1.f}) {
-                const float step=road.outskirts?(avenue?32.f:44.f):
-                    pass==2?rf::mix(16.1f,14.4f,coreInfill):avenue?25.6f:19.8f;
+                const auto plan=quarterPlan(quarterAt(road.at(road.length*.5f)));
+                const float step=plan.spacing*(road.outskirts?(avenue?32.f:44.f):
+                    pass==2?rf::mix(16.1f,14.4f,coreInfill):avenue?25.6f:19.8f);
                 const float phase=pass==2?step*.49f:random01(i*2539u+127u)*4.78f;
                 const float first=city.junctions()[road.junctions[0]].radius+6.f;
                 const float last=road.length-city.junctions()[road.junctions[1]].radius-6.f;
@@ -765,6 +769,8 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                         design.towerStyle=std::array{TowerStyle::Standard,TowerStyle::Finned,TowerStyle::Standard,
                             TowerStyle::OpenCrown,TowerStyle::Braced,TowerStyle::Standard}[seed/513u%6u];
                     const bool detail=!rural;
+                    if (kind==BuildingKind::Tower && seed%4u!=0u)
+                        design.towerStyle=quarterPlan(design.quarter).crown;
                     std::optional<ResidentialYards> yards;
                     if (suburban && kind==BuildingKind::House) {
                         yards=fitYards(plot,setback,seed);
@@ -961,9 +967,15 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         // Keep stands of trees between groups of ridge homes. Do not pack
         // unused hillside frontage with a second row of tiny cottages.
         if (ridge && (pocket || random01(street*1337u+unsigned(along/100.f)*5923u)<.24f)) return false;
-        const float width=std::min(slotWidth-.92f,(pocket?rf::mix(7.7f,6.1f,spread):
+        // Larger homes on the rock benches need a broad retaining wall
+        // and a shallower cut than the deep lots in the valley.
+        const bool highland=ridge && station.x<-3300.f && station.z<-2750.f;
+        if (highland && random01(seed+7167u)<.53f) return false;
+        const bool villa=highland && slotWidth>15.f && random01(seed+8713u)<.52f;
+        const float width=villa?std::min(slotWidth-2.1f,rf::mix(12.6f,15.4f,random01(seed+637u))):
+            std::min(slotWidth-.92f,(pocket?rf::mix(7.7f,6.1f,spread):
             rf::mix(10.2f,8.35f,spread))*rf::mix(.87f,1.10f,random01(seed+637u)));
-        const float depth=std::min(13.45f,(pocket?rf::mix(9.8f,7.8f,spread):rf::mix(12.9f,10.3f,spread))*
+        const float depth=villa?rf::mix(8.7f,10.2f,random01(seed+927u)):std::min(13.45f,(pocket?rf::mix(9.8f,7.8f,spread):rf::mix(12.9f,10.3f,spread))*
             rf::mix(.89f,1.18f,random01(seed+927u)));
         const float setback=ridge?rf::mix(5.1f,7.3f,random01(seed+2591u)):
             (pocket?rf::mix(1.95f,3.8f,spread):rf::mix(3.1f,6.25f,spread))*rf::mix(.86f,1.14f,random01(seed+2591u));
@@ -987,11 +999,11 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         const auto kind=depot?BuildingKind::Workshop:market?BuildingKind::Shop:BuildingKind::House;
         const auto yards=kind==BuildingKind::House?fitYards(plot,setback,seed):std::nullopt;
         if (kind==BuildingKind::House && !yards) return false;
-        const int levels=1+int(!depot && !pocket && random01(seed+8101u)<(ridge?.71f:rf::mix(.66f,.11f,spread)));
+        const int levels=villa?2:1+int(!depot && !pocket && random01(seed+8101u)<(ridge?.71f:rf::mix(.66f,.11f,spread)));
         const auto color=districtPaint(colored(homePaint[seed/17u%homePaint.size()],
             rf::mix(.88f,1.04f,random01(seed+5323u))),district.palette);
         BuildingDesign design{kind,color,levels,
-            depot?4.13f:market?3.46f:rf::mix(2.83f,3.06f,random01(seed+4831u)),1.f,TowerStyle::Standard,{}};
+            depot?4.13f:market?3.46f:villa?3.29f:rf::mix(2.83f,3.06f,random01(seed+4831u)),1.f,TowerStyle::Standard,{}};
         design.character=district.character;
         if (!prepareFoundation(plot,design)) return false;
         const auto access=accessFor(plot,road,width*(seed%2u==0u?.18f:-.18f));
@@ -1002,7 +1014,8 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
             const float rise=access->line.door.y-access->line.sidewalk.y;
             if (rise>(access->walk.depth-1.42f)*.51f || rise<-.55f) return false;
             design.character=BuildingCharacter::Terrace;
-            design.roof.form=std::array{RoofForm::Flat,RoofForm::Shed,RoofForm::Terrace,
+            design.roof.form=villa?(seed%3u?RoofForm::Terrace:RoofForm::Flat):
+                std::array{RoofForm::Flat,RoofForm::Shed,RoofForm::Terrace,
                 RoofForm::Butterfly,RoofForm::Flat}[seed/271u%5u];
         }
         elevations.assign(design,seed,false);

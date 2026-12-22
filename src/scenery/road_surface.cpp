@@ -106,7 +106,7 @@ std::vector<AsphaltRepair> planAsphaltRepairs(const CityLayout& city) {
     for (unsigned id=0;id<streets.size();++id) {
         const auto& road=streets[id];
         if ((road.kind!=StreetKind::Avenue && road.kind!=StreetKind::Local) ||
-            road.rampDirection || road.airportAccess || road.airportExpress || road.circleRadius>0.f) continue;
+            road.rampDirection || road.airportAccess || road.dividedParkway() || road.circleRadius>0.f) continue;
         const float first=city.junctions()[road.junctions[0]].radius+10.f;
         const float last=road.length-city.junctions()[road.junctions[1]].radius-10.f;
         if (last-first<4.f) continue;

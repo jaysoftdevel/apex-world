@@ -24,6 +24,14 @@ struct FacadeOccupancy {
     unsigned seed{};
 };
 
+// Ground is in view at any streaming distance, including immediately after
+// fast travel. Keep its sRGB colour resident from the very first frame.
+constexpr bool residentTurf(std::string_view name) {
+    return name=="park-soil" || name=="sandy-loam" || name=="orchard-soil" ||
+           name=="riparian-silt" || name=="cut-lawn" || name=="bank-grass" ||
+           name=="orchard-grass" || name=="gravel-edge";
+}
+
 struct FinishTexture {
     std::string_view name;
     bool emissive=false;

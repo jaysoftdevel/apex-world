@@ -13,9 +13,9 @@ void landscapeTexture(Art& a,const std::filesystem::path& assets) {
     const auto root=assets/"scans"/"ground";
     const auto gravel=textureSet(a,root/"diff.jpg",root/"nor_gl.jpg",root/"arm.jpg");
     const auto soil=preparedFinish(a,assets/"materials","park-soil").surface;
-    bindFinish(a,Ground,soil,3.8f,.78f,{38.f,.23f,.23f,.32f});
+    bindFinish(a,Ground,soil,3.8f,.70f,{38.f,.16f,.19f,.28f});
     auto& ground=a.finish[Ground];
-    ground.macroVariation=.58f;
+    ground.macroVariation=.53f;
     ground.occlusionStrength=.73f;
     ground.wetness=.30f;
     ground.wetnessVariation=.77f;
@@ -84,7 +84,7 @@ void roadTextures(Art& a,const std::filesystem::path& assets) {
     // the local mix across road pieces, intersections, ramps and airfields.
     const auto asphalt=stagePaving(a,PavingMix::Asphalt);
     a.material(CityAsphalt,{.97f,.99f,1.f,1.f},.98f,false);
-    bindFinish(a,CityAsphalt,asphalt,aggregateMetres,.69f,{115.f,.056f,.062f,.092f});
+    bindFinish(a,CityAsphalt,asphalt,aggregateMetres,.63f,{115.f,.036f,.049f,.082f});
     auto& road=a.finish[CityAsphalt];
     road.projection=gfx::TextureProjection::Pavement;
     road.wetness=.94f;
@@ -102,7 +102,7 @@ void roadTextures(Art& a,const std::filesystem::path& assets) {
     repair.normalScale=.47f;
     repair.wetness*=.79f;
     repair.wetnessVariation=.65f;
-    repair.clearcoatRoughness=.43f;
+    repair.clearcoatRoughness=.37f;
     repair.detail={112.f,.024f,.026f,.061f};
 
     repair.depthBias=.5f;
@@ -290,7 +290,9 @@ void outdoorFinishProfiles(Art& a) {
     orchard.detail={39.f,.16f,.26f,.23f};
     auto& silt=a.finish[ShoreSoil];
     silt.wetness=.41f;
-    silt.indirectSpecular=.65f;
+    silt.indirectSpecular=.72f;
+    silt.wetnessVariation=.82f;
+    silt.clearcoatRoughness=.46f;
     silt.normalScale=.38f;
     silt.detail={47.f,.12f,.11f,.22f};
     auto& gravel=a.finish[GravelShoulder];
@@ -301,10 +303,15 @@ void outdoorFinishProfiles(Art& a) {
 
     for (const auto slot:{Lawn,BankGrass,OrchardLawn}) {
         auto& grass=a.finish[slot];
-        grass.normalScale=.41f;
-        grass.detail={58.f,.115f,.135f,.16f};
-        grass.macroVariation=.42f;
-        grass.wetness=.11f;
+        // Clipped lawns, rough riverbanks and orchard understory differ
+        // in blade spacing, grazing response and rain retention.
+        const bool bank=slot==BankGrass,clipped=slot==Lawn;
+        grass.normalScale=bank?.53f:clipped?.36f:.45f;
+        grass.detail={bank?39.f:clipped?64.f:49.f,.086f,bank?.16f:.115f,.155f};
+        grass.macroVariation=bank?.53f:clipped?.30f:.43f;
+        grass.diffuseWrap=.18f;
+        grass.sheen=clipped?.048f:.071f;
+        grass.wetness=bank?.21f:clipped?.11f:.15f;
         grass.wetnessVariation=.60f;
         grass.indirectSpecular=.49f;
     }

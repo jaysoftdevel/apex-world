@@ -149,6 +149,70 @@ void hotelEntrance(Art& a,const CityDestination& site) {
     a.rounded(Charcoal,{0,.151f,hotelFront-1.48f},{3.74f,.025f,3.96f},{.68f,.33f,.27f,1});
 }
 
+// Both retail formats share a clear cross aisle between their two curb
+// cuts. The centre walk leads from the customer bays to the sliding doors.
+constexpr float storeFront=-17.f;
+float shopWidth(const CityDestination& site) { return site.halfWidth*2.f-12.f; }
+float shopDepth(const CityDestination& site) { return site.depth+storeFront-3.f; }
+float shopHeight(const CityDestination& site) { return site.kind==DestinationKind::Supermarket?7.2f:5.85f; }
+
+void retailFrontage(Art& a,const CityDestination& site) {
+    const bool market=site.kind==DestinationKind::Supermarket;
+    const auto trimColor=std::array{Color{.25f,.53f,.43f,1},Color{.85f,.42f,.16f,1},
+        Color{.25f,.46f,.69f,1}}[site.design%3u];
+    const auto cladding=market?HonedConcrete:BoardConcrete;
+    const float width=shopWidth(site),depth=shopDepth(site),height=shopHeight(site);
+    const float mid=storeFront-depth*.5f;
+    a.cube(cladding,{0,height*.5f-.20f,mid},{width,height+.40f,depth},limestone);
+    a.obstacle({0,height*.5f,mid},{width,height,depth});
+    a.cube(MarineSteel,{0,height+.14f,mid},{width+.56f,.31f,depth+.53f},trim);
+    for (float side:{-1.f,1.f}) {
+        for (int i=0;i<(market?3:1);++i) {
+            const float x=side*(8.f+6.f*i);
+            a.cube(WeatheredMetal,{x,height+.93f,mid-3.f},{4.32f,1.31f,2.1f},trim);
+            for (int slat=0;slat<6;++slat)
+                a.cube(Charcoal,{x,height+.46f+.164f*slat,mid-1.94f},{3.94f,.065f,.045f});
+        }
+        const int bays=market?9:7;
+        for (int i=0;i<bays;++i) {
+            const float x=side*(4.88f+3.55f*i);
+            windowBay(a,{x,1.99f,storeFront+.11f},3.29f,3.38f,0.f,17u*site.design+i,trim);
+            a.cube(AnodizedTrim,{x,1.17f,storeFront+.35f},{3.32f,.11f,.06f},trimColor);
+        }
+        windowBay(a,{side*1.41f,1.86f,storeFront+.26f},2.68f,3.64f,0.f,3u,bronze);
+        a.cube(WeatheredMetal,{side*.27f,1.21f,storeFront+.53f},{.08f,.82f,.11f},trim);
+        for (int i=0;i<6;++i) {
+            const float x=side*(3.25f+3.06f*i);
+            wheelLine(a,x,-10.51f,.11f,5.25f);
+            if (i==5) continue;
+            const V3 stop{x+side*1.53f,.082f,-12.63f};
+            a.rounded(Cement,stop,{1.71f,.16f,.22f},limestone);
+        }
+        for (float x:{3.38f,18.75f}) {
+            const V3 post{side*x,2.02f,storeFront+2.25f};
+            a.cube(AnodizedTrim,post,{.22f,4.04f,.22f},bronze);
+            a.obstacle(post,{.23f,4.04f,.23f});
+        }
+        a.cube(WarmDiffuser,{side*8.9f,3.94f,storeFront+1.79f},{16.f,.048f,.13f},warmWhite);
+        a.art.lights.push_back(stripLight({side*6.8f,3.86f,storeFront+1.84f},{0,-1,.27f},{2.f,0,0},
+            .12f,1230.f,14.f,.61f,1.22f,gfx::lightColorTemperature(3500.f)));
+    }
+    for (int i=-2;i<=2;++i) wheelLine(a,.72f*i,-4.f,.37f,5.5f);
+    a.cube(AnodizedTrim,{0,4.15f,storeFront+1.31f},{width-.9f,.36f,2.84f},trimColor);
+    a.cube(MarineSteel,{0,4.97f,storeFront+.15f},{width+.21f,1.42f,.34f},trimColor);
+    std::string label(site.name);
+    for (auto& ch:label) if (ch>='a' && ch<='z') ch=char(ch-'a'+'A');
+    nameboard(a,label,{0,5.24f,storeFront+.42f},market?21.f:17.f,1.54f);
+    if (market) {
+        // Trolley shelter flanks the pedestrian path, outside the turning aisle.
+        a.cube(SatinGlass,{-12.f,2.53f,-14.91f},{4.54f,.081f,2.16f},trim);
+        for (float x:{-14.14f,-9.86f}) {
+            a.cube(WeatheredMetal,{x,1.22f,-14.91f},{.11f,2.57f,1.96f},trimColor);
+            a.obstacle({x,1.22f,-14.91f},{.12f,2.57f,1.96f});
+        }
+    }
+}
+
 void cityMall(Art& a,const CityDestination& site) {
     const bool meridian=site.design==0u;
     const Finish wall=meridian?BoardConcrete:TerracottaRoof;
@@ -232,8 +296,9 @@ void buildCityDestinations(Art& a,const CityLayout& city) {
                 buildMonumentLights(a,site);
                 break;
             case DestinationKind::Hotel: cityHotel(a,site); break;
+            case DestinationKind::Store: case DestinationKind::Supermarket: retailFrontage(a,site); break;
             case DestinationKind::Mall: cityMall(a,site); break;
-            case DestinationKind::Airport: case DestinationKind::MotorPark: case DestinationKind::RidgeSign: case DestinationKind::RailStation: break;
+            case DestinationKind::Airport: case DestinationKind::MotorPark: case DestinationKind::Port: case DestinationKind::RidgeSign: case DestinationKind::RailStation: break;
             }
         });
         const float yaw=std::atan2(site.outward.x,site.outward.z);
@@ -242,6 +307,12 @@ void buildCityDestinations(Art& a,const CityLayout& city) {
             markBuilding(a,city,site,0.f,-30.8f,49.f,24.5f,site.at(0.f,-18.48f));
             a.art.reflectionBoxes.push_back({site.at(0.f,-30.8f)+V3{0,18.f,0},{24.5f,18.f,12.25f},yaw,
                 {.37f,.42f,.45f,1},.33f});
+        } else if (site.retail()) {
+            const float depth=shopDepth(site),width=shopWidth(site),height=shopHeight(site);
+            const float mid=storeFront-depth*.5f;
+            markBuilding(a,city,site,0.f,mid,width,depth,site.at(0.f,storeFront+.55f));
+            a.art.reflectionBoxes.push_back({site.at(0.f,mid)+V3{0,height*.5f,0},
+                {width*.5f,height*.5f,depth*.5f},yaw,{.45f,.48f,.44f,1},.28f});
         } else if (site.kind==DestinationKind::Mall) {
             buildDestinationParking(a,site);
             markBuilding(a,city,site,-42.3f,-32.4f,24.f,51.4f,site.at(-25.5f,-6.7f));

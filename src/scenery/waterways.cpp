@@ -1,3 +1,4 @@
+#include "city/port.hpp"
 #include "roads.hpp"
 
 namespace relay::scenery {
@@ -18,6 +19,21 @@ void waterways(Art& art,const CityLayout& city) {
         if (i%5u==0u) art.flush();
     }
     art.flush();
+    // Tile the tidal basin so distant water and pier faces cull independently.
+    // The overlap is buried below dry land and prevents cracks at the seawall.
+    for (const auto& r:port::coast) {
+        const int rows=int(std::ceil((r.north-r.south)/64.f));
+        const int columns=int(std::ceil((port::westLimit-std::min(r.top,r.bottom))/86.f));
+        const auto sea=[&](int row,int column) {
+            const float z=rf::mix(r.north,r.south,float(row)/rows);
+            const float x=rf::mix(port::edge(r,z)-5.f,port::westLimit,float(column)/columns);
+            return surfaceVertex({x,CityLayout::waterLevel,z},{.57f,.83f,.89f,1},.124f);
+        };
+        for (int j=0;j<rows;++j) for (int i=0;i<columns;++i) {
+            mesh.smoothQuad(sea(j,i),sea(j,i+1),sea(j+1,i+1),sea(j+1,i));
+            if (i%4==3 || i==columns-1) art.flush();
+        }
+    }
     const auto& lake=city.lake();
     V3 center{};
     for (V3 p:lake) center+=p;

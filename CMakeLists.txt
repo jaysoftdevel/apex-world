@@ -4,6 +4,7 @@ add_library(relay-world STATIC
     src/city/airport.cpp
     src/city/beltway_access.cpp
     src/city/destination_sites.cpp
+    src/city/districts.cpp
     src/city/ground.cpp
     src/city/intersections.cpp
     src/city/layout_math.cpp
@@ -78,6 +79,7 @@ add_library(relay-world STATIC
     src/scenery/recreation_parks.cpp
     src/scenery/residential_yards.cpp
     src/scenery/road_signs.cpp
+    src/scenery/district_signs.cpp
     src/scenery/paving_material.cpp
     src/scenery/road_surface.cpp
     src/scenery/safehouse.cpp

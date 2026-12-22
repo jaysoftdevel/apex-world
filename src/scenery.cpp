@@ -1,7 +1,7 @@
 #include "scenery/advertising.hpp"
 #include "scenery/art.hpp"
 #include "scenery/airport_art.hpp"
-#include "scenery/city_queue.hpp"
+#include "scenery/stream_plan.hpp"
 #include "scenery/city_destinations.hpp"
 #include "scenery/entries.hpp"
 #include "scenery/facilities.hpp"
@@ -11,8 +11,12 @@
 #include "scenery/glassport_ridge.hpp"
 #include "scenery/northstar_track.hpp"
 #include "scenery/northstar_facilities.hpp"
+#include "scenery/northstar_admission.hpp"
+#include "scenery/harbor_fleet.hpp"
+#include "scenery/harbor_industry.hpp"
 #include "scenery/southern_rocks.hpp"
 #include "scenery/materials.hpp"
+#include "scenery/regional_materials.hpp"
 #include "scenery/metro.hpp"
 #include "scenery/parcels.hpp"
 #include "scenery/roads.hpp"
@@ -73,6 +77,7 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
     workshopMaterials(a,assets,false);
     districtFinishes(a,assets/"materials");
     outdoorFinishProfiles(a);
+    regionalFinishes(a);
     a.finish[Roof].castShadow=true;
     setStage("Shaping terrain and sidewalks",.15f);
     terrain(a,city);
@@ -98,7 +103,9 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
     a.finishClusters();
     a.finishRoadMeshes();
     setStage("Building Glassport's neighbourhoods",.50f);
-    const auto lots=cityBlocks(a,city);
+    glassportLookout(a,city);
+    auto lots=cityBlocks(a,city);
+    southhaven::industry(a,city,lots);
     buildCityDestinations(a,city);
     a.indexStreetWalks();
     neighborhoodStorefronts(a,city);
@@ -111,6 +118,9 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
     orchardCircuit(a,city,world.track(Venue::Orchard));
     northstarTrack(a);
     northstarFacilities(a);
+    northstar_venue::admission(a);
+    southhaven::build(a);
+    for (const auto& vessel:southhaven::fleet) southhaven::coastalCargo(a,vessel);
     setStage("Building Glassport International Airport",.78f);
     buildAirport(a,city);
     setStage("Building the Glassport Metro",.81f);
@@ -148,6 +158,7 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
     roadGuideGantry(a,city,89,280,90);
     roadGuideGantry(a,city,282,285,286);
     advanceDirectionSigns(a,city);
+    districtEntranceSigns(a,city);
     cityAdvertising(a,city,lots);
     prepareNightReflectionBoxes(a,city);
     bakeNightIrradiance(a,city);
@@ -220,8 +231,7 @@ struct CityBuild::Impl {
     std::deque<std::future<TerrainTile>> preparingTerrain;
     std::optional<TerrainUpload> readyTerrain;
     std::unique_ptr<rf::Jobs> preparationWorkers;
-    struct RouteSample { V3 point; float penalty; };
-    std::vector<RouteSample> routeSamples;
+    StreamPlan plan;
 
     Impl(gfx::Renderer& renderer,const OpenWorld& world,V3 start,const LoadingProgress& loading,
          CityRenderDispatch dispatch)
@@ -314,6 +324,7 @@ struct CityBuild::Impl {
     }
 
     void warm(V3 center,float radius,const LoadingProgress& loading) {
+        plan.invalidate();
         while (!prepared.empty()) publishPrepared(prepared.begin());
         while (readyTerrain || !preparingTerrain.empty()) {
             if (!readyTerrain) {
@@ -372,7 +383,8 @@ std::size_t CityBuild::pendingClusters() const {
         std::size_t(state.readyTerrain.has_value());
 }
 
-bool CityBuild::advance(V3 eye,std::span<const V3> ahead,const rf::CullingFrustum* textureGuard,float frameSeconds) {
+bool CityBuild::advance(V3 eye,std::span<const V3> ahead,const rf::CullingFrustum* textureGuard,
+                        float frameSeconds,std::span<const scene_detail::StreamBranch> branches,float speed) {
     auto& state=*impl_;
     const auto end=state.deferred.cells.end();
     using Clock=std::chrono::steady_clock;
@@ -403,74 +415,18 @@ bool CityBuild::advance(V3 eye,std::span<const V3> ahead,const rf::CullingFrustu
     // Do not pay for a fresh district search after a heavy terrain upload.
     // Once those queues drain, the next frame can select work again.
     if ((state.active==end || stageTerrain) && Clock::now()<deadline) {
-        constexpr float viewReach=1500.f,forecastReach=1150.f,firstPenalty=33.f;
-        V3 low{eye.x-viewReach,0.f,eye.z-viewReach},high{eye.x+viewReach,0.f,eye.z+viewReach};
-        state.routeSamples.clear();
-        float travel=0.f;
-        auto previous=eye;
-        for (const auto point:ahead) {
-            const float step=rf::flatDistance(previous,point);
-            previous=point;
-            if (step<.1f) continue;
-            travel+=step;
-            // Rank by travel distance along the route, including curved ramps.
-            // A denser forecast cannot move a district down the job queue.
-            const float penalty=firstPenalty+travel*.24f;
-            const float reach=forecastReach-penalty;
-            if (reach<0.f) break;
-            state.routeSamples.push_back({point,penalty});
-            low={std::min(low.x,point.x-reach),0.f,std::min(low.z,point.z-reach)};
-            high={std::max(high.x,point.x+reach),0.f,std::max(high.z,point.z+reach)};
-        }
-        // Every eligible cell touches this envelope. Keep the extra cell on the
-        // lower edge so a cell ending exactly at the boundary can still qualify.
-        const auto cell=[](float metres) { return int(std::floor(metres/CityVisuals::cellSize)); };
-        const int firstX=cell(low.x)-1,lastX=cell(high.x);
-        const int firstZ=cell(low.z)-1,lastZ=cell(high.z);
-        float distance=std::numeric_limits<float>::max(),terrainDistance=distance;
-        auto nextTerrain=end,nextJobs=end;
-        for (auto cluster=state.deferred.cells.lower_bound({firstX,firstZ});
-             cluster!=end && cluster->first.first<=lastX;++cluster) {
-            const auto z=cluster->first.second;
-            if (z<firstZ || z>lastZ) continue;
-            const bool canRunJobs=state.active==end && !cluster->second.jobs.empty();
-            const bool canPrepareTerrain=stageTerrain && !cluster->second.terrain.empty();
-            if (!canRunJobs && !canPrepareTerrain) continue;
-            const float near=CityVisuals::distance(cluster->first,eye);
-            float approach=std::numeric_limits<float>::max();
-            // Samples are in travel order. Once the penalty alone exceeds
-            // the best approach, every later sample is dominated. Reject
-            // off-route cells in squared metres before taking a square root.
-            for (const auto& sample:state.routeSamples) {
-                if (sample.penalty>=approach) break;
-                const float squared=CityVisuals::distanceSquared(cluster->first,sample.point);
-                const float remaining=std::min(approach,near<=viewReach?viewReach+72.f:forecastReach)-sample.penalty;
-                if (squared<=remaining*remaining) approach=std::sqrt(squared)+sample.penalty;
-            }
-            if (near>viewReach && approach>forecastReach) continue;
-            const float offAxis=textureGuard && near>140.f &&
-                !CityVisuals::intersects(cluster->first,eye.y,*textureGuard)?72.f:0.f;
-            const float score=std::min(near+offAxis,approach)-(cluster->second.critical?24.f:0.f);
-            if (canRunJobs && score<distance) {
-                nextJobs=cluster;
-                distance=score;
-            }
-            if (canPrepareTerrain && score<terrainDistance) {
-                nextTerrain=cluster;
-                terrainDistance=score;
-            }
-        }
-        if (state.active==end) state.active=nextJobs;
-        if (state.active==end && textureGuard)
-            state.active=state.deferred.nextReadAheadCell(eye,*textureGuard,false);
-        if (nextTerrain==end && stageTerrain && textureGuard)
-            nextTerrain=state.deferred.nextReadAheadCell(eye,*textureGuard,true);
-        if (nextTerrain!=end) {
-            auto& cell=nextTerrain->second;
+        auto& cells=state.deferred.cells;
+        state.plan.refresh(cells,eye,ahead,branches,speed,textureGuard,frameSeconds);
+        if (state.active==end) state.active=state.plan.nextGeometry(cells);
+        // Keep workers fed, but leave the foreground upload budget and queue caps intact.
+        const auto limit=state.preparationThreads+1u-unsigned(state.readyTerrain.has_value());
+        while (state.preparingTerrain.size()<limit && Clock::now()<deadline) {
+            auto cluster=state.plan.nextTerrain(cells);
+            if (cluster==end) break;
+            auto& cell=cluster->second;
             state.preparingTerrain.push_back(state.workers().submit(std::move(cell.terrain.front())));
             cell.terrain.pop_front();
-            if (cell.terrain.empty() && cell.jobs.empty() && nextTerrain!=state.active)
-                state.deferred.cells.erase(nextTerrain);
+            if (cell.terrain.empty() && cell.jobs.empty() && cluster!=state.active) cells.erase(cluster);
         }
     }
     if (state.active!=end) {

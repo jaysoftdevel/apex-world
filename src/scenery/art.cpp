@@ -1,4 +1,5 @@
 #include "art.hpp"
+#include "track_lighting.hpp"
 #include "skyline_windows.hpp"
 
 #include <algorithm>
@@ -418,6 +419,17 @@ void Art::roadsideLight(gfx::Light light,unsigned appearance,bool streetLamp) {
         light.stableDirectLighting=true;
     }
     art.lights.push_back(light);
+}
+
+void addTrackSpotlight(Art& a,gfx::Light lamp) {
+    // stripLight has already converted the original flux to peak candela.
+    // Widening first would spread that flux and lower the on-axis intensity.
+    lamp.intensity*=1.5f;
+    lamp.innerCone*=1.5f;
+    lamp.outerCone*=1.5f;
+    lamp.castShadow=false; // Wide, unshadowed strips can span more than a hemisphere.
+    lamp.shadowId=trackLampBase+a.art.lights.size();
+    a.roadsideLight(lamp,~0u,true);
 }
 
 unsigned Art::buildingTile(V3 position) {

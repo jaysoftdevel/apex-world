@@ -231,10 +231,10 @@ void CityLayout::addAirportInterchange() {
         });
         motorwayApproaches_.push_back({street,0u,merge->distance,side,enters,airport::interchange});
     };
-    ramp(junction,"M3 Airport Eastbound Exit",{1182,0,2130},{832,0,1990},-1.f,false);
-    ramp(junction,"Beltway East Entry",{1354,0,2125},{1550,0,1770},-1.f,true);
-    ramp(curve,"M3 Airport Westbound Flyover",{1603,0,2275},{1954,0,1374},1.f,false);
-    ramp(curve,"Beltway West Flyover",{1370,0,2300},{415,0,2023},1.f,true);
+    ramp(junction,"M3 Airport Outer Exit",{1182,0,2130},{832,0,1990},-1.f,false);
+    ramp(junction,"M40 Outer Ring Entry",{1354,0,2125},{1550,0,1770},-1.f,true);
+    ramp(curve,"M3 Airport Inner Flyover",{1603,0,2275},{1954,0,1374},1.f,false);
+    ramp(curve,"M40 Inner Ring Flyover",{1370,0,2300},{415,0,2023},1.f,true);
     for (unsigned id=first;id<junctions_.size();++id) indexJunction(id);
 }
 
@@ -314,8 +314,8 @@ void CityLayout::addAirportRoads(unsigned ashFord) {
     // public ring in a single winding, with a real node at the main gate.
     constexpr std::array ringOffsets{
         V3{350,0,410},V3{456,0,303},V3{456,0,70},V3{456,0,-218},
-        V3{400,0,-343},V3{272,0,-404},V3{-270,0,-404},V3{-395,0,-331},
-        V3{-456,0,-193},V3{-456,0,214},V3{-393,0,351},V3{-239,0,416},
+        V3{400,0,-343},V3{238,0,-440},V3{-316,0,-443},V3{-515,0,-302},
+        V3{-671,0,-48},V3{-735,0,185},V3{-573,0,374},V3{-239,0,416},
         V3{135,0,416}
     };
     std::array<unsigned,ringOffsets.size()> motorPark{};
@@ -482,8 +482,8 @@ void CityLayout::addAirportRoads(unsigned ashFord) {
     approach(west,entry);
     // Give the riverside lots behind the circuit two public exits.
     unsigned bank=motorPark[9];
-    for (const auto p:std::array{V3{-2410,0,4100},V3{-2520,0,4200},
-            V3{-2490,0,4390},V3{-2260,0,4430}}) {
+    for (const auto p:std::array{V3{-2588,0,4248},V3{-2580,0,4384},
+            V3{-2502,0,4449},V3{-2325,0,4447}}) {
         const auto next=node(p.x,p.z);
         link(bank,next,"Northstar Riverside",6.25f,1.6f,Access::Public);
         bank=next;

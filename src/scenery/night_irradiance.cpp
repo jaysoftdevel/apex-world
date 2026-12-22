@@ -122,9 +122,9 @@ void bakeNightIrradiance(Art& art,const CityLayout& city) {
     }
     // Broad indirect light from the floodlit letters on the exposed bluff.
     // Place the bounce in the highest slice of the irradiance grid.
-    for (float t=-100.f;t<=100.f;t+=50.f)
+    for (float t=-54.f;t<=54.f;t+=36.f)
         inject({southern::signX+t*.73f+12.f,95.f,southern::signZ-t*.68f+13.f},
-            {.22f,.16f,.10f},84.f,61.f);
+            {.125f,.088f,.061f},59.f,61.f);
     // Planes side by side, then a 4 m sky-aperture map. A single resident
     // image avoids a new texture unit and works with the GL 3.3 sampler budget.
     constexpr int maskSize=2304;

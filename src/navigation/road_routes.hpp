@@ -11,8 +11,8 @@ struct RoadLeg {
     RouteSurface surface=RouteSurface::Street;
 };
 
-struct CarriagewayPoint { unsigned section; float station,side; };
-struct RouteEndpoint { RoadPoint road; int direction{}; };
+using CarriagewayPoint=MotorwayPoint;
+struct RouteEndpoint { RoadPoint road; int direction{}; std::optional<MotorwayPoint> motorway{}; };
 float distanceAhead(const HighwaySection&,CarriagewayPoint from,CarriagewayPoint to);
 
 std::vector<RoadLeg> shortestRoute(const CityLayout&,RoadPoint from,RoadPoint to,

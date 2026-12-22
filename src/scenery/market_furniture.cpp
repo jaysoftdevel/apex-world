@@ -253,7 +253,7 @@ bool plaza(Art& a,const CityLayout& city,V3 center,V3 outward,float verge,Furnis
 
 bool publicStreet(const CityStreet& road) {
     return (road.kind==StreetKind::Avenue || road.kind==StreetKind::Local) &&
-        !road.rampDirection && !road.airportExpress && !road.airportAccess &&
+        !road.rampDirection && !road.dividedParkway() && !road.airportAccess &&
         road.access==CityStreet::AirportAccess::Public && !road.plannedNeighborhood;
 }
 

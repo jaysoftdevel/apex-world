@@ -10,6 +10,7 @@
 #include "city/layout_math.hpp"
 #include "city/southern_ridge.hpp"
 #include "city/forecourt.hpp"
+#include "city/port.hpp"
 
 namespace relay {
 
@@ -105,7 +106,7 @@ float CityLayout::streetElevation(const CityStreet& street,float along,float off
 
 float CityLayout::waterDistance(float x,float z) const {
     const V3 p{x,0.f,z};
-    float distance=80.f;
+    float distance=portGraded_?port::distance(x,z):80.f;
     for (const unsigned i:riverSpans(x,z)) {
         const auto& a=river_[i];
         const auto& b=river_[i+1];
@@ -124,6 +125,7 @@ float CityLayout::waterDistance(float x,float z) const {
 }
 
 bool CityLayout::waterAt(float x,float z) const {
+    if (portGraded_ && port::wet(x,z)) return true;
     const V3 p{x,0.f,z};
     const auto contains=[&](V3 a,V3 b,V3 c) {
         const float ab=rf::cross(b-a,p-a).y,bc=rf::cross(c-b,p-b).y,ca=rf::cross(a-c,p-c).y;
@@ -212,7 +214,7 @@ CityPaving CityLayout::paving(float x,float z) const {
     const auto* road=location.street;
     const float apron=drivewayWeight(p);
     if (apron>0.f) verge=std::min(verge,(.5f-apron)*2.f);
-    const float drivingLane=std::min(fuelLaneEdge(p),destinationLaneEdge(p));
+    const float drivingLane=std::min({fuelLaneEdge(p),destinationLaneEdge(p),northstar::parkingEdge(p)});
     verge=std::min(verge,drivingLane);
     const auto& square=civicSquare_;
     if (x>=square.bounds.lo.x-9.f && x<=square.bounds.hi.x+9.f &&
@@ -278,7 +280,12 @@ V3 CityLayout::roadPosition(RoadPoint point) const {
 
 float CityLayout::landElevation(float x,float z) const {
     const float water=waterDistance(x,z);
-    const float hills=southern::uplands(x,z,terrainProfile(x,z));
+    float hills=southern::uplands(x,z,terrainProfile(x,z));
+    if (portGraded_ && x>2520.f && z<-2120.f) {
+        hills=port::grade(x,z,hills);
+        if (port::reserved(x,z) && z<=-3000.f && x>=3070.f)
+            return water<0.f?waterLevel-4.f:hills;
+    }
     return water<0.f?waterLevel-.11f-3.7f*smooth(-water/19.f):
         rf::mix(waterLevel-.11f,hills,smooth(water/13.f));
 }
@@ -319,6 +326,24 @@ float CityLayout::sampleHeight(const GroundLocation& location,float x,float z) c
             height=rf::mix(height,site.front.y,site.gradingWeight(position));
         }
     }
+    // Cut a level viewing platform into the bank above Clover Close.
+    // Blend it back into the footway without touching the carriageway.
+    if (x<southern::lookoutX-7.f && x>southern::lookoutX-40.f && std::abs(z-southern::lookoutZ)<22.f) {
+        const float into=southern::lookoutX-x;
+        const float cut=std::min({(into-7.f)/1.8f,(40.f-into)/8.f,
+            (22.f-std::abs(z-southern::lookoutZ))/8.f});
+        // Continue the pavement uphill to the entry, without leaving the
+        // natural shoulder as a berm between the footpath and terrace.
+        float approach=108.16f;
+        if (into<16.f && location.street) {
+            const float curb=streetElevation(*location.street,location.along,location.offset);
+            approach=rf::mix(curb,approach,smooth((into-7.f)/9.f));
+        }
+        height=rf::mix(height,approach,smooth(cut));
+    }
+    const float visitor=northstar::parkingEdge(position);
+    if (visitor<1.2f) height=rf::mix(northstar::origin.y,height,smooth(visitor/1.2f));
+    height+=northstar::bankRise(position);
     return rf::mix(height,airport::grade,airport::parkingDriveWeight(position));
 }
 
@@ -346,6 +371,7 @@ float CityLayout::poolDepth(const GroundLocation& g,float x,float z) const {
 
 SurfaceContact CityLayout::contact(const GroundLocation& g,float x,float z) const {
     const V3 position{x,0.f,z};
+    if (northstar::parkingEdge(position)<=0.f) return baseContact(Surface::Asphalt);
     if (drivewayWeight(position)>.50f) {
         if (std::min(fuelLaneEdge(position),destinationLaneEdge(position))<=0.f) return baseContact(Surface::Asphalt);
         return baseContact(Surface::Concrete);
@@ -370,6 +396,14 @@ SurfaceContact CityLayout::contact(const GroundLocation& g,float x,float z) cons
     case airport::Pavement::Turf: break;
     }
     if (civicSquare_.contains({x,0.f,z})) return baseContact(Surface::Concrete);
+    // Keep street, pool and service-lane contacts above. Interlocking
+    // concrete pavers transmit their joints but carry no loose material.
+    if (portGraded_ && port::paved(x,z) && !port::wet(x,z)) {
+        auto blocks=baseContact(Surface::Concrete);
+        blocks.roughness=.32f;
+        blocks.compaction=1.f;
+        return blocks;
+    }
     auto apron=baseContact(g.street && g.street->kind==StreetKind::Orchard?Surface::Gravel:Surface::Concrete);
     apron.roughness=.45f;
     auto grass=baseContact(Surface::Grass);

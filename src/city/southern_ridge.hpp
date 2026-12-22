@@ -2,10 +2,11 @@
 
 namespace relay::southern {
 
-inline constexpr float signX=-2850.f,signZ=-2770.f;
-inline constexpr float summitX=-3290.f,summitZ=-3040.f;
+inline constexpr float signX=-3264.f,signZ=-2810.f;
+inline constexpr float lookoutX=-3081.f,lookoutZ=-2785.f;
+inline constexpr float summitX=-4292.f,summitZ=-4247.f;
 
-// The uplands are beyond the southern beltway and west of the valley river.
+// On the north-up map, east is -X and south is -Z.
 inline bool inHills(float x,float z) {
     return x<-1500.f && z<-1730.f && x+z<-4310.f;
 }

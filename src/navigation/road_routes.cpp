@@ -54,7 +54,7 @@ struct Network {
             const auto& junction=city.junctions()[index];
             const auto& ends=junction.streets;
             if (!junction.motorwayFork &&
-                (ends.size()!=2u || !roads[ends[0]].airportExpress || !roads[ends[1]].airportExpress)) continue;
+                (ends.size()!=2u || !roads[ends[0]].dividedParkway() || !roads[ends[1]].dividedParkway())) continue;
             for (auto& node:parkwayNodes[index]) {
                 node=unsigned(links.size());
                 links.emplace_back();
@@ -109,7 +109,11 @@ struct Network {
             const auto access=ramp.connector()?carriagewayNode(ramp.sourceHighway,ramp.sourceMergeDistance,ramp.sourceMergeSide):
                 roads[ramp.street].junctions[1];
             const float length=ramp.length();
-            if (ramp.entrance) links[access].push_back(rampEdge(index,merge,0.f,length));
+            if (ramp.connector()) {
+                // Add intermediate stops for local access on a directional link.
+                stations[index][0].push_back({0.f,access});
+                stations[index][0].push_back({length,merge});
+            } else if (ramp.entrance) links[access].push_back(rampEdge(index,merge,0.f,length));
             else links[merge].push_back(rampEdge(index,access,length,0.f));
         }
         for (unsigned index=0;index<sections.size();++index) for (const float side:{-1.f,1.f}) {
@@ -118,6 +122,10 @@ struct Network {
             const float direction=Highway::travelSign(side);
             std::ranges::sort(stops,[=](Station a,Station b) {return direction*a.along<direction*b.along;});
             const auto add=[&](Station a,Station b) {
+                if (sections[index].connector()) {
+                    links[a.node].push_back(rampEdge(index,b.node,a.along,b.along));
+                    return;
+                }
                 const float metres=distanceAhead(sections[index],{index,a.along,side},{index,b.along,side});
                 links[a.node].push_back({b.node,{index,a.along,b.along,side,RouteSurface::Mainline},metres,
                     metres/mainlineSpeed(sections[index])});
@@ -140,7 +148,7 @@ struct Network {
     Edge rampEdge(unsigned index,unsigned node,float start,float end) const {
         const auto& ramp=city.highway().sections()[index];
         const float metres=std::abs(start-end);
-        const float speed=ramp.connector()?20.8f:ramp.entrance?16.7f:13.9f;
+        const float speed=ramp.regionalLink()?25.8f:ramp.connector()?20.8f:ramp.entrance?16.7f:13.9f;
         return {node,{index,start,end,0.f,RouteSurface::Ramp},metres,metres/speed};
     }
 
@@ -175,13 +183,13 @@ struct Network {
         }
         const auto index=deck->section;
         const auto& road=city.highway().sections()[index];
-        if (!road.mainline()) {
+        if (!road.mainline() && !road.connector()) {
             const float finish=road.entrance?road.length():0.f;
             const unsigned node=road.entrance?rampMerges[index]:city.streets()[road.street].junctions[1];
             starts.push_back(rampEdge(index,node,deck->distance,finish));
             return starts;
         }
-        const float side=std::copysign(1.f,deck->offset);
+        const float side=road.connector()?-1.f:std::copysign(1.f,deck->offset);
         const auto distance=[&](Station stop) {
             return distanceAhead(road,{index,deck->distance,side},{index,stop.along,side});
         };
@@ -189,7 +197,8 @@ struct Network {
         const auto ahead=std::ranges::min_element(stops,{},distance);
         if (ahead!=stops.end() && std::isfinite(distance(*ahead))) {
             const float metres=distance(*ahead);
-            starts.push_back({ahead->node,{index,deck->distance,ahead->along,side,RouteSurface::Mainline},
+            if (road.connector()) starts.push_back(rampEdge(index,ahead->node,deck->distance,ahead->along));
+            else starts.push_back({ahead->node,{index,deck->distance,ahead->along,side,RouteSurface::Mainline},
                 metres,metres/mainlineSpeed(road)});
         }
         return starts;
@@ -205,6 +214,7 @@ struct Arrival {
 class Search {
     const Network& network_;
     std::optional<RouteEndpoint> origin_;
+    std::optional<HighwayContact> deck_;
     const bool fastest_;
     std::vector<float> costs_,distances_;
     std::vector<Arrival> predecessors_;
@@ -212,7 +222,7 @@ class Search {
 public:
     Search(const Network& network,RouteEndpoint origin,const std::optional<HighwayContact>& deck,bool trace,bool fastest)
         : network_(network),origin_(deck?std::nullopt:std::optional{origin}),
-          fastest_(fastest),costs_(network.links.size(),unreachable),distances_(costs_.size(),unreachable),
+          deck_(deck),fastest_(fastest),costs_(network.links.size(),unreachable),distances_(costs_.size(),unreachable),
           predecessors_(trace?network.links.size():0u) {
         using Candidate=std::pair<float,unsigned>;
         std::priority_queue<Candidate,std::vector<Candidate>,std::greater<>> queue;
@@ -233,7 +243,32 @@ public:
         }
     }
 
+    Arrival onMotorway(MotorwayPoint pin) const {
+        Arrival result;
+        const auto& roads=network_.city.highway().sections();
+        if (pin.section>=roads.size() || !std::isfinite(pin.station)) return result;
+        const auto& road=roads[pin.section];
+        const auto offer=[&](unsigned node,float start) {
+            if (node!=noNode && !std::isfinite(costs_[node])) return;
+            const float distance=distanceAhead(road,{pin.section,start,pin.side},pin);
+            if (!std::isfinite(distance)) return;
+            const auto leg=road.mainline()?Edge{0,{pin.section,start,pin.station,pin.side,RouteSurface::Mainline},
+                    distance,distance/Network::mainlineSpeed(road)}:
+                network_.rampEdge(pin.section,0,start,pin.station);
+            const float cost=(node==noNode?0.f:costs_[node])+weight(leg);
+            if (cost<result.cost) result={node,leg.leg,(node==noNode?0.f:distances_[node])+distance,cost};
+        };
+        if (deck_ && deck_->section==pin.section && (!road.mainline() || deck_->offset*pin.side>0.f))
+            offer(noNode,deck_->distance);
+        if (road.mainline() || road.connector()) {
+            for (const auto& stop:network_.stations[pin.section][pin.side>0.f]) offer(stop.node,stop.along);
+        } else if (road.entrance) offer(network_.city.streets()[road.street].junctions[1],0.f);
+        else offer(network_.rampMerges[pin.section],road.length());
+        return result;
+    }
+
     Arrival arrival(RouteEndpoint endpoint) const {
+        if (endpoint.motorway) return onMotorway(*endpoint.motorway);
         auto target=endpoint.road;
         const auto& roads=network_.city.streets();
         if (target.street>=roads.size() || !std::isfinite(target.along)) return {};

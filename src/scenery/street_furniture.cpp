@@ -247,7 +247,7 @@ void streetAmenities(Art& a,const CityLayout& city) {
     for (unsigned i=0;i<city.streets().size();++i) {
         const auto& street=city.streets()[i];
         if (street.plannedNeighborhood || street.kind==StreetKind::Bridge || street.length<63.f ||
-            street.rampDirection || street.airportExpress || street.access!=CityStreet::AirportAccess::Public) continue;
+            street.rampDirection || street.dividedParkway() || street.access!=CityStreet::AirportAccess::Public) continue;
         const unsigned seed=i*12143u+1189u;
         const float side=i%2u?1.f:-1.f;
         const bool orchard=street.kind==StreetKind::Orchard;
@@ -388,7 +388,7 @@ void sidewalkFurniture(Art& a,const CityLayout& city) {
     for (unsigned i=0;i<city.streets().size();++i) {
         const auto& road=city.streets()[i];
         if (road.plannedNeighborhood || road.kind==StreetKind::Bridge || road.kind==StreetKind::Orchard ||
-            road.rampDirection || road.airportExpress || road.access!=CityStreet::AirportAccess::Public ||
+            road.rampDirection || road.dividedParkway() || road.access!=CityStreet::AirportAccess::Public ||
             road.sidewalk<2.85f) continue;
         const float start=city.junctions()[road.junctions[0]].radius+15.2f;
         const float end=road.length-city.junctions()[road.junctions[1]].radius-15.2f;

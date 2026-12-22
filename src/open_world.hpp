@@ -9,7 +9,7 @@ struct WorldEvent {
     Venue venue;
     V3 position, forward;
 };
-enum class RoadsideKind { Sign, TrashBin, Bench, BusShelter, TrafficLight, StreetLight, Chevron };
+enum class RoadsideKind { Sign, TrashBin, Bench, BusShelter, TrafficLight, StreetLight, Chevron, DistrictPost, DistrictPanel };
 struct WorldObstacle {
     V3 position, halfExtent;
     float yaw{};
@@ -17,6 +17,7 @@ struct WorldObstacle {
     RoadsideKind roadsideKind=RoadsideKind::Sign;
     float pitch{};
     bool barrierMounted{};
+    unsigned releasePanel=~0u;
 };
 
 class PromenadeGround {
@@ -50,7 +51,9 @@ public:
     Waypoint facilityWaypoint(Facility) const;
     Waypoint facilityWaypoint(const GarageSite&) const;
     Waypoint fuelWaypoint(const FuelSite&) const;
+    Waypoint mapWaypoint(V3 position,float tolerance) const;
     Waypoint roadWaypoint(V3 position) const;
+    std::optional<std::pair<V3,V3>> travelArrival(const Waypoint&) const;
     Venue district(V3 position) const;
     std::optional<Venue> nearbyEvent(V3 position) const;
     std::pair<V3,V3> recoveryPoint(V3 position,V3 heading={}) const { return cityLayout().recoveryPoint(position,heading); }

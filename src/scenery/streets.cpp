@@ -1,4 +1,5 @@
 #include "roads.hpp"
+#include "northstar.hpp"
 #include "street_optics.hpp"
 #include "road_surface.hpp"
 #include "signs.hpp"
@@ -114,6 +115,7 @@ void quaysideRail(Art& a,V3 p,V3 r,V3 inward,V3 forward,float yaw,unsigned span)
 } // namespace
 
 void streetLamps(Art& art,const CityLayout& city,const CityStreet& street,unsigned id,const StreetLampMeshes& lamps) {
+    if (street.name==northstar::gateName) return; // Checkpoint canopy and lot poles light this approach.
     const float width=street.halfWidth;
     const bool orchard=street.kind==StreetKind::Orchard;
     const auto district=districtAt(city,street.at(street.length*.5f));
@@ -140,7 +142,7 @@ void streetLamps(Art& art,const CityLayout& city,const CityStreet& street,unsign
     const auto districtLamp=streetOptic(district,false,airportRoad);
     const float lightsStart=std::min(city.junctions()[street.junctions[0]].radius+4.5f,street.length*.50f);
     const float lightsEnd=std::max(street.length-city.junctions()[street.junctions[1]].radius-4.2f,street.length*.50f);
-    const float lightsSpacing=street.airportExpress?33.f:airportRoad?24.f:orchard?71.f:broad?24.f:29.f;
+    const float lightsSpacing=street.dividedParkway()?33.f:airportRoad?24.f:orchard?71.f:broad?24.f:29.f;
     for (float s=lightsStart;s<=lightsEnd+.01f;s+=lightsSpacing) {
         float side=(id+unsigned(std::lround((s-lightsStart)/lightsSpacing)))%2u?1.f:-1.f;
         const auto lampOffset=[&](float flank) {
@@ -204,8 +206,8 @@ void streetLamps(Art& art,const CityLayout& city,const CityStreet& street,unsign
                 !waterfront && (district==District::Eastbank || id%3u==0u));
         // Give the port a cool navigational light broken by warmer landward pools.
         auto lamp=stripLight(head-V3{0,.096f,0},V3{0,-1,0}-across*.47f,tangent*(housingLength*.37f),.11f,
-            street.airportExpress?3410.f:broad?3110.f:orchard?1560.f:2360.f,
-            street.airportExpress?58.f:broad?44.f:37.f,.62f,1.10f,optic.spectrum);
+            street.dividedParkway()?3410.f:broad?3110.f:orchard?1560.f:2360.f,
+            street.dividedParkway()?58.f:broad?44.f:37.f,.62f,1.10f,optic.spectrum);
         if (dock) {
             lamp.intensity*=1.24f;
             lamp.fogScattering=.92f;

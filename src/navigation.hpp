@@ -13,6 +13,7 @@ struct Waypoint {
     std::optional<Venue> event{};
     bool ramp{};
     std::optional<DestinationKind> destination{};
+    std::optional<MotorwayPoint> motorway{};
 };
 
 // Distances along the directed road network, including driveway access.

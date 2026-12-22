@@ -196,7 +196,7 @@ void parkwayFurniture(Art& a,const CityLayout& city) {
     const auto& gap=city.airportMedianOpening();
     for (unsigned index=0;index<city.streets().size();++index) {
         const auto& road=city.streets()[index];
-        if (!road.airportExpress) continue;
+        if (!road.dividedParkway()) continue;
         const auto at=[&](float station,float offset,float lift) {
             auto p=road.at(station,offset);
             p.y=a.pavingGrid.elevation(city,p)+lift;

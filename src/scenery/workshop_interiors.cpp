@@ -43,6 +43,14 @@ constexpr std::array<WorkshopInterior,unsigned(WorkshopBranch::Count)> interiors
         {.77f,.70f,.55f,1},{.43f,.40f,.32f,1},{.80f,.67f,.34f,1},5.65f,.49f,4220.f,2,false},
     {"ELECTRICAL SERVICE",Structure::Ribbed,CorrugatedMetal,"corrugated-zinc",
         {.64f,.73f,.70f,1},{.42f,.49f,.46f,1},{.32f,.66f,.55f,1},4.41f,.52f,5060.f,2,false},
+    {"CEDAR PASS CHASSIS",Structure::TimberTruss,BattenCladding,"board-and-batten",
+        {.60f,.45f,.34f,1},{.40f,.42f,.39f,1},{.24f,.62f,.50f,1},4.75f,.48f,4220.f,2,false},
+    {"SUMMIT ALIGNMENT",Structure::Vault,CreamBrick,"cream-brick",
+        {.83f,.75f,.62f,1},{.53f,.48f,.44f,1},{.87f,.39f,.17f,1},4.88f,.46f,4470.f,2,false},
+    {"ORCHARD DYNO CELL",Structure::Gallery,InteriorAcoustic,"acoustic-panels",
+        {.51f,.54f,.56f,1},{.28f,.29f,.30f,1},{.85f,.24f,.16f,1},6.10f,.63f,5360.f,4,true},
+    {"NORTH SHORE MOTORSPORT",Structure::Sawtooth,BoardConcrete,"board-concrete",
+        {.64f,.71f,.76f,1},{.31f,.42f,.53f,1},{.18f,.54f,.75f,1},5.38f,.53f,4980.f,3,true},
 }};
 
 struct PreviewWorkshop {

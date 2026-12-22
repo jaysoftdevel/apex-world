@@ -67,7 +67,7 @@ void CityLayout::planIntersections() {
     // boundaries instead of getting an S bend just before the stop line.
     const auto anchor=[&](unsigned s) {
         const auto& r=streets_[s];
-        return fixed[s] || r.curved() || r.travelDirection() || r.airportAccess || r.airportExpress ||
+        return fixed[s] || r.curved() || r.travelDirection() || r.airportAccess || r.dividedParkway() ||
             r.circuit!=CircuitSection::None || r.kind==StreetKind::Bridge || r.kind==StreetKind::Drag;
     };
     const auto otherEnd=[&](unsigned road,unsigned end) {
@@ -276,7 +276,7 @@ void CityLayout::planIntersections() {
             const auto& road=streets_[index];
             const auto& next=junctions_[otherEnd(index,id)];
             if (road.length<next.radius+66.f || road.travelDirection() || road.airportAccess ||
-                road.airportExpress || road.circuit!=CircuitSection::None || road.kind==StreetKind::Drag ||
+                road.dividedParkway() || road.circuit!=CircuitSection::None || road.kind==StreetKind::Drag ||
                 road.kind==StreetKind::Bridge || fixed[index] || std::abs(road.direction.y)>.044f)
                 eligible=false;
             broad+=road.lanesPerDirection()>1u;

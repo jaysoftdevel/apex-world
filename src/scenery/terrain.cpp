@@ -1,3 +1,4 @@
+#include "city/port.hpp"
 #include "northstar.hpp"
 #include "terrain.hpp"
 #include "city_queue.hpp"
@@ -7,6 +8,7 @@
 #include "roads.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <frontier/jobs.hpp>
@@ -43,12 +45,56 @@ void uploadTerrainSurface(Art& art,TerrainSurface& surface) {
     batch.streamed=true;
 }
 
+// Beyond the collision bounds, continue the southeast skyline instead of
+// ending the range in the straight line of the terrain skirt. Each patch
+// has its own bounds and one resident mesh, without roads or fine LODs.
+static void distantRange(Art& art,const CityLayout& city,float x0,float z0) {
+    constexpr int n=18;
+    constexpr float pitch=24.f;
+    const auto height=[&](float x,float z) {
+        const float into=std::max(x0-x,z0-z);
+        const float start=city.elevation(std::max(x,x0),std::max(z,z0));
+        // Tuck the inner edge under the skirt for both terrain resolutions.
+        if (into<=0.f) return start+std::min(0.f,into*.77f)-1.4f;
+        const float u=.0001f*x,v=.0001f*z;
+        const float fold=pattern(u,v,10,7093);
+        const float crest=1.f-std::abs(2.f*pattern(u+.031f*fold,v-.016f*fold,17,3583)-1.f);
+        const float spur=1.f-std::abs(2.f*pattern(u-.014f*fold,v,43,4157)-1.f);
+        const float scree=pattern(u,v,121,5189)-.5f;
+        const float extent=smooth((2750.f-std::max(x-x0,z-z0))/2010.f);
+        const float foothills=216.f+223.f*fold+164.f*crest+80.f*spur+43.f*scree;
+        const float highlands=315.f+295.f*fold+275.f*crest+133.f*spur+67.f*scree;
+        const float y=rf::mix(foothills,highlands,smooth((into-420.f)/800.f));
+        const float apron=smooth((1800.f-into)/288.f);
+        return rf::mix(start-1.4f,y*extent*apron,smooth(into/340.f));
+    };
+    for (int j=-4;j<7;++j) for (int i=-4;i<7;++i) {
+        if (i>=0 && j>=0) continue;
+        std::array<std::array<gfx::Vertex,n+1>,n+1> points;
+        MeshBuilder rock;
+        for (int b=0;b<=n;++b) for (int a=0;a<=n;++a) {
+            const float x=x0+pitch*float(i*n+a+1),z=z0+pitch*float(j*n+b+1);
+            const float y=height(x,z);
+            const auto normal=rf::normalized(V3{height(x-14.f,z)-height(x+14.f,z),28.f,
+                height(x,z-14.f)-height(x,z+14.f)});
+            const float granite=smooth((y-280.f)/470.f+.86f*(1.f-normal.y));
+            const auto c=rf::mix(V3{.18f,.225f,.162f},V3{.69f,.67f,.65f},granite);
+            points[b][a]={{x,y,z},normal,{c.x,c.y,c.z,1.f},x*.045f,(z-y)*.045f};
+            if (a && b)
+                rock.smoothQuad(points[b-1][a-1],points[b][a-1],points[b][a],points[b-1][a]);
+        }
+        const auto [low,high]=Art::limits(rock.vertices);
+        art.upload(rock.vertices,MeadowSoil,SceneryLayer::Ridge,low,high,true);
+    }
+}
+
 void terrain(Art& art,const CityLayout& city) {
     constexpr int cells=6,finest=6;
     constexpr float tileMetres=108.f;
     constexpr float skirt=174.f;
     const auto& bounds=city.bounds();
     const float x0=bounds.lo.x-skirt,z0=bounds.lo.z-skirt;
+    distantRange(art,city,x0,z0);
     const int tilesX=int(std::ceil((bounds.hi.x+skirt-x0)/tileMetres));
     const int tilesZ=int(std::ceil((bounds.hi.z+skirt-z0)/tileMetres));
     const int nx=tilesX*cells,nz=tilesZ*cells;
@@ -110,7 +156,8 @@ void terrain(Art& art,const CityLayout& city) {
             else if (city.highway().reserves(p,84.f)) resolution[cell]=3;
             // The crest and sign escarpment need closer contours even in
             // the middle of unpaved blocks. Leave distant foothills coarse.
-            else if (std::abs(p.x+3050.f)<561.f && std::abs(p.z+3000.f)<452.f) resolution[cell]=3;
+            else if ((p.x<-3470.f && p.z<-2440.f) ||
+                     (std::abs(p.x-southern::signX)<260.f && std::abs(p.z-southern::signZ)<330.f)) resolution[cell]=3;
             else if (g.verge<diagonal+25.f) {
                 // Resolve roadside embankments without adding vertices across flat lots.
                 const float rise=city.landElevation(p.x+dx*.38f,p.z+dz*.38f)-
@@ -203,7 +250,7 @@ void terrain(Art& art,const CityLayout& city) {
                     // The same street gets the same mix on both sides of a streaming
                     // boundary. Blend back to the common surface at junction mouths.
                     const auto seed=road.junctions[0]*2654435761u ^ road.junctions[1]*2246822519u;
-                    const bool fresh=road.airportExpress || road.rampDirection ||
+                    const bool fresh=road.dividedParkway() || road.rampDirection ||
                         road.circuit!=CircuitSection::None || road.kind==StreetKind::Drag;
                     const float age=fresh?-.10f:road.kind==StreetKind::Orchard?.09f:
                         road.kind==StreetKind::Avenue?-.035f:.015f;
@@ -228,17 +275,17 @@ void terrain(Art& art,const CityLayout& city) {
                 rf::mix(a.surfaceAge,b.surfaceAge,t),rf::mix(a.course,b.course,t)};
         };
         struct Polygon {
-            std::array<Sample,10> points{};
+            std::array<Sample,14> points{};
             unsigned count{};
         };
-        const auto clip=[&](const Polygon& input,float Sample::*edge,float boundary,bool inner) {
+        const auto clip=[&](const Polygon& input,auto edge,float boundary,bool inner) {
             Polygon output;
             if (!input.count) return output;
             auto last=input.points[input.count-1];
-            float previous=last.*edge-boundary;
+            float previous=std::invoke(edge,last)-boundary;
             for (unsigned i=0;i<input.count;++i) {
                 const auto next=input.points[i];
-                const float current=next.*edge-boundary;
+                const float current=std::invoke(edge,next)-boundary;
                 // Both faces and adjoining tiles use the same edge order for the cut point.
                 if ((previous<0.f && current>0.f) || (previous>0.f && current<0.f))
                     output.points[output.count++]=previous<current?interpolate(last,next,previous/(previous-current)):
@@ -293,7 +340,11 @@ void terrain(Art& art,const CityLayout& city) {
             auto normal=s.normal;
             Color color;
             float uv=1.f/3.45f;
-            if (ground) {
+            if (finish==DockPavers) {
+                const float tint=.69f+broad*.18f-.12f*pattern(x*.013f,z*.013f,12,6425);
+                color={tint,tint*.98f,tint*.93f,1.f-.8f*s.shelter};
+                uv=1.f/3.2f;
+            } else if (ground) {
                 constexpr std::array<V3,static_cast<unsigned>(LandUse::Airport)+1u> colors{{
                     {.368f,.439f,.224f},{.37f,.39f,.35f},{.405f,.406f,.292f},{.452f,.477f,.239f},{.40f,.51f,.31f}
                 }};
@@ -347,9 +398,9 @@ void terrain(Art& art,const CityLayout& city) {
                     const float bed=s.p.y+.073f*along+1.9f*std::sin(.037f*along);
                     const float fold=pattern(along*.026f,bed*.064f,71,3277);
                     const float veins=pattern(x*.062f,z*.062f,51,777);
-                    const float seam=.95f+.13f*std::sin(.48f*bed+fold)+.27f*(fold-.5f);
+                    const float seam=1.02f+.19f*std::sin(.48f*bed+fold)+.43f*(fold-.5f);
                     const float bare=smooth((.96f-s.normal.y)/.43f)*smooth((s.p.y-46.f)/28.f);
-                    const auto rock=rf::mix(V3{.42f,.34f,.27f},V3{.66f,.59f,.52f},veins);
+                    const auto rock=rf::mix(V3{.43f,.40f,.38f},V3{.76f,.70f,.63f},veins);
                     tint=rf::mix(tint,rock*seam,bare);
                 }
                 const float light=shade*(1.f-.13f*sediment-.086f*scuff);
@@ -372,12 +423,32 @@ void terrain(Art& art,const CityLayout& city) {
                 uv=1.f/2.8f;
             }
             color=colored(color,1.f-.56f*s.shelter);
-            return gfx::Vertex{s.p,normal,color,x*uv,z*uv};
+            // Project the same terrain texture continuously down the cliff.
+            // Horizontal coordinates alone smear the grain on steep faces.
+            const float descent=ground && x<-2740.f && z<-2010.f?
+                .83f*s.p.y*smooth((-x-2740.f)/300.f)*smooth((-z-2010.f)/300.f):0.f;
+            return gfx::Vertex{s.p,normal,color,x*uv,(z-descent)*uv};
         };
         const float shore=city.waterDistance(mid.x,mid.z);
         const auto use=city.landUse(mid);
+        const bool freight=port::yards[0].contains(mid.x,mid.z,reach) || port::yards[1].contains(mid.x,mid.z,reach);
         const auto soil=shore<11.f?ShoreSoil:use==LandUse::Orchard?OrchardSoil:
             (use==LandUse::Meadow || use==LandUse::Airport)?MeadowSoil:Ground;
+        // Clip the actual ground. No overlapping lawn/brick decals or
+        // tile-centre guesses when a terrain fallback is retired.
+        struct Cut { bool x; float line; };
+        std::array<Cut,4*(std::size(port::yards)+4*std::size(port::gardens))> cuts{};
+        unsigned cutCount=0;
+        if (freight) {
+            const auto registerEdges=[&](port::Plot p) {
+                if (!p.contains(mid.x,mid.z,reach)) return;
+                for (auto x:{p.x0,p.x1}) if (std::abs(mid.x-x)<reach) cuts[cutCount++]={true,x};
+                for (auto z:{p.z0,p.z1}) if (std::abs(mid.z-z)<reach) cuts[cutCount++]={false,z};
+            };
+            for (auto p:port::yards) registerEdges(p);
+            for (auto g:port::gardens) for (float x:{-1.f,1.f}) for (float z:{-1.f,1.f})
+                registerEdges(g.bed(x,z));
+        }
         const bool urban=use==LandUse::City || use==LandUse::Civic;
         const bool terrainLod=full && (shore<78.f || (urban && city.sidewalkClearance(mid)<72.f));
         const auto cutTriangle=[&](const Sample& a,const Sample& b,const Sample& c,bool canRefine) {
@@ -390,6 +461,11 @@ void terrain(Art& art,const CityLayout& city) {
                     auto point=vertex(sample,finish,ground);
                     if (ground && sample.course<3.f)
                         point.p.y-=.028f*smooth((3.f-sample.course)/3.f)*smooth(sample.verge*.5f);
+                    if (ground && sample.course<13.f && northstar::bankRise(point.p)>0.f) {
+                        // The coarse terrain triangles must stay below the curved gravel runoff.
+                        const float edge=northstar::edge(point.p,northstar::Route::Oval);
+                        point.p.y-=.34f*smooth((edge+1.f)/4.f)*smooth((12.5f-edge)/3.f);
+                    }
                     if (curbFrame) {
                         const auto uv=curbFrame->sidewalkUV(point.p,mid);
                         point.u=uv.x;
@@ -415,6 +491,29 @@ void terrain(Art& art,const CityLayout& city) {
                     previous=next;
                 }
             };
+            const auto yard=[&](auto&& self,const Polygon& face,unsigned from,bool refine)->void {
+                if (face.count<3) return;
+                V3 low=face.points[0].p,high=low;
+                for (unsigned i=1;i<face.count;++i) {
+                    const auto p=face.points[i].p;
+                    low.x=std::min(low.x,p.x); low.z=std::min(low.z,p.z);
+                    high.x=std::max(high.x,p.x); high.z=std::max(high.z,p.z);
+                }
+                for (auto i=from;i<cutCount;++i) {
+                    const auto [x,line]=cuts[i];
+                    if ((x?low.x:low.z)>=line || (x?high.x:high.z)<=line) continue;
+                    const auto coord=[x](const Sample& s){ return x?s.p.x:s.p.z; };
+                    self(self,clip(face,coord,line,true),i+1,refine);
+                    self(self,clip(face,coord,line,false),i+1,refine);
+                    return;
+                }
+                const V3 c=(low+high)*.5f;
+                emit(port::paved(c.x,c.z)?DockPavers:soil,face,refine);
+            };
+            const auto groundFace=[&](const Polygon& face,bool refine) {
+                if (freight) yard(yard,face,0,refine);
+                else emit(soil,face,refine);
+            };
             // Cut the land surface itself at the foot of the blocks. Both
             // sides of this seam inherit the same terrain heights and normals.
             const auto hinterland=[&](const Polygon& face,bool refine) {
@@ -426,11 +525,11 @@ void terrain(Art& art,const CityLayout& city) {
                 if (northstar::reserved(mid,10.f)) {
                     const auto turf=clip(face,&Sample::course,-1.45f,false);
                     emit(soil,turf,false);
-                } else if (low->forecourt>=0.f) emit(soil,face,refine);
+                } else if (low->forecourt>=0.f) groundFace(face,refine);
                 else if (high->forecourt<=0.f) emit(PlazaTerrazzo,face);
                 else {
                     emit(PlazaTerrazzo,clip(face,&Sample::forecourt,0.f,true));
-                    emit(soil,clip(face,&Sample::forecourt,0.f,false),refine);
+                    groundFace(clip(face,&Sample::forecourt,0.f,false),refine);
                 }
             };
             const auto classify=[&](const Polygon& face) {

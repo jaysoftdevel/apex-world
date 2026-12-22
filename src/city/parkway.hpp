@@ -6,7 +6,7 @@ namespace relay::airport {
 
 inline bool throughParkway(const CityLayout& city,const CityJunction& node) {
     return std::ranges::count_if(node.streets,[&](unsigned arm) {
-        return city.streets()[arm].airportExpress;
+        return city.streets()[arm].dividedParkway();
     })==2;
 }
 

@@ -1,3 +1,5 @@
+#include "city/southern_ridge.hpp"
+#include "northstar.hpp"
 #include "spatial_index.hpp"
 
 #include <limits>
@@ -48,7 +50,7 @@ float CityDestination::gradingWeight(V3 p) const {
     return std::max(court,driveway);
 }
 
-void CityLayout::placeDestinations() {
+void CityLayout::placeDestinations(bool retail) {
     struct Plan {
         std::string_view name;
         DestinationKind kind;
@@ -70,8 +72,16 @@ void CityLayout::placeDestinations() {
         Plan{"Moor Gate Viaduct",DestinationKind::RailViaduct,{-2775,0,-1450},17.2f,25.f,2.2f,4.8f,0},
         Plan{"Eastmere Water Tower",DestinationKind::WaterTower,{2750,0,485},12.4f,25.f,2.1f,4.0f,0},
     };
-    destinations_.reserve(plans.size());
-    for (const auto& plan:plans) {
+    constexpr Plan shopping[]{
+        {"Cedar Outfitters",DestinationKind::Store,{-3160,0,-1210},35.f,39.f,2.4f,2.2f,0},
+        {"Foothill Supply",DestinationKind::Store,{-1360,0,-2820},35.f,39.f,2.4f,2.2f,1},
+        {"Hollow End Cycles",DestinationKind::Store,{3130,0,1470},35.f,39.f,2.4f,2.2f,2},
+        {"North Shore Market",DestinationKind::Supermarket,{910,0,3200},43.f,48.f,2.6f,2.6f,0},
+        {"Green Valley Foods",DestinationKind::Supermarket,{2790,0,-2270},43.f,48.f,2.6f,2.6f,1},
+        {"West Heath Grocer",DestinationKind::Supermarket,{-3300,0,960},43.f,48.f,2.6f,2.6f,2},
+    };
+    destinations_.reserve(plans.size()+std::size(shopping));
+    for (const auto& plan:retail?std::span<const Plan>(shopping):std::span<const Plan>(plans)) {
         std::optional<CityDestination> best;
         float lowest=std::numeric_limits<float>::max();
         const float span=plan.halfWidth+6.f;
@@ -89,7 +99,8 @@ void CityLayout::placeDestinations() {
                     const float apron=road.vergeWidth(station,side)+plan.setback;
                     const V3 outward=road.lateral(station)*-side,right=rf::cross({0,1,0},outward);
                     auto front=road.at(station,side*(road.halfWidth+apron));
-                    const bool outlying=outerLandmark(plan.kind);
+                    const bool outlying=retail || outerLandmark(plan.kind);
+                    if (retail && (!road.outskirts || road.travelDirection() || road.dividedParkway())) continue;
                     if (outlying && insideBeltway(front)) continue;
                     const float distance=rf::flatDistance(front,plan.target)+
                         (road.kind==StreetKind::Avenue?0.f:20.f)+(!outlying && !insideBeltway(front)?250.f:0.f);
@@ -113,6 +124,7 @@ void CityLayout::placeDestinations() {
                             const auto p=site.at(std::min(x,site.halfWidth+2.8f),z);
                             if (cellIndex(p.x,p.z)<0 || sidewalkClearance(p)<.12f || waterDistance(p.x,p.z)<10.f ||
                                 landUse(p)==LandUse::Civic || landUse(p)==LandUse::Orchard || occupiesService(p,3.2f) ||
+                                (retail && (southern::inHills(p.x,p.z) || northstar::reserved(p))) ||
                                 (outlying && (insideBeltway(p) || highway_.reserves(p,6.f))) ||
                                 std::abs(landElevation(p.x,p.z)-front.y)>plan.maxRelief) {
                                 clear=false;

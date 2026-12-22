@@ -43,6 +43,10 @@ inline constexpr std::array<WorkshopFloorPlan,unsigned(WorkshopBranch::Count)> w
     {{{Diagnostics,Right,Rear},{Lift,Left,Rear},{Parts,Right,Entry},{Compressor,Left,Entry}}},
     {{{Loft,Left,Rear},{Parts,Right,Rear},{Lift,Right,Entry},{Bench,Left,Entry}}},
     {{{Diagnostics,Left,Rear},{Compressor,Right,Rear},{Lift,Right,Entry},{Parts,Left,Entry}}},
+    {{{Lift,Left,Rear},{Tires,Right,Rear},{Diagnostics,Right,Entry},{Bench,Left,Entry}}},
+    {{{Bench,Right,Rear},{Alignment,Left,Rear},{Compressor,Right,Entry},{Parts,Left,Entry}}},
+    {{{Dyno,Left,Rear},{Lift,Right,Rear},{Diagnostics,Right,Entry},{Control,Left,Entry}}},
+    {{{Alignment,Right,Rear},{Parts,Left,Rear},{Lift,Left,Entry},{Tires,Right,Entry}}},
 }};
 } // namespace workshop_plan_detail
 

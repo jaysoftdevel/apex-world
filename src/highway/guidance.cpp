@@ -25,7 +25,7 @@ std::optional<MotorwayEntryBoard> motorwayEntryBoard(const Highway& highway,unsi
 
 bool atMotorwayEntry(const Highway& highway,unsigned host,float station,float side) {
     const auto& road=highway.sections()[host];
-    if (!road.mainline()) return false;
+    if (!road.mainline() && !road.regionalLink()) return false;
     for (const auto& ramp:highway.sections()) {
         if (ramp.mainline() || !ramp.entrance || ramp.mergeHighway!=host || ramp.mergeSide!=side) continue;
         const float delta=station-ramp.mergeDistance;
@@ -109,6 +109,13 @@ std::vector<MotorwayWarning> motorwayWarnings(const Highway& highway) {
                 result.push_back({exit,host,metres,road.station(s),side});
                 continue;
             }
+            if (road.regionalLink()) {
+                const auto& upstream=roads[road.sourceHighway];
+                const float prior=road.sourceMergeDistance+Highway::travelSign(road.sourceMergeSide)*s;
+                if (upstream.ring() || (prior>=0.f && prior<=upstream.length()))
+                    result.push_back({exit,road.sourceHighway,metres,upstream.station(prior),road.sourceMergeSide,host});
+                continue;
+            }
             // Follow BOTH incoming links backwards. Only continue via a
             // connector that enters this carriageway upstream of the exit.
             for (unsigned j=0;j<roads.size();++j) {
@@ -140,46 +147,42 @@ std::vector<MotorwayDistances> motorwayDistances(const Highway& highway) {
         if (!road.mainline()) continue;
         for (float side:{-1.f,1.f}) {
             const float travel=Highway::travelSign(side);
-            const float interval=road.ring()?1700.f:1200.f;
-            for (float s=330.f;s<road.length()-1200.f;s+=interval) {
-                // Pick the clearest point away from a merge or another countdown.
-                for (float shift:{0.f,65.f,-65.f,132.f,-132.f,197.f,-197.f,256.f,-256.f}) {
-                    float station=travel>0.f?s+shift:road.length()-s-shift;
-                    if (!highway.hasBarrier(host,station,side)) continue;
-                    bool busy=false;
-                    std::vector<std::pair<float,unsigned>> candidates;
-                    for (unsigned n=0;n<roads.size();++n) {
-                        const auto& q=roads[n];
-                        if (!q.hasDeparture()) continue;
-                        const auto index=q.connector()?q.sourceHighway:q.mergeHighway;
-                        if (host!=index || side!=(q.connector()?q.sourceMergeSide:q.mergeSide)) continue;
-                        float ahead=(departureOpening(q)-station)*travel;
-                        if (road.ring() && ahead<0.f) ahead+=road.length();
-                        for (float d:{0.f,65.f,200.f,500.f,1000.f}) if (std::abs(ahead-d)<52.f) busy=true;
-                        if (ahead>950.f && !q.connector()) candidates.emplace_back(ahead,n);
+            // Work in the order the driver encounters the openings, including
+            // motorway-to-motorway forks. Never skip a nearer exit to fill a row.
+            std::vector<std::pair<float,unsigned>> splits;
+            for (unsigned n=0;n<roads.size();++n) {
+                const auto& ramp=roads[n];
+                if (!ramp.hasDeparture()) continue;
+                if ((ramp.connector()?ramp.sourceHighway:ramp.mergeHighway)!=host ||
+                    (ramp.connector()?ramp.sourceMergeSide:ramp.mergeSide)!=side) continue;
+                const float along=departureOpening(ramp);
+                splits.emplace_back(road.station(travel>0.f?along:road.length()-along),n);
+            }
+            if (splits.size()<2u) continue;
+            std::ranges::sort(splits);
+            const auto count=splits.size();
+            if (road.ring()) for (unsigned i=0;i<2;++i)
+                splits.emplace_back(splits[i].first+road.length(),splits[i].second);
+            float last=-1000.f;
+            for (float distance=195.f;distance<road.length()-160.f;distance+=25.f) {
+                if (distance-last<715.f) continue;
+                const auto next=std::ranges::upper_bound(splits,distance,{},&std::pair<float,unsigned>::first);
+                if (splits.end()-next<2 || next->first-distance<165.f) continue;
+                const float station=travel>0.f?distance:road.length()-distance;
+                if (!highway.hasBarrier(host,station,side) || atMotorwayEntry(highway,host,station,side)) continue;
+                // Keep clear of the confirmation, countdown and gantry locations.
+                const bool busy=std::ranges::any_of(std::span(splits).first(count),[&](const auto& split) {
+                    const float gap=split.first-distance;
+                    for (float lead:{0.f,65.f,200.f,500.f,1000.f}) {
+                        const float delta=gap-lead;
+                        if (std::abs(road.ring()?std::remainder(delta,road.length()):delta)<42.f) return true;
                     }
-                    if (busy || candidates.size()<2u) continue;
-                    std::ranges::sort(candidates);
-                    const auto closest=[&](float goal,float minimum,float maximum) {
-                        unsigned chosen=~0u;
-                        float score=1.e7f;
-                        for (unsigned i=0;i<candidates.size();++i) {
-                            const float d=candidates[i].first;
-                            if (d>=minimum && d<maximum && std::abs(d-goal)<score) {
-                                chosen=i;
-                                score=std::abs(d-goal);
-                            }
-                        }
-                        return chosen;
-                    };
-                    const unsigned far=closest(road.ring()?8300.f:2900.f,road.ring()?5200.f:1850.f,road.length());
-                    if (far==~0u) continue;
-                    const unsigned mid=closest(road.ring()?3450.f:1450.f,950.f,candidates[far].first-490.f);
-                    if (mid==~0u) continue;
-                    result.push_back({host,station,side,{candidates[mid].second,candidates[far].second},
-                        {candidates[mid].first,candidates[far].first}});
-                    break;
-                }
+                    return false;
+                });
+                if (busy) continue;
+                result.push_back({host,station,side,{next->second,next[1].second},
+                    {next->first-distance,next[1].first-distance}});
+                last=distance;
             }
         }
     }

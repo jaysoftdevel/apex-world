@@ -42,6 +42,7 @@ struct HighwaySection {
     bool ring() const { return mainline() && closed; }
     bool connector() const { return sourceHighway!=noHighway; }
     // A motorway link has both ends. Only its source is a departure.
+    bool regionalLink() const { return connector() && interchange>=56u && interchange<=59u; }
     bool hasDeparture() const { return !mainline() && (!entrance || connector()); }
     bool entryRamp() const { return !mainline() && entrance && !connector(); }
     unsigned lanes() const;
@@ -52,6 +53,8 @@ struct HighwaySection {
     HighwayStation at(float distance) const;
     HighwayStation atRouteDistance(float distance) const { return at(station(distance)); }
 };
+
+struct MotorwayPoint { unsigned section; float station,side; };
 
 struct HighwayContact {
     float height, distance, offset;
@@ -137,6 +140,8 @@ public:
     static constexpr float rampHalfWidth=rampLaneWidth*.5f+rampClearance+.225f;
     static constexpr float rampGroundBlendLength=8.f;
     static constexpr float barrierCenterOffset=.075f;
+    // A one-way link has two moving lanes and no central reservation.
+    static constexpr float linkAuxiliaryCenter=rampLaneWidth+auxiliaryBufferWidth+auxiliaryLaneWidth*.5f;
     static constexpr float connectorHalfWidth=rampLaneWidth+rampClearance+.225f;
     static constexpr float connectorLaneCenter=auxiliaryLaneCenter+auxiliaryLaneWidth*.5f;
     static constexpr float terminalLaneCenter=innerLaneEdge+laneWidth;
@@ -157,7 +162,7 @@ public:
     static std::vector<V3> localRunway(V3 foot,V3 approach,unsigned trunk,V3 mergePoint,float side,bool entrance,
         float maxDistance=95.f);
 
-    void build(const CityLayout&);
+    void build(const CityLayout&,bool reserveOnly=false);
     struct Segment { unsigned road, from; };
     const auto& sections() const { return sections_; }
     const auto& walls() const { return walls_; }

@@ -50,7 +50,13 @@ void highwayGuideSigns(Art& art,const Highway& highway) {
         const unsigned host=connector?ramp.sourceHighway:ramp.mergeHighway;
         const float side=connector?ramp.sourceMergeSide:ramp.mergeSide;
         std::string destination;
-        if (connector) destination=highwayDestination(sections[ramp.mergeHighway],ramp.mergeDistance,ramp.mergeSide);
+        if (connector) {
+            const auto& target=sections[ramp.mergeHighway];
+            // Use names on the ring so a driver can identify the branch before
+            // turning. On the way back identify the exact M40 carriageway.
+            destination=ramp.interchange>=40u && !target.ring()?std::string(target.name):
+                highwayDestination(target,ramp.mergeDistance,ramp.mergeSide);
+        }
         else if (ramp.interchange==airport::interchange) destination="M3 Airport";
         else if (ramp.name=="Highridge Outer Exit" || ramp.name=="North Quarter Inner Exit")
             destination="Northstar Raceway";
@@ -233,8 +239,9 @@ void highwayGuideSigns(Art& art,const Highway& highway) {
                 braceBoard(thru,thruWidth);
                 HighwayPanel keepStraight(art,thru,normal,thruWidth,1.67f);
                 keepStraight.motorway(-1.39f,0.f,.77f);
+                const auto onward=highwayDestination(road,station,side);
                 keepStraight.text(highwayRouteNumber(road),-.19f,.235f,.33f);
-                keepStraight.text("CONTINUE",-.19f,-.284f,.242f);
+                keepStraight.text(onward.substr(onward.find(' ')+1),-.19f,-.284f,.242f);
                 keepStraight.arrow(1.36f,.015f,up,.71f);
                 keepStraight.publish();
                 lightHighwaySign(art,keepStraight.face(),true);
@@ -304,8 +311,8 @@ void highwayGuideSigns(Art& art,const Highway& highway) {
         return true;
     };
     for (const auto& warning:motorwayWarnings(highway)) {
-        if (mountCountdown(warning) || warning.via==~0u) continue;
-        // A connector has no centre reservation. Clear the bridge portal
+        if (mountCountdown(warning)) continue;
+        // If the protection zone of an adjacent flyover covers the nominal site, clear it
         // by moving the advance notice in 10 m steps. Recompute the
         // displayed distance to the downstream turn by exactly that shift.
         const auto& road=sections[warning.section];
@@ -314,6 +321,7 @@ void highwayGuideSigns(Art& art,const Highway& highway) {
             for (int shift:{step*10,-step*10}) {
                 auto moved=warning;
                 moved.station-=Highway::travelSign(moved.side)*float(shift);
+                if (road.ring()) moved.station=road.station(moved.station);
                 if (moved.station<4.f || moved.station>road.length()-4.f) continue;
                 moved.metres=unsigned(int(moved.metres)+shift);
                 if (!mountCountdown(moved)) continue;

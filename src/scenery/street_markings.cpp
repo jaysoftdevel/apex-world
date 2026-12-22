@@ -198,7 +198,7 @@ void streetLaneMarkings(Art& art,const CityLayout& city,const CityStreet& street
     // Two-sided amber studs in the dark gap of the double centre line.
     // Keep the parkway median, junctions and circuit overlays clear.
     if ((street.kind==StreetKind::Bridge || street.kind==StreetKind::Avenue) &&
-        !street.airportExpress && !street.travelDirection() && id!=median.section) {
+        !street.dividedParkway() && !street.travelDirection() && id!=median.section) {
         for (float s=first+7.f;s<last-6.f;s+=15.f) {
             if (street.circuitWeight(s)>=.68f || !city.markingFits(id,street.at(s))) continue;
             const auto base=paintPoint(art,city,street,s,0.f)-up*paintLift;

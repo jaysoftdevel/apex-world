@@ -121,41 +121,68 @@ namespace relay::southern {
 
 using city_detail::smooth;
 
-// Broad folds rise from the plain, clear of the motorway, river and service
-// sites. Limit the rise towards the outer boundary, leaving a lower back slope.
+// Grow the grade toward the southeast. The same continuous profile sets
+// road endpoints and the base terrain, with vertical easements at junctions.
 float grade(float x,float z,float original) {
     if (!inHills(x,z)) return original;
-    const float run=std::min({(-x-1500.f)*.692f,-z-1730.f,(-x-z-4310.f)*.707107f,
-        1660.f-.62f*std::hypot(x+3420.f,z+3310.f)});
+    const float run=std::min({(-x-1500.f)*.692f,-z-1730.f,(-x-z-4310.f)*.707107f});
     const float rise=run<220.f?run*run/440.f:run-110.f;
-    return original+.078f*rise;
+    const float high=std::max(0.f,rise-380.f);
+    const float spine=std::max(0.f,std::min(-x,-z)-3150.f);
+    // A broad tilted shelf carries the upper roads and houses together.
+    // Keep the approach to Clover Close at the terrace elevation.
+    const float shoulder=std::max(0.f,-x-3310.f)*smooth((-z-2180.f)/1560.f)
+        +std::max(0.f,-z-3000.f)*smooth((-x-2570.f)/1660.f);
+    return original+.078f*rise+.000032f*high*high+.000047f*spine*spine+.022f*shoulder;
 }
 
 float uplands(float x,float z,float original) {
     const float road=grade(x,z,original);
     if (!inHills(x,z)) return road;
-    // The crags flank Bracken Way. Keep the outcrops inside the surveyed
-    // blocks, leaving the traversing roads on their engineered grades.
-    const float dx=x-summitX,dz=z-summitZ;
-    if (std::abs(dx)<185.f && std::abs(dz)<320.f) {
-        const float u=(dx-.13f*dz)/130.f,v=dz/(dz>0.f?314.f:257.f);
-        const float radius=std::sqrt(u*u+v*v);
-        if (radius<1.f) {
-            const float ribs=.14f*std::sin(.036f*dz+.016f*dx)+.095f*std::sin(.091f*dz-.032f*dx);
-            return rf::mix(road,258.f,smooth((1.f-radius)*(1.f+radius*ribs)));
-        }
+    // Compound rock ribs fit between surveyed streets. A smooth join at
+    // the toe preserves the roadbed and leaves buildable shoulder terraces.
+    struct Crag { float x,z,rx,rz,rise,lean; };
+    static constexpr Crag range[]{
+        {-3600,-2640,101,154,70,.14f}, {-3842,-2810,88,122,83,.17f},
+        {-4077,-3135,80,89,82,-.08f}, {-3644,-3260,50,91,62,.04f},
+        {-3790,-3665,167,95,98,.08f}, {-4214,-3740,163,99,106,-.13f},
+        {-3695,-4035,142,101,116,.12f}, {-3958,-4100,109,175,132,.14f},
+        {-3987,-4330,97,146,153,-.06f}, {-4290,-4020,103,103,152,.05f},
+        {summitX,summitZ,122,135,212,-.09f}, {-4435,-4514,145,44,106,.05f}
+    };
+    float lift=0.f;
+    if (x<-3480.f) for (const auto& c:range) {
+        const float dz=z-c.z,dx=x-c.x-c.lean*dz;
+        if (std::abs(dx)>=c.rx || std::abs(dz)>=c.rz) continue;
+        const float u=dx/c.rx,v=dz/c.rz;
+        const float r=std::sqrt(u*u+v*v);
+        if (r>=1.f) continue;
+        // Offset neighbouring spurs and cut smaller gullies across them.
+        // Taper the displacement at both ends to preserve crest and road.
+        const float ribs=.28f*std::sin(.051f*dz+.016f*dx)+.19f*std::sin(.091f*dz-.032f*dx)
+            +.13f*std::sin(.077f*dx+.033f*dz);
+        const float grit=.12f*std::sin(.14f*dx-.05f*dz)+.095f*std::sin(.19f*dz+.09f*dx)
+            +.068f*std::sin(.22f*dx-.17f*dz);
+        const float slope=smooth((1.f-r)*(1.f+r*ribs));
+        const float shelf=slope*(1.f-.36f*r)+r*(1.f-r)*grit;
+        lift=std::max(lift,c.rise*shelf);
     }
-    const float east=x-signX,north=z-signZ;
-    if (std::abs(east)>250.f || std::abs(north)>200.f) return road;
-    const float forward=.68f*east+.73f*north;
-    const float along=.73f*east-.68f*north;
-    const float edge=std::min({(197.f-std::abs(east))/102.f,(135.f+north+.08f*east)/53.f,
-        (133.f-north+.36f*east)/std::clamp(113.f+.90f*along,22.f,114.f),
-        (142.f-north-.14f*east)/108.f});
+    const float dx=x-signX,dz=z-signZ;
+    if (std::abs(dx)>202.f || std::abs(dz)>285.f) return road+lift;
+    // The channel letters follow a narrow contour. The cliff drops toward
+    // Clover Close and continues up behind the sign to a broken crest.
+    const float forward=.68f*dx+.73f*dz,along=.73f*dx-.68f*dz;
+    const float edge=std::min({(dx+159.f)/68.f,(151.f-dx)/69.f,
+        (132.f-dz+.27f*dx)/69.f,(dz+197.f)/88.f,
+        (76.f-dx+.385f*(dz+92.f))/35.f});
+    const float face=smooth(edge)*smooth((158.f-std::abs(along))/77.f);
     const float ribs=std::sin(.073f*along-.013f*forward)+.54f*std::sin(.17f*along+.026f*forward);
-    const float face=smooth(edge)*smooth((191.f-std::abs(along))/69.f);
-    const float terrace=175.f-.33f*forward-.00012f*along*along;
-    return rf::mix(road,terrace+4.f*ribs*smooth((std::abs(forward)-12.f)/58.f),face);
+    const float cut=std::abs(std::sin(.133f*along+.059f*forward+1.4f*ribs));
+    const float ledges=3.6f*std::sin(.21f*forward+.019f*along)+
+        2.7f*std::sin(.24f*along+.32f*forward)-6.f*cut;
+    const float bed=228.f-.50f*forward-.95f*std::max(0.f,forward)-.00041f*along*along;
+    const float shelf=bed+(13.f*ribs+ledges-3.f)*smooth((std::abs(forward)-12.f)/45.f);
+    return road+std::max(lift,face*std::max(0.f,shelf-road));
 }
 
 } // namespace relay::southern

@@ -26,7 +26,8 @@ struct TowerFinish {
     float pitch;
     Color metal,glaze,coat;
     TowerFinish(const BuildingFacadeAppearance& appearance,bool stone,unsigned seed)
-        :frame(stone?HonedConcrete:districtProfile(appearance.atlas)==FacadeAurum?ChampagneAlloy:TowerBand),
+        :frame(appearance.cladding>=NorthEnamel && appearance.cladding<=WestAlloy?appearance.cladding:
+               stone?HonedConcrete:districtProfile(appearance.atlas)==FacadeAurum?ChampagneAlloy:TowerBand),
          pitch(stone?4.12f:3.34f),metal(stone?Color{.83f,.81f,.76f,1}:Color{.64f,.69f,.72f,1}) {
         constexpr std::array palette{Color{.70f,.76f,.82f,1},Color{.69f,.76f,.75f,1},
             Color{.73f,.76f,.79f,1},Color{.78f,.74f,.68f,1},Color{.62f,.68f,.75f,1}};

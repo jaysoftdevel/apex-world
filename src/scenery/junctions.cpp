@@ -401,7 +401,7 @@ void junctionMesh(Art& art,const CityLayout& city,unsigned index) {
         // arm overlapping the M3. The streets crossing the raceway route
         // under the rail deck still need compact horizontal signal heads.
         const bool expressJunction=road.northstarDirection || std::ranges::any_of(node.streets,[&](unsigned street) {
-            return city.streets()[street].airportExpress;
+            return city.streets()[street].dividedParkway();
         });
         const float minimumRise=Highway::streetClearance+1.30f;
         const float preferred=std::max(expressJunction?minimumRise:5.62f,marks.signalHeight);

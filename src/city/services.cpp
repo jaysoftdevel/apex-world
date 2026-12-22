@@ -7,6 +7,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include "city/southern_ridge.hpp"
 #include "city/layout_math.hpp"
 
 namespace relay {
@@ -147,7 +148,7 @@ void CityLayout::placeFuelSites() {
     }
 }
 
-void CityLayout::placeRegionalServices() {
+void CityLayout::placeRegionalServices(bool outer) {
     struct Frontage {
         RoadPoint road;
         V3 door, outward, right;
@@ -161,7 +162,7 @@ void CityLayout::placeRegionalServices() {
         for (unsigned id=0;id<streets_.size();++id) {
             const auto& road=streets_[id];
             if (road.rampDirection || road.kind==StreetKind::Bridge || road.circuit!=CircuitSection::None) continue;
-            if (countryside && (!road.outskirts || road.lanesPerDirection()!=1u)) continue;
+            if (countryside && (!road.outskirts || road.lanesPerDirection()!=1u || road.airportAccess || road.travelDirection())) continue;
             const float reserve=width+8.f;
             const float start=junctions_[road.junctions[0]].radius+reserve;
             const float end=road.length-junctions_[road.junctions[1]].radius-reserve;
@@ -199,7 +200,9 @@ void CityLayout::placeRegionalServices() {
                         if (cellIndex(point.x,point.z)<0 || sidewalkClearance(point)<.65f || airport::contains(point) ||
                             airport::reservesApproach(point,15.f) ||
                             waterDistance(point.x,point.z)<14.f || std::abs(landElevation(point.x,point.z)-door.y)>gradeTolerance ||
-                            (countryside && landUse(point)!=LandUse::Meadow)) {
+                            (countryside && landUse(point)!=LandUse::Meadow) ||
+                            (outer && (southern::inHills(point.x,point.z) || occupiesService(point,6.f) ||
+                                insideBeltway(point) || northstar::reserved(point)))) {
                             clear=false;
                             break;
                         }
@@ -218,11 +221,13 @@ void CityLayout::placeRegionalServices() {
         Facility type;
         WorkshopBranch branch;
     };
-    const auto home=placement({-2700.f,0.f,1080.f},GarageSite::homeLotHalfWidth+.5f,GarageSite::homeLotDepth+.5f,
-        3.8f,.065f,0.f,true);
-    if (!home) throw std::logic_error("Missing safehouse frontage");
-    garages_.push_back({home->road,home->door,home->outward,home->right,home->side,home->apron,Facility::Safehouse});
-    indexGarage(unsigned(garages_.size()-1u));
+    if (!outer) {
+        const auto home=placement({-2700.f,0.f,1080.f},GarageSite::homeLotHalfWidth+.5f,GarageSite::homeLotDepth+.5f,
+            3.8f,.065f,0.f,true);
+        if (!home) throw std::logic_error("Missing safehouse frontage");
+        garages_.push_back({home->road,home->door,home->outward,home->right,home->side,home->apron,Facility::Safehouse});
+        indexGarage(unsigned(garages_.size()-1u));
+    }
     constexpr Workshop workshops[]{
         {"Beacon Hill Performance",{-2550,0,1800},Facility::Tuning,WorkshopBranch::BeaconHill},
         {"Slate End Bodyworks",{-2900,0,2500},Facility::BodyWorks,WorkshopBranch::SlateEnd},
@@ -237,8 +242,14 @@ void CityLayout::placeRegionalServices() {
         {"Fen Cross Bodyworks",{-2450,0,-1915},Facility::BodyWorks,WorkshopBranch::FenCross},
         {"West Marsh Auto Repair",{-3000,0,-730},Facility::Repair,WorkshopBranch::WestMarsh},
     };
-    for (const auto& workshop:workshops) {
-        const auto frontage=placement(workshop.target,GarageSite::halfWidth+.5f,GarageSite::depth+.5f,3.8f,.092f);
+    constexpr Workshop outerWorkshops[]{
+        {"Cedar Pass Performance",{-3100,0,-1400},Facility::Tuning,WorkshopBranch::CedarPass},
+        {"Summit Motor Works",{-1240,0,-2930},Facility::Tuning,WorkshopBranch::Summit},
+        {"Orchard Grove Tuning",{3160,0,-1880},Facility::Tuning,WorkshopBranch::OrchardGrove},
+        {"North Shore Performance",{970,0,3230},Facility::Tuning,WorkshopBranch::NorthShore},
+    };
+    for (const auto& workshop:outer?std::span<const Workshop>(outerWorkshops):std::span<const Workshop>(workshops)) {
+        const auto frontage=placement(workshop.target,GarageSite::halfWidth+.5f,GarageSite::depth+.5f,3.8f,.092f,0.f,outer);
         if (!frontage) throw std::logic_error(std::string("Missing regional workshop frontage for ")+std::string(workshop.name));
         const auto& site=*frontage;
         garages_.push_back({site.road,site.door,site.outward,site.right,site.side,site.apron,workshop.type,workshop.name,
@@ -260,9 +271,16 @@ void CityLayout::placeRegionalServices() {
         {"South Pasture Fuel",{-1210,0,-2620},103},
         {"Moor Gate Fuel",{-3130,0,-485},104},
     };
-    for (const auto& stop:stops) {
+    constexpr FuelStop outerStops[]{
+        {"Bracken Fuel",{-2240,0,-1820},105},
+        {"Cedar Creek Fuel",{-3370,0,-1320},107},
+        {"Orchard Grove Fuel",{2640,0,-2690},103},
+        {"North Shore Fuel",{1210,0,3540},109},
+        {"Foxfield Fuel",{3350,0,1220},104},
+    };
+    for (const auto& stop:outer?std::span<const FuelStop>(outerStops):std::span<const FuelStop>(stops)) {
         const auto frontage=placement(stop.target,FuelSite::halfWidth+.55f,FuelSite::depth+.7f,2.4f,.023f,
-            FuelSite::entranceOffset);
+            FuelSite::entranceOffset,outer);
         if (!frontage) throw std::logic_error(std::string("Missing regional fuel frontage for ")+std::string(stop.name));
         const auto& site=*frontage;
         const auto [street,along]=site.road;
@@ -393,7 +411,9 @@ bool CityLayout::occupiesService(V3 position,float margin) const {
 }
 
 float CityLayout::drivewayWeight(V3 position) const {
-    float weight=airport::parkingDriveWeight(position);
+    // The .5 driveway contour must coincide with the asphalt edge. A wider
+    // apron would give tyres a strip of concrete across the through lane.
+    float weight=std::max(airport::parkingDriveWeight(position),rf::clamp(.5f-northstar::parkingEdge(position)));
     if (const auto* cell=serviceCell(position)) {
         for (const unsigned id:cell->garages) weight=std::max(weight,garages_[id].pavingWeight(position));
         for (const unsigned id:cell->fuel) weight=std::max(weight,fuelSites_[id].pavingWeight(position));

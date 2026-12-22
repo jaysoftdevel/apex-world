@@ -14,6 +14,8 @@
 
 namespace relay {
 
+namespace scene_detail { struct StreamBranch; }
+
 enum class SceneryLayer {
     Main, SurfaceDetail, Clutter, ArchitectureDetail, CloseDetail, Advertising, VegetationDetail, Billboard, PublicSpace,
     Buildings, Skyline, Infrastructure, Ridge
@@ -76,6 +78,11 @@ struct CitySign {
     unsigned design{};
     std::optional<V3> approachView{};
     unsigned workshop=~0u, motorway=~0u;
+};
+struct DistrictSign {
+    V3 foot,normal;
+    unsigned street,from,to;
+    float station,width;
 };
 struct AdvanceDirectionSign {
     V3 position, normal;
@@ -152,7 +159,7 @@ struct SidewalkWalk {
 };
 struct MonumentSpot {
     gfx::Light light;
-    bool accent{};
+    bool accent{},ridge{};
 };
 struct EscalatorRun {
     V3 bottom,top;
@@ -251,6 +258,7 @@ struct WorldArt {
     std::array<uint64_t,2> selectedProbes{};
     std::vector<SignalHead> signalHeads;
     std::vector<CitySign> signs;
+    std::vector<DistrictSign> districtSigns;
     std::vector<AdvanceDirectionSign> advanceSigns;
     std::vector<HighwayGuideSign> highwayGuideSigns;
     std::vector<CountdownSign> countdowns;
@@ -260,6 +268,8 @@ struct WorldArt {
     std::vector<gfx::FogVolume> plumes;
     std::vector<IndustrialChimney> industrialChimneys;
     std::optional<V3> industrialDistrict;
+    std::array<unsigned,7> portBuildings{};
+    unsigned portAds{};
     std::vector<WorldObstacle> obstacles;
     PromenadeGround promenade;
     std::vector<MapBuilding> mapBuildings;
@@ -315,7 +325,8 @@ public:
     WorldArt& world();
     std::size_t pendingClusters() const;
     bool advance(V3 eye,std::span<const V3> ahead,const rf::CullingFrustum* textureGuard=nullptr,
-                 float frameSeconds=1.f/60.f);
+                 float frameSeconds=1.f/60.f, std::span<const scene_detail::StreamBranch> branches={},
+                 float speed=0.f);
     void warm(V3 center,float radius,const LoadingProgress& loading={});
 
 private:

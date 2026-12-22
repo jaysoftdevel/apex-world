@@ -52,14 +52,17 @@ MixSample materialSample(PavingMix mix,float u,float v,float grit) {
         const float small=gritStone.cover*(1.f-chip);
         const float pit=pore*(1.f-.8f*chip-.48f*small);
         const float polish=chip*(.35f+.65f*mineral.mineral)+small*(.24f+.46f*gritStone.mineral);
-        const float value=68.f+2.f*grit+10.f*sand+13.f*fines+9.f*cluster-32.f*pit+
-            chip*(mineral.mineral*77.f-12.f)+small*(gritStone.mineral*55.f-8.f);
+        // Exposed crowns are smoother and drier than recesses in the binder.
+        // Derive them from the same stone field without another noise lookup.
+        const float crown=chip*chip*(.52f+.48f*mineral.mineral);
+        const float value=69.f+1.5f*grit+8.f*sand+12.f*fines+8.f*cluster-30.f*pit+
+            chip*(mineral.mineral*64.f-11.f)+small*(gritStone.mineral*47.f-7.f)+4.f*crown;
         const float warmth=mineral.tilt*chip*16.f+gritStone.tilt*small*12.f+fines*2.f+cluster*3.f;
         const float h=.00116f*chip+.00049f*small-.00096f*pit+.00028f*sand+.000064f*grit+
             .00049f*fines+.00098f*cluster;
         return {{value+warmth,value,value+1.f-warmth},h,
-            .84f-.314f*polish+.081f*sand+.15f*pit-.125f*cluster,.982f-.36f*pit-.047f*(1.f-chip),
-            .779f-.17f*fines-.18f*cluster-.27f*chip-.138f*small+.22f*pit};
+            .849f-.272f*polish-.052f*crown+.064f*sand+.15f*pit-.114f*cluster,.982f-.36f*pit-.047f*(1.f-chip),
+            .779f-.17f*fines-.18f*cluster-.239f*chip-.057f*crown-.138f*small+.22f*pit};
     }
 
     // Cast concrete has pinholes and form streaks. Sidewalk slabs have a
@@ -69,14 +72,17 @@ MixSample materialSample(PavingMix mix,float u,float v,float grit) {
     const float voids=std::max(.58f*pore,mineral.cover*smooth((mineral.mineral-.84f)*6.25f));
     const auto joint=[](float a) { return std::abs(a*2.f-std::round(a*2.f))*1.4f; };
     const float score=slab?1.f-smooth(std::min(joint(u),joint(v))/.014f):0.f;
-    const float value=(slab?156.f:145.f)+13.f*grit+16.f*sand+12.f*fines+13.f*rake-39.f*voids-44.f*score;
+    // Give saw cuts a rounded lip and a wider porous halo. The edge and
+    // colour, height and water channels all share the same periodic profile.
+    const float lip=slab?1.f-smooth(std::min(joint(u),joint(v))/.036f):0.f;
+    const float value=(slab?156.f:145.f)+8.f*grit+13.f*sand+11.f*fines+12.f*rake-37.f*voids-36.f*score-9.f*lip;
     // Fine capillary stains along the casting streaks collect around
     // pinholes. The texture stays local to the curved formwork UVs.
     const float stain=slab?0.f:smooth((tileNoise(u,v,44,5,9019u)+.25f*rake-.59f)*2.8f);
-    const float h=.00060f*sand+.00041f*rake-.0014f*voids-.0031f*score;
+    const float h=.00060f*sand+.00041f*rake-.0014f*voids-.00255f*score-.00065f*lip;
     return {{value+2.f-12.f*stain,value-10.f*stain,value-3.f-8.f*stain},h,
-        .83f+.11f*fines+.12f*score+.04f*rake-.042f*stain,
-        .97f-.21f*voids-.29f*score,.68f+.18f*rake+.21f*score+.16f*voids+.09f*stain};
+        .83f+.11f*fines+.087f*score+.038f*lip+.04f*rake-.042f*stain,
+        .97f-.21f*voids-.29f*score,.68f+.18f*rake+.16f*score+.071f*lip+.16f*voids+.09f*stain};
 }
 }
 
@@ -131,6 +137,10 @@ SurfaceMaps stagePaving(Art& art,PavingMix mix) {
         return id;
     };
     const auto color=stage([&](auto& renderer) {
+        // Every median, parapet and pier shares this one tile. Keep its sRGB
+        // mip chain complete from the first draw. In particular, the nearest
+        // band must never sample a partially replaced BC1 block on approach.
+        if (mix==PavingMix::Cast) return renderer.createTexture(edge,edge,maps.color.rgba,true);
         return stageSurfaceMap(renderer,std::move(maps.color),SurfaceMapChannel::Albedo,resident);
     });
     auto mips=prepareSurfaceRelief(std::move(maps.normal),std::move(maps.orm));

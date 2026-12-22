@@ -6,6 +6,49 @@
 
 namespace relay::scenery {
 
+// Viewing deck, interpretive panel, two pairs of binoculars and seating.
+// Local +X looks back across the road. The viewing rail faces the cliff.
+inline void glassportLookout(Art& a,const CityLayout& city) {
+    constexpr float x=southern::lookoutX-23.f,z=southern::lookoutZ;
+    const V3 origin{x,city.elevation(x,z)+.13f,z};
+    constexpr V3 up{0,1,0},right{0,0,-1};
+    constexpr Color stone{.84f,.78f,.68f,1},wood{.75f,.51f,.31f,1},steel{.32f,.38f,.41f,1};
+    const auto solid=[&](Finish finish,V3 center,V3 size,Color color) {
+        a.cube(finish,origin+center,size,color);
+        a.obstacle(origin+center,size);
+    };
+    solid(HonedConcrete,{0,-.41f,0},{12.f,.82f,24.f},stone);
+    for (int i=-11;i<12;++i)
+        a.cube(Timber,origin+V3{-3.f,.026f,float(i)},{5.91f,.050f,.976f},wood);
+    for (int i=-6;i<=6;++i) {
+        const float at=float(i)*1.95f;
+        a.cube(AnodizedTrim,origin+V3{-5.77f,.56f,at},{.09f,1.08f,.095f},steel);
+        if (i%3==0) a.cube(WarmDiffuser,origin+V3{-5.77f,1.15f,at},{.13f,.106f,.135f});
+    }
+    solid(AnodizedTrim,{-5.77f,1.07f,0},{.115f,.089f,23.5f},steel);
+    a.cube(SatinGlass,origin+V3{-5.77f,.57f,0},{.041f,.87f,23.39f},{.58f,.78f,.82f,1});
+    for (float side:{-1.f,1.f}) {
+        const float along=8.85f*side;
+        solid(HonedConcrete,{1.9f,.2f,along},{.54f,.4f,3.54f},stone);
+        a.cube(Timber,origin+V3{1.9f,.45f,along},{.67f,.10f,3.66f},wood);
+        a.cube(Timber,origin+V3{2.18f,.72f,along},{.08f,.52f,3.66f},wood);
+        const auto p=origin+V3{-4.53f,0,side*4.65f};
+        const auto dir=rf::normalized(V3{southern::signX,238.f,southern::signZ}-p);
+        a.cyl(WeatheredMetal,p+up*.67f,{.19f,1.28f,.19f},steel);
+        a.obstacle(p+up*.69f,{.31f,1.31f,.31f});
+        for (float dz:{-.071f,.071f}) {
+            const V3 mount=p+V3{0,1.36f,dz};
+            a.beam(AnodizedTrim,mount-dir*.147f,mount+dir*.27f,.137f,.137f,steel);
+            a.beam(Glass,mount+dir*.27f,mount+dir*.29f,.119f,.119f,{.33f,.63f,.73f,1});
+        }
+        solid(AnodizedTrim,{4.38f,1.07f,side*2.15f},{.15f,2.14f,.15f},steel);
+    }
+    solid(Charcoal,{4.38f,1.65f,0},{.17f,1.33f,5.08f},{.28f,.39f,.39f,1});
+    lettering(a,NeutralDiffuser,"GLASSPORT",origin+V3{4.48f,1.89f,0},right,up,.067f,{.98f,.95f,.84f,1});
+    lettering(a,White,"SIGN OVERLOOK",origin+V3{4.48f,1.35f,0},right,up,.035f,stone);
+    a.flush(SceneryLayer::Buildings);
+}
+
 // Solid individual steel channel letters, built from the vector outlines. They
 // use the ridge visibility range even after the local lights leave the budget.
 inline void glassportRidge(Art& a,const CityLayout& city) {
@@ -20,16 +63,16 @@ inline void glassportRidge(Art& a,const CityLayout& city) {
         const auto p=at(x,0,depth);
         return city.elevation(p.x,p.z);
     };
-    constexpr Color zinc{.58f,.64f,.68f,1},white{.97f,.99f,1.f,1},plinth{.64f,.59f,.52f,1};
-    constexpr float letterHeight=31.5f,tracking=2.15f,depth=1.44f;
-    const float sx=(222.f-tracking*float(word.size()-1))/(relay::art::signWidth(word)-
+    constexpr Color zinc{.58f,.64f,.68f,1},white{.85f,.86f,.83f,1},plinth{.64f,.59f,.52f,1};
+    constexpr float letterHeight=18.6f,tracking=1.44f,depth=1.44f;
+    const float sx=(132.f-tracking*float(word.size()-1))/(relay::art::signWidth(word)-
         float(word.size()-1)*relay::art::signTracking);
-    float cursor=-111.f;
+    float cursor=-66.f;
     for (const char ch:word) {
         const std::string_view glyph(&ch,1);
         const float width=relay::art::signWidth(glyph)*sx,x=cursor+.5f*width;
         cursor+=width+tracking;
-        const float floor=grade(0,0)+5.7f; // Surveyed datum, posts follow the local grade.
+        const float floor=grade(0,0)+4.8f; // Surveyed datum, posts follow the local grade.
         const auto vertex=[&](float u,float v) {return at(x+sx*u,floor+(v+.5f*7.f)*(letterHeight/7.f),0.f);};
         struct Slice { float l,r,L,R,y,Y; };
         std::vector<Slice> slices;
@@ -99,12 +142,12 @@ inline void glassportRidge(Art& a,const CityLayout& city) {
         a.cyl(WeatheredMetal,foot+up*1.55f,{.33f,1.42f,.33f},zinc);
         a.beam(Charcoal,source-aim*.55f,source,.97f,.63f,zinc);
         a.beam(WarmDiffuser,source,source+aim*.08f,.85f,.48f,white);
-        auto spot=gfx::spotLightLumens(source+aim*.13f,aim,12200.f,62.f,.28f,.61f,
-            gfx::lightColorTemperature(4000.f));
+        auto spot=gfx::spotLightLumens(source+aim*.13f,aim,10200.f,72.f,.27f,.55f,
+            gfx::lightColorTemperature(3700.f));
         spot.sourceSpan=across*.42f;
         spot.sourceCrossSpan=rf::cross(across,aim)*.24f;
         spot.fogScattering=.055f;
-        a.art.monumentSpots.push_back({spot,false});
+        a.art.monumentSpots.push_back({spot,false,true});
     }
     a.flush(SceneryLayer::Ridge);
 }

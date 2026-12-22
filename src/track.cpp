@@ -1,4 +1,5 @@
 #include "city_layout.hpp"
+#include "northstar.hpp"
 
 #include <cmath>
 #include <limits>
@@ -104,7 +105,21 @@ constexpr std::array<TrackInfo,venueCount> names{{
     {"Runway 30R Half Mile","Drag","Closed airport runway","An eight-lane half mile with a long braking zone past the finish.",
         {1.f,.65f,.34f,1},1,EventType::Drag,sport|pro|elite,6,20},
     {"Control Tower Circuit","Circuit","Runways and taxiways","Link both runways with tight turns on the perimeter taxiways.",
-        {.67f,.94f,.49f,1},2,EventType::Circuit,sport|pro|elite,4,18}
+        {.67f,.94f,.49f,1},2,EventType::Circuit,sport|pro|elite,4,18},
+    {"Northstar Oval","Circuit","Speedway","Stay high on the oval and carry speed past the grandstand.",
+        {.97f,.66f,.21f,1},4,EventType::Circuit,sport|pro|elite,2,20},
+    {"Northstar Infield","Circuit","Technical course","Dive inside at the west turn and thread the infield bends.",
+        {.41f,.91f,.79f,1},2,EventType::Circuit,street|sport|pro,1,13},
+    {"South Esses","Circuit","Southern extension","Brake at the split for the double apex and the south hairpin.",
+        {.96f,.45f,.27f,1},3,EventType::Circuit,street|sport|pro,1,16},
+    {"East Bend","Circuit","Eastern extension","Take the inside fork through the Eastern switchbacks.",
+        {.26f,.80f,.99f,1},3,EventType::Circuit,street|sport|pro,1,16},
+    {"Riverside Circuit","Circuit","Eastern extension","Use the long outside sweep along the riverbank.",
+        {.39f,.94f,.69f,1},3,EventType::Circuit,sport|pro|elite,3,20},
+    {"Northstar Grand Prix","Circuit","South and east","Link the South Esses with the technical East Bend.",
+        {.95f,.50f,.82f,1},3,EventType::Circuit,sport|pro|elite,4,20},
+    {"Northstar Endurance","Endurance","Full outer course","Run both extensions using the long riverside sweep.",
+        {.87f,.67f,1.f,1},4,EventType::Endurance,sport|pro|elite,6,20}
 }};
 constexpr std::array<SurfaceSpec, 8> surfaces{{
     {1.14f,.013f,0,.108f,.115f,.79f,"Asphalt"}, {.84f,.016f,0,.127f,.136f,.63f,"Wet asphalt"},
@@ -229,8 +244,37 @@ void Track::buildStreetCourse() {
     }
 }
 
+void Track::buildNorthstarCourse() {
+    // All configurations cross the same chequered line 146 m down the
+    // main straight. Uniform spacing keeps curvature and AI lookahead
+    // continuous across the joins between differently sampled branches.
+    const auto lap=northstar::racingLoop(venue_);
+    std::vector<float> stations(lap.size());
+    for (std::size_t i=1;i<lap.size();++i)
+        stations[i]=stations[i-1]+rf::flatDistance(lap[i],lap[i-1]);
+    length_=stations.back();
+    const unsigned count=unsigned(std::ceil(length_/2.f));
+    halfWidth_=venue_==Venue::NorthstarOval?northstar::halfWidth(northstar::Route::Oval):7.f;
+    points_.reserve(count);
+    for (unsigned i=0;i<count;++i) {
+        const float s=length_*float(i)/float(count);
+        const float local=std::fmod(s+146.f,length_);
+        const auto j=std::size_t(std::upper_bound(stations.begin(),stations.end(),local)-stations.begin());
+        const float f=(local-stations[j-1])/(stations[j]-stations[j-1]);
+        const auto point=rf::mix(lap[j-1],lap[j],f);
+        points_.push_back({point,{},{},s});
+        // Gates follow the selected branch, so remaining on the oval
+        // cannot earn a lap on an extended configuration.
+        if (i%40u==0 && length_-s>39.f) {
+            const bool oval=northstar::edge(point,northstar::Route::Oval)<-9.f;
+            gates_.push_back({s,oval?9.5f:halfWidth_});
+        }
+    }
+}
+
 Track::Track(Venue venue) : venue_(venue) {
-    if (airportRace(venue)) buildAirportCourse();
+    if (northstarRace(venue)) buildNorthstarCourse();
+    else if (airportRace(venue)) buildAirportCourse();
     else if (mixedCourse()) buildMixedCourse();
     else if (venue==Venue::BeltwayCircuit || venue==Venue::InnerBeltwayCircuit || venue==Venue::BeltwayStaging)
         buildMotorwayCourse(0u);

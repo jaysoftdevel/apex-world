@@ -2,6 +2,7 @@
 
 #include "art.hpp"
 #include "northstar.hpp"
+#include "track_lighting.hpp"
 #include "road_surface.hpp"
 
 namespace relay::scenery {
@@ -14,7 +15,7 @@ inline constexpr Color chalk{.96f,.97f,.92f,1},signal{.87f,.045f,.021f,1},
     zinc{.71f,.79f,.84f,1};
 
 inline void marking(Art& a,V3 p,V3 q,V3 r,V3 s,Color paint) {
-    const auto vertex=[&](V3 point) {return roadPaintVertex(point,up,paint,.21f);};
+    const auto vertex=[&](V3 point) {return roadPaintVertex(point,northstar::bankNormal(point),paint,.21f);};
     a.bucket[RoadPaint].smoothQuad(vertex(p),vertex(q),vertex(r),vertex(s));
 }
 
@@ -35,6 +36,11 @@ inline void grid(Art& a) {
     }
     // A solid blend line separates the fast lane from the working apron.
     rectangle(-78.f,230.88f,156.f,.24f,yellow);
+    // Bay 08, aligned with the actual service volume, clear of the fast lane.
+    for (float z:{225.55f,230.13f}) rectangle(.9f,z,8.2f,.12f,lagoon);
+    for (float x:{.9f,8.95f}) rectangle(x,225.67f,.15f,4.46f,yellow);
+    for (float x:{3.55f,6.45f}) for (float z:{226.71f,228.83f})
+        rectangle(x-.36f,z,.72f,.24f,chalk);
     for (float x=-72.f;x<=72.f;x+=18.f) {
         const auto p=northstar::origin+V3{x,.037f,236.5f};
         rectangle(x-2.f,236.36f,2.4f,.28f,chalk);
@@ -66,19 +72,16 @@ inline void floodlights(Art& a,V3 foot,V3 inward,V3 tangent) {
     }
     auto light=stripLight(bank+aim*.04f,aim,tangent*1.84f,.47f,38000.f,51.f,.49f,1.02f,
                           gfx::lightColorTemperature(5200.f));
-    light.castShadow=false;
     light.lensFlare=.14f;
-    light.stableDirectLighting=true;
-    a.art.plazaLights.push_back(unsigned(a.art.lights.size()));
-    a.art.lights.push_back(light);
+    addTrackSpotlight(a,light);
 }
 
 // Perimeter walls, safety mesh and lighting are all outside the racing surface.
 // Test the complete bay with a conservative half-span allowance at the access cut.
-inline void wall(Art& a,V3 start,V3 end,unsigned bay) {
+inline void wall(Art& a,V3 start,V3 end,unsigned bay,bool extension=false) {
     const auto center=(start+end)*.5f;
     const auto span=rf::distance(start,end);
-    if (northstar::edge(center,Route::Access)<5.f+span*.5f) return;
+    if (!extension && northstar::ovalOpening(center)<5.f+span*.5f) return;
     const auto along=(end-start)/span,inward=rf::cross(up,along);
     const auto yaw=std::atan2(along.x,along.z);
     const auto body=center+up*.50f;
@@ -108,14 +111,19 @@ inline void wall(Art& a,V3 start,V3 end,unsigned bay) {
     a.beam(WeatheredMetal,post,next,.044f,.044f,zinc);
     a.bucket[Fence].quad(start+up*1.04f,end+up*1.04f,next,post,zinc,inward,span/.26f,2.25f/.26f);
     a.bucket[Fence].quad(post,next,next+lip,post+lip,zinc,inward-up*.74f,span/.26f,.71f/.26f);
-    if (bay%11u==0 && northstar::edge(center,Route::Access)>8.f)
+    if (!extension && bay%11u==0 && northstar::ovalOpening(center)>8.f)
         floodlights(a,center-inward*1.52f,inward,along);
 }
 
 struct Section {
     V3 center,side;
     float bend;
-    V3 at(float offset,float lift) const {return center+side*offset+up*lift;}
+    bool oval{};
+    V3 at(float offset,float lift) const {
+        auto p=center+side*offset+up*lift;
+        if (oval) p.y+=northstar::bankRise(p);
+        return p;
+    }
 };
 
 inline Section section(const std::vector<V3>& path,std::size_t i,bool closed) {
@@ -135,12 +143,12 @@ inline Section section(const std::vector<V3>& path,std::size_t i,bool closed) {
     const auto entry=i==0 && !closed?before:rf::normalized(center-back);
     const auto exit=i==length && !closed?after:rf::normalized(front-center);
     const auto curvature=rf::dot(exit-entry,side)*2.f/std::max(.1f,rf::distance(back,front));
-    return {center,side,std::clamp(curvature*58.f,-1.f,1.f)};
+    return {center,side,std::clamp(curvature*58.f,-1.f,1.f),closed};
 }
 
 inline void paving(Art& a,const Section& start,const Section& end,Route route,float half) {
-    const bool racing=route==Route::Oval || route==Route::Course;
-    constexpr float lifts[]={.031f,.028f,.025f,.022f};
+    const bool racing=northstar::racing(route);
+    constexpr std::array<float,northstar::routes.size()> lifts{.031f,.028f,.025f,.022f,.024f,.024f,.017f};
     const auto vertex=[&](const Section& s,float lane) {
         // Pair of polished tyre runs, eased towards the inside of a corner.
         const float d=lane*half+(1.f-std::abs(lane))*s.bend*half*.43f;
@@ -149,7 +157,7 @@ inline void paving(Art& a,const Section& start,const Section& end,Route route,fl
         const float distance=(std::abs(lane*half)-.88f)/.73f;
         const float wear=std::exp(-distance*distance);
         const auto color=asphaltFinish(p,wear*(racing?.9f:.32f),shoulder,0.f,.3f*shoulder,racing?-.09f:.02f);
-        return gfx::Vertex{p,up,color,uv.x,uv.z};
+        return gfx::Vertex{p,northstar::bankNormal(p),color,uv.x,uv.z};
     };
     auto p=vertex(start,-1.f),q=vertex(end,-1.f);
     for (float lane:{-.94f,-.70f,-.40f,-.21f,-.11f,0.f,.11f,.21f,.40f,.70f,.94f,1.f}) {
@@ -203,7 +211,7 @@ inline void verge(Art& a,const Section& start,const Section& end,Route route,flo
             const auto facet=[&](float d0,float h0,float d1,float h1) {
                 const auto p0=left(d0,h0),q0=right(d0,h0),p1=left(d1,h1),q1=right(d1,h1);
                 const auto mid0=(p0+q0)*.5f,mid1=(p1+q1)*.5f;
-                const auto normal=rf::normalized(up*(d1-d0)+start.side*((h0-h1)*side));
+                const auto normal=rf::normalized(northstar::bankNormal(p0)*(d1-d0)+start.side*((h0-h1)*side));
                 a.bucket[White].quad(tile?mid0:p0,tile?q0:mid0,tile?q1:mid1,tile?mid1:p1,c,normal);
             };
             facet(0,.026f,.27f,.077f);
@@ -241,10 +249,16 @@ inline void verge(Art& a,const Section& start,const Section& end,Route route,flo
     const auto color=grid?Color{.75f,.78f,.77f,1}:Color{1.37f,1.23f,.97f,1};
     const auto stone=[&](V3 point) {
         const auto uv=asphaltUV(point)*2.1f;
-        return gfx::Vertex{point,up,color,uv.x,uv.z};
+        return gfx::Vertex{point,northstar::bankNormal(point),color,uv.x,uv.z};
     };
-    a.bucket[material].smoothQuad(stone(left(runoff,.020f)),stone(right(runoff,.020f)),
-                                   stone(right(last,.020f)),stone(left(first,.020f)));
+    const int strips=oval && (start.at(17.f,0.f).y!=start.center.y || end.at(17.f,0.f).y!=end.center.y)?8:1;
+    auto l=stone(left(runoff,.020f)),r=stone(right(runoff,.020f));
+    for (int i=1;i<=strips;++i) {
+        const float u=float(i)/float(strips);
+        auto nl=stone(left(rf::mix(runoff,first,u),.020f)),nr=stone(right(rf::mix(runoff,last,u),.020f));
+        a.bucket[material].smoothQuad(l,r,nr,nl);
+        l=nl; r=nr;
+    }
 }
 
 inline void brakeBoard(Art& a,const Section& s,std::string_view number) {
@@ -274,12 +288,26 @@ inline void northstarTrack(Art& a) {
             for (float side:{-1.f,1.f}) verge(a,start,end,route,half,side,i);
             if (oval) {
                 wall(a,start.at(22.f,0),end.at(22.f,0),i);
-            } else if (route==Route::Course) {
+            } else if (northstar::racing(route)) {
+                const bool outside=route!=Route::Course;
+                // Keep the entire guard panel, its posts and floodlight base
+                // out of every crossing, runoff strip and public road.
+                if (outside) {
+                    const auto p=start.at(19.f,0),q=end.at(19.f,0);
+                    const auto mid=(p+q)*.5f;
+                    if (northstar::reserved(mid,-3.f) && northstar::pavementEdge(mid)>9.f &&
+                        northstar::edge(mid,Route::Oval)>18.f && joinGap(p,q,route)>11.f &&
+                        northstar::edge(mid,route)<13.f && cityLayout().roadClearance(mid)>7.f) {
+                        wall(a,p,q,i,true);
+                    }
+                }
                 spacing+=rf::distance(start.center,end.center);
                 if (spacing>=46.f) {
-                    const auto foot=start.at(20.f,0);
-                    if (foot.z<northstar::origin.z+146.f && northstar::pavementEdge(foot)>11.f) {
-                        const auto inward=rf::normalized(start.side)*-1.f;
+                    const auto foot=start.at(outside?-20.f:20.f,0);
+                    if ((!outside?foot.z<northstar::origin.z+146.f:
+                         northstar::reserved(foot,-4.f) && northstar::edge(foot,Route::Oval)>19.f &&
+                         cityLayout().roadClearance(foot)>5.f) && northstar::pavementEdge(foot)>11.f) {
+                        const auto inward=rf::normalized(start.side)*(outside?1.f:-1.f);
                         floodlights(a,foot,inward,rf::cross(inward,up));
                         a.obstacle(foot+up*.66f,{.84f,1.34f,.84f});
                         spacing=0.f;
@@ -293,7 +321,7 @@ inline void northstarTrack(Art& a) {
     for (float side:{1.f,-1.f}) {
         auto board=[&](float metres,std::string_view text) {
             const auto at=northstar::origin+V3{(90.f-metres)*side,0,260.f*side};
-            brakeBoard(a,{at,{0,0,side},0.f},text);
+            if (northstar::ovalOpening(at)>2.f) brakeBoard(a,{at,{0,0,side},0.f},text);
         };
         board(150.f,"150");
         board(100.f,"100");

@@ -1,6 +1,8 @@
 #pragma once
 
+#include "city/port.hpp"
 #include "parcels.hpp"
+#include "city/southern_ridge.hpp"
 #include "city/forecourt.hpp"
 
 namespace relay::scenery {
@@ -13,6 +15,7 @@ struct GroveTree {
 
 // All cards, including their wind excursion, must fit in this cleared disc.
 inline bool wildPlantingSite(const CityLayout& city,const Parcels& lots,V3 foot,float radius) {
+    if (port::reserved(foot.x,foot.z,radius)) return false;
     const auto use=city.landUse(foot);
     if (use!=LandUse::City && use!=LandUse::Meadow) return false;
     const float verge=city.sidewalkClearance(foot);
@@ -64,9 +67,12 @@ void planHighwayGroves(const CityLayout& city,const Parcels& lots,Accept accept)
         if (!road.mainline()) continue;
         for (float side:{-1.f,1.f}) for (unsigned band=0;band<3;++band) {
             const unsigned origin=section*2654435761u+band*7043u+(side>0.f?149u:0u);
+            // Keep the near shoulder continuous. Thin the two background
+            // bands by whole stands where the longer network adds overlap.
+            constexpr std::array keep{.75f,.31f,.12f};
             for (float s=17.f;s<road.length()-17.f;s+=51.f) {
                 const unsigned key=origin+unsigned(s)*3407u;
-                if (random01(key)<.25f) continue;
+                if (random01(key)<1.f-keep[band]) continue;
                 const auto station=road.at(s+30.f*(random01(key+1)-.5f));
                 const float drift=std::array{35.f,104.f,240.f}[band]+
                     std::array{48.f,126.f,234.f}[band]*(random01(key+2)-.5f);
@@ -86,6 +92,38 @@ void planHighwayGroves(const CityLayout& city,const Parcels& lots,Accept accept)
                     if (!stems.occupied(stem) && accept(GroveTree{foot,height,seed})) stems.insert(stem);
                 }
             }
+        }
+    }
+}
+
+// Combine the mountain woodlands with the existing tiled canopy buffers.
+// Vary the stand density across gullies, leaving the steep ledges and
+// the view fan between the lookout and the sign free of trees.
+template<class Accept>
+void planRidgeGroves(const CityLayout& city,const Parcels& lots,Accept accept) {
+    for (unsigned row=0;row<121;++row) for (unsigned column=0;column<106;++column) {
+        const unsigned seed=733427u+row*117883u+column*31357u;
+        const float x=-4504.f+20.f*(float(column)+random01(seed));
+        const float z=-4504.f+20.f*(float(row)+random01(seed+1));
+        if (!southern::inHills(x,z)) continue;
+        const float density=.48f+.18f*std::sin(.019f*x-.009f*z)+.21f*std::sin(.034f*z+.017f*x);
+        if (random01(seed+2)>density) continue;
+        const auto count=1u+unsigned(random01(seed+3)*3.f);
+        for (unsigned i=0;i<count;++i) {
+            const unsigned key=seed+127u*i+913u;
+            const float turn=2.399963f*float(i)+random01(seed+4)*6.283185f;
+            const float reach=i?11.f+random01(key)*13.f:0.f;
+            const V3 p{x+std::sin(turn)*reach,0,z+std::cos(turn)*reach};
+            if (p.x>southern::signX-100.f && p.x<southern::lookoutX+19.f &&
+                std::abs(p.z-southern::signZ)<91.f) continue;
+            const float height=7.f+10.f*random01(key+1);
+            const float radius=height*.64f+.6f;
+            if (!wildPlantingSite(city,lots,p,radius) || city.highway().reserves(p,radius) ||
+                city.railway().reserves(p,radius)) continue;
+            const float dx=city.elevation(p.x+2.f,p.z)-city.elevation(p.x-2.f,p.z);
+            const float dz=city.elevation(p.x,p.z+2.f)-city.elevation(p.x,p.z-2.f);
+            if (dx*dx+dz*dz>7.84f) continue;
+            accept(GroveTree{p,height,key});
         }
     }
 }

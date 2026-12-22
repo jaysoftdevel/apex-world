@@ -162,6 +162,7 @@ void buildIndustrialPlant(Art& a,const Parcel& plot,const BuildingDesign& design
         const auto phase=random01(seed+unsigned(stack.height*1309.f));
         a.art.industrialChimneys.push_back({outlet,stack.radius,phase,stack.masonry});
     }
+    if (plant.sign.empty()) return; // The port fits its own full-width fascia.
     const auto board=V3{0,design.height()-.88f,plot.depth*.50f+.17f};
     const float letters=.133f;
     a.cube(WeatheredMetal,board,{float(plant.sign.size())*6.f*letters+.68f,1.34f,.21f},

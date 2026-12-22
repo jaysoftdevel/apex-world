@@ -73,7 +73,8 @@ inline void southernRocks(Art& a,const CityLayout& city) {
         if (crag?gradient<.22f:random01(seed+3u)>.10f+.39f*steep+.46f*peak) return;
         const float size=(3.1f+2.9f*random01(seed+4u))*(1.f+.42f*steep+.54f*peak);
         const float extent=2.28f*size+1.9f;
-        if (rf::flatDistance(p,sign)<190.f+extent ||
+        if (rf::flatDistance(p,sign)<136.f+extent ||
+            rf::flatDistance(p,{southern::lookoutX-23.f,0,southern::lookoutZ})<22.f+extent ||
             city.sidewalkClearance(p)<extent+3.f || city.waterDistance(p.x,p.z)<extent+3.f ||
             city.highway().reserves(p,extent) || city.railway().reserves(p,extent) ||
             city.occupiesService(p,extent) || !a.clearOfStreetWalks(p,extent)) return;
@@ -131,18 +132,19 @@ inline void southernRocks(Art& a,const CityLayout& city) {
     // Exposed rock on the summit joins into denser ledges. The clearance
     // test for each new seam includes the solids of all preceding seams.
     survey({city.bounds().lo.x,0,city.bounds().lo.z},40,37,76.f,false);
-    survey(summit-V3{192,0,336},16,28,24.f,true);
+    survey({-4520,0,-4520},33,59,32.f,true);
     // Broken bands of darker stone on the city-facing scarp. Keep the
     // service strip and projector sight lines above the upper lip clear.
     constexpr V3 normal{.68f,0,.73f},across{.73f,0,-.68f};
-    for (unsigned row=0;row<10;++row) {
-        for (unsigned column=0;column<20;++column) {
+    for (unsigned row=0;row<13;++row) {
+        for (unsigned column=0;column<38;++column) {
             const unsigned key=79843u+row*70921u+column*15107u;
-            const float u=14.f*(float(column)-9.5f)+11.f*(random01(key)-.5f);
-            const float v=41.f+float(row)*11.f+6.f*std::sin(.041f*u+float(row)*.6f)
+            const float u=6.9f*(float(column)-18.5f)+7.3f*(random01(key)-.5f);
+            const float v=37.f+float(row)*6.6f+5.f*std::sin(.041f*u+float(row)*.6f)
                 +7.f*(random01(key+1)-.5f);
             V3 p=sign+across*u+normal*v;
-            const float r=2.8f+random01(key+2)*5.5f;
+            if (rf::flatDistance(p,{southern::lookoutX-23.f,0,southern::lookoutZ})<32.f) continue;
+            const float r=4.0f+random01(key+2)*5.2f;
             const float pad=r+3.f;
             if (city.sidewalkClearance(p)<pad || city.occupiesService(p,pad)
                 || !a.clearOfStreetWalks(p,pad) || city.landUse(p)!=LandUse::Meadow) continue;
@@ -151,14 +153,14 @@ inline void southernRocks(Art& a,const CityLayout& city) {
             const V3 fall{floor(p-dx)-floor(p+dx),0,floor(p-dz)-floor(p+dz)};
             const float slope=rf::length(fall)*.1f;
             const float seam=std::sin(.061f*u-.043f*v)+.8f*std::sin(.078f*v+.024f*u);
-            if (slope<.20f || seam<.54f || random01(key+4)<.35f) {
-                if (slope<1.10f && random01(key+5)<.77f)
+            if (slope<.20f || seam<-.43f || random01(key+4)<.12f) {
+                if (slope<.64f && random01(key+5)<.77f)
                     lowShrub(a,p,1.3f+2.f*random01(key+6),key,{.54f,.64f,.35f,1});
                 continue;
             }
             const auto down=rf::normalized(fall);
             const float h=r*(.31f+random01(key+8)*.30f);
-            const auto tint=colored(Color{.69f,.70f,.68f,1},.74f+.3f*random01(key+7));
+            const auto tint=colored(Color{.67f,.73f,.80f,1},.72f+.27f*random01(key+7));
             ridge::slab(a,p,{down.z,0,-down.x},down,r,h,slope,tint,key);
             for (float side:{-1.f,1.f}) {
                 auto chip=p+V3{down.z,0,-down.x}*(side*r*.73f)+down*(r*.31f);

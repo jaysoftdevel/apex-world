@@ -108,7 +108,7 @@ void findEntrance(const CityLayout& city,RailStation& station,const RailPoint& p
                 city.occupiesService(candidate,7.f)) continue;
             const auto road=city.nearestRoad(candidate,true);
             const auto& street=city.streets()[road.street];
-            if (street.rampDirection || street.airportExpress || street.access!=CityStreet::AirportAccess::Public) continue;
+            if (street.rampDirection || street.dividedParkway() || street.access!=CityStreet::AirportAccess::Public) continue;
             const auto approach=city.roadPosition(road);
             const float distance=rf::flatDistance(approach,candidate);
             if (distance>92.f || !airport::vehicleAccess(approach,false)) continue;

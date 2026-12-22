@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include <string>
 #include "highway/geometry_detail.hpp"
+#include "highway/regional.hpp"
 
 namespace relay {
 
@@ -24,7 +25,7 @@ constexpr float step=5.f;
 constexpr float terminalInset=168.f, terminalWeld=38.f, ringLinkSetback=135.f;
 constexpr float flyoverSetback=290.f, flyoverLanding=120.f;
 
-float auxiliaryWidth(float relative,bool entrance,unsigned trunk,unsigned lanes) {
+float auxiliaryWidth(float relative,bool entrance,unsigned trunk,unsigned lanes,float fullLength) {
     const auto ease=[](float value) {
         const float u=rf::clamp(value);
         return u*u*u*(10.f+u*(-15.f+6.f*u));
@@ -35,7 +36,7 @@ float auxiliaryWidth(float relative,bool entrance,unsigned trunk,unsigned lanes)
     // past an exit or back ahead of an entrance.
     constexpr float fullLaneLead=5.f;
     const float mouth=ease((along+Highway::mouthBlendLength)/(Highway::mouthBlendLength-fullLaneLead));
-    const float taper=1.f-ease((along-Highway::accelerationLength(trunk)-3.f)/Highway::taperLength(trunk));
+    const float taper=1.f-ease((along-fullLength-3.f)/Highway::taperLength(trunk));
     return Highway::auxiliaryLaneWidth*float(lanes)*mouth*taper;
 }
 void addStation(HighwaySection& road,V3 p,V3 direction) {
@@ -110,6 +111,35 @@ void buildAxis(HighwaySection& road,const HighwaySection& ring,unsigned trunk) {
         const auto coordinate=rf::mix(lower+terminalInset,upper-terminalInset,float(i)/float(samples));
         addStation(road,Highway::axisCenter(trunk,coordinate),heading);
     }
+}
+
+// Sample long tangents and eased corners with the same station geometry as the ring.
+// A branch starts and ends perpendicular to the beltway, outside its shoulder.
+HighwaySection regionalRoad(const HighwaySection& ring,const regional::Route& route) {
+    HighwaySection road{route.name,{},Highway::ringHalfWidth};
+    const auto first=ring.at(route.from),last=ring.at(route.to);
+    const auto firstPoint=first.at(-terminalInset),lastPoint=last.at(-terminalInset);
+    const auto line=[&](V3 end,V3 direction) {
+        const auto start=road.stations.back().center;
+        const auto count=unsigned(std::ceil(rf::flatDistance(start,end)/step));
+        for (unsigned j=1;j<=count;++j) addStation(road,rf::mix(start,end,float(j)/count),direction);
+    };
+    addStation(road,firstPoint,first.right*-1.f);
+    std::vector<V3> points{firstPoint,first.at(-route.firstRun)};
+    points.insert(points.end(),route.bends.begin(),route.bends.end());
+    points.push_back(last.at(-route.lastRun));
+    points.push_back(lastPoint);
+    for (unsigned i=1;i+1u<points.size();++i) {
+        const auto a=points[i]-points[i-1],b=points[i+1]-points[i];
+        const float trim=.48f*std::min(rf::length(a),rf::length(b));
+        const auto enter=rf::normalized(a),exit=rf::normalized(b);
+        const auto start=points[i]-enter*trim,end=points[i]+exit*trim;
+        line(start,enter);
+        appendQuintic(road,start,start+enter*(trim*.36f),start+enter*(trim*.73f),
+                      end-exit*(trim*.73f),end-exit*(trim*.36f),end,unsigned(std::ceil(2.f*trim/step)),false);
+    }
+    line(lastPoint,last.right);
+    return road;
 }
 
 const std::array<HighwaySection,3>& mainlinePlan() {
@@ -189,7 +219,7 @@ void buildDirectionalTurn(HighwaySection& road,V3 start,V3 end,V3 incoming,V3 ou
     // Each directional connection crosses the two carriageways on different
     // sides of the interchange. This avoids stacking all flyovers at its centre.
     const auto middle=junction+(outgoing-incoming)*92.f+
-        (road.mergeHighway==1u && outgoing.z<-.5f?outgoing*242.f-incoming*55.f:V3{});
+        (road.interchange==9u && road.mergeHighway==1u && outgoing.z<-.5f?outgoing*242.f-incoming*55.f:V3{});
     const auto diagonal=rf::normalized(incoming+outgoing);
     const float before=rf::flatDistance(leave,middle),after=rf::flatDistance(middle,arrive);
     appendQuintic(road,leave,leave+incoming*(before*.18f),leave+incoming*(before*.36f),
@@ -205,7 +235,7 @@ void buildDirectionalTurn(HighwaySection& road,V3 start,V3 end,V3 incoming,V3 ou
 void buildLocalRamp(HighwaySection& ramp,const HighwaySection& trunk,V3 foot,V3 approach) {
     foot.y=0.f;
     const auto at=trunk.at(ramp.mergeDistance);
-    const auto join=at.at(ramp.mergeSide*Highway::auxiliaryLaneCenter);
+    const auto join=at.at(ramp.mergeSide*(trunk.regionalLink()?Highway::linkAuxiliaryCenter:Highway::auxiliaryLaneCenter));
     const auto direction=tangent(at,Highway::travelSign(ramp.mergeSide)*(ramp.entrance?1.f:-1.f));
     if (ramp.interchange==airport::interchange && ramp.mergeSide>0.f) {
         // Cross the Beltway away from the gore. The final curve approaches
@@ -311,7 +341,7 @@ std::vector<V3> Highway::localRunway(V3 foot,V3 approach,unsigned trunk,V3 merge
     return runway;
 }
 
-void Highway::build(const CityLayout& city) {
+void Highway::build(const CityLayout& city,bool reserveOnly) {
     sections_.clear();
     walls_.clear();
     wallRanges_.clear();
@@ -321,7 +351,7 @@ void Highway::build(const CityLayout& city) {
     constexpr auto terminalLinks=4u*std::size(survey::beltwayInterchanges);
     constexpr unsigned crossCityLinks=8u;
     sections_.reserve(plan.size()+std::size(survey::beltwayAccess)+city.motorwayApproaches().size()+
-        terminalLinks+crossCityLinks);
+        terminalLinks+crossCityLinks+std::size(regional::routes)*9u+4u);
     sections_.assign(plan.begin(),plan.end());
     const auto trunkCount=unsigned(plan.size());
     const auto indexSection=[&](unsigned index) {
@@ -361,7 +391,7 @@ void Highway::build(const CityLayout& city) {
     for (const auto& access:city.motorwayApproaches())
         if (access.interchange!=airport::interchange && !access.appendedBeltway) buildApproach(access);
 
-    enum class LinkPlan { Direct, Terminal, BeltwayFlyover, DirectionalFlyover };
+    enum class LinkPlan { Direct, Terminal, BeltwayFlyover, DirectionalFlyover, Outer };
     const auto link=[&](unsigned source,unsigned target,float from,float to,float incoming,float outgoing,
                         unsigned key,LinkPlan shape,V3 junction={}) {
         const auto start=sections_[source].at(from),end=sections_[target].at(to);
@@ -381,6 +411,32 @@ void Highway::build(const CityLayout& city) {
         const auto toPoint=end.at(-outgoing*(connector.mergeTerminal?terminalLaneCenter:connectorLaneCenter));
         const auto arrival=tangent(start,incoming),departure=tangent(end,outgoing);
         switch (shape) {
+        case LinkPlan::Outer: {
+            // Two opposed two-lane express decks per link. End tangents and
+            // auxiliary lanes belong to the same carriageways as the route graph.
+            const bool east=key==56u || key==57u;
+            const bool forward=key==56u || key==58u;
+            connector.name=east?"East Heights Link":"South Coast Link";
+            const V3 axis=rf::normalized(east?V3{.49f,0,1.f}:V3{-1.f,0,-.12f})*(forward?1.f:-1.f);
+            const auto middle=junction-rightOf(axis)*(east?17.f:11.f)+(key==59u?V3{0,0,280.f}:V3{});
+            const auto curve=[&](V3 p,V3 t,V3 q,V3 u,bool first) {
+                const float length=rf::flatDistance(p,q);
+                const float l=first?std::min(233.f,length*.26f):length*.20f;
+                const float r=first?length*.20f:std::min(233.f,length*.26f);
+                // The southbound deck clears the inside of the East Heights
+                // bend before it crosses the M5 on its own level.
+                // South Coast westbound fans away from both carriageways
+                // to gain clearance before crossing the curved approaches.
+                const V3 outward=key==57u?V3{250.f,0,0}:key==59u?V3{-278.f,0,213.f}:V3{};
+                const V3 inward=key==57u?V3{260.f,0,0}:key==59u?V3{266.f,0,350.f}:V3{};
+                appendQuintic(connector,p,p+t*l,p+t*(2.f*l)+(first?outward:V3{}),
+                              q-u*(2.f*r)+(first?V3{}:inward),q-u*r,q,
+                              unsigned(std::ceil(length/4.2f)),first);
+            };
+            curve(fromPoint,arrival,middle,axis,true);
+            curve(middle,axis,toPoint,departure,false);
+            break;
+        }
         case LinkPlan::DirectionalFlyover:
             buildDirectionalTurn(connector,fromPoint,toPoint,arrival,departure,junction);
             break;
@@ -397,6 +453,9 @@ void Highway::build(const CityLayout& city) {
         }
         sections_.push_back(std::move(connector));
     };
+    const bool outerNetwork=!reserveOnly || std::ranges::any_of(city.motorwayApproaches(),[](const auto& a) {
+        return a.appendedBeltway && a.trunk!=0u;
+    });
     const auto terminal=[&](unsigned trunk,V3 around,unsigned key) {
         const auto& ring=sections_.front();
         const auto& axis=sections_[trunk];
@@ -405,9 +464,18 @@ void Highway::build(const CityLayout& city) {
         const float cut=atStart?terminalWeld:axis.length()-terminalWeld;
         const float crossing=closestStation(ring,around);
         constexpr float clockwise=-1.f;
+        const float landing=cut+intoCity*flyoverLanding;
+        if (key==7u && outerNetwork) {
+            // At Southgate the middle pair of lanes now carries through traffic
+            // below the M40 to the M4. Both turns diverge on the outer lanes.
+            link(0u,trunk,ring.station(crossing+171.f),287.f,clockwise,intoCity,key,LinkPlan::Direct);
+            link(trunk,0u,287.f,ring.station(crossing-171.f),-intoCity,clockwise,key,LinkPlan::Direct);
+            link(0u,trunk,crossing-363.f,landing,1.f,intoCity,key,LinkPlan::DirectionalFlyover,around);
+            link(trunk,0u,landing,crossing+377.f,-intoCity,1.f,key,LinkPlan::DirectionalFlyover,around);
+            return;
+        }
         link(0u,trunk,ring.station(crossing-clockwise*ringLinkSetback),cut,clockwise,intoCity,key,LinkPlan::Terminal);
         link(trunk,0u,cut,ring.station(crossing+clockwise*ringLinkSetback),-intoCity,clockwise,key,LinkPlan::Terminal);
-        const float landing=cut+intoCity*flyoverLanding;
         link(0u,trunk,ring.station(crossing-flyoverSetback),landing,1.f,intoCity,key,LinkPlan::BeltwayFlyover);
         link(trunk,0u,landing,ring.station(crossing+flyoverSetback),-intoCity,1.f,key,LinkPlan::BeltwayFlyover);
     };
@@ -441,17 +509,92 @@ void Highway::build(const CityLayout& city) {
     crossingLinks(1u,2u,{},9u);
     // Append the newer interchanges so established motorway section IDs remain valid.
     for (const auto& access:city.motorwayApproaches())
-        if (access.interchange==airport::interchange || access.appendedBeltway) buildApproach(access);
+        if (access.interchange==airport::interchange || (access.appendedBeltway && !access.trunk)) buildApproach(access);
+
+    // Keep established section IDs stable for races and saved road references. During
+    // the initial suburban survey the regional feeds do not exist yet.
+    if (outerNetwork) {
+        // Append each new corridor after the published section IDs. Save files,
+        // event routes and traffic reference these numbers.
+        const unsigned base=unsigned(sections_.size());
+        constexpr unsigned existing=3;
+        unsigned portway=0;
+        for (unsigned i=0;i<existing;++i) sections_.push_back(regionalRoad(sections_.front(),regional::routes[i]));
+        for (unsigned i=0;i<std::size(regional::routes);++i) {
+            const auto& route=regional::routes[i];
+            const unsigned trunk=i<existing?base+i:unsigned(sections_.size());
+            if (route.number==6u) portway=trunk;
+            if (i>=existing) sections_.push_back(regionalRoad(sections_.front(),route));
+            for (const bool end:{false,true}) {
+                const auto& belt=sections_.front();
+                const float split=end?route.to:route.from;
+                const float dir=end?-1.f:1.f;
+                const float cut=end?sections_[trunk].length()-terminalWeld:terminalWeld;
+                const float landing=cut+dir*flyoverLanding;
+                const unsigned key=route.junction+unsigned(end);
+                if (key==40u) {
+                    link(0u,trunk,belt.station(split-171.f),287.f,1.f,dir,key,LinkPlan::Direct);
+                    link(trunk,0u,287.f,belt.station(split+187.f),-dir,1.f,key,LinkPlan::Direct);
+                    const auto center=belt.at(split).center;
+                    link(0u,trunk,split+377.f,landing,-1.f,dir,key,LinkPlan::DirectionalFlyover,center);
+                    link(trunk,0u,landing,split-377.f,-dir,-1.f,key,LinkPlan::DirectionalFlyover,center);
+                    continue;
+                }
+                link(0u,trunk,belt.station(split-ringLinkSetback),cut,1.f,dir,key,LinkPlan::Terminal);
+                link(trunk,0u,cut,belt.station(split+ringLinkSetback),-dir,1.f,key,LinkPlan::Terminal);
+                link(0u,trunk,belt.station(split+flyoverSetback),landing,-1.f,dir,key,LinkPlan::BeltwayFlyover);
+                link(trunk,0u,landing,belt.station(split-flyoverSetback),-dir,-1.f,key,LinkPlan::BeltwayFlyover);
+            }
+            for (const auto& a:city.motorwayApproaches()) if (a.appendedBeltway && a.trunk==route.number && a.interchange<60u)
+                localAccess(city.streets()[a.street].name,a.street,trunk,a.mergeAt,a.side,a.entrance,a.interchange);
+        }
+        // Direct two-way M1 / M4 continuation across the southern ring.
+        link(1u,base,terminalWeld,terminalWeld,-1.f,1.f,40u,LinkPlan::Terminal);
+        link(base,1u,terminalWeld,terminalWeld,-1.f,1.f,7u,LinkPlan::Terminal);
+        // Keep existing indices stable. South Coast passes outside Southgate.
+        // East Heights follows the flank between the ridge and Northstar.
+        constexpr V3 east{-3620,0,-140},coast{1100,0,-3760};
+        link(base,base+1,6970.f,4250.f,1.f,-1.f,56u,LinkPlan::Outer,east);
+        link(base+1,base,3970.f,6910.f,1.f,-1.f,57u,LinkPlan::Outer,east);
+        link(portway,base,3980.f,1440.f,1.f,1.f,58u,LinkPlan::Outer,coast);
+        link(base,portway,1410.f,4100.f,-1.f,-1.f,59u,LinkPlan::Outer,coast);
+        // Keep all published section IDs. The last four host keys refer to the
+        // four one-way regional connectors in the order they were built.
+        const std::array<unsigned,8> hosts{base+2u,base,base+1u,portway,
+            unsigned(sections_.size()-4),unsigned(sections_.size()-3),
+            unsigned(sections_.size()-2),unsigned(sections_.size()-1)};
+        for (const auto& a:city.motorwayApproaches()) if (a.appendedBeltway && a.interchange>=60u)
+            localAccess(city.streets()[a.street].name,a.street,hosts.at(a.interchange-60u),
+                        a.mergeAt,a.side,a.entrance,a.interchange);
+    }
 
     const auto addAuxiliary=[&](unsigned mainline,float merge,float side,bool entrance,unsigned lanes) {
         auto& road=sections_[mainline];
+        // An inside lane on a bend is shorter than the centreline. Keep its full
+        // width until the lane itself has supplied the speed-change distance.
+        const float minimum=accelerationLength(mainline);
+        float fullLength=minimum;
+        if (!road.ring()) {
+            const float direction=travelSign(side)*(entrance?1.f:-1.f);
+            const float lateral=side*(outerLaneEdge+auxiliaryBufferWidth+float(lanes)*auxiliaryLaneWidth*.5f);
+            auto previous=road.at(merge).at(lateral);
+            float run=0.f;
+            const float available=direction>0.f?road.length()-merge:merge;
+            for (float along=2.f;along<=available && run<minimum;along+=2.f) {
+                const auto point=road.at(merge+along*direction).at(lateral);
+                run+=rf::flatDistance(previous,point);
+                fullLength=std::max(fullLength,along);
+                previous=point;
+            }
+        }
         for (auto& station:road.stations) {
             const float relative=relativeStation(road,station.distance,merge)*travelSign(side);
             auto& width=station.auxiliaryWidth[side>0.f];
-            width=std::max(width,auxiliaryWidth(relative,entrance,mainline,lanes));
+            width=std::max(width,auxiliaryWidth(relative,entrance,mainline,lanes,fullLength));
         }
     };
     for (const auto& ramp:std::span(sections_).subspan(trunkCount)) {
+        if (ramp.mainline()) continue;
         if (!ramp.mergeTerminal)
             addAuxiliary(ramp.mergeHighway,ramp.mergeDistance,ramp.mergeSide,ramp.entrance,ramp.lanes());
         if (ramp.connector() && !ramp.sourceTerminal)
@@ -463,9 +606,13 @@ void Highway::build(const CityLayout& city) {
     ring.stations.back().auxiliaryWidth=ring.stations.front().auxiliaryWidth;
     for (unsigned i=0;i<sections_.size();++i) indexSection(i);
 
+    // Suburban growth needs only the planar corridors. Assign heights,
+    // collision triangles and walls once, after its access roads exist.
+    if (reserveOnly) return;
     std::vector<Joins> joins(sections_.size());
     for (unsigned index=trunkCount;index<sections_.size();++index) {
         auto& ramp=sections_[index];
+        if (ramp.mainline()) continue;
         const unsigned count=unsigned(ramp.stations.size()-1u);
         ramp.levelStart=count;
         const auto record=[&](unsigned crossing,unsigned trunk,std::vector<unsigned>& joined) {
@@ -546,6 +693,7 @@ void Highway::build(const CityLayout& city) {
     };
     for (unsigned index=trunkCount;index<sections_.size();++index) {
         auto& ramp=sections_[index];
+        if (ramp.mainline()) continue;
         const auto terminalGap=[&](unsigned trunk,float merge,const std::vector<unsigned>& mouth,float& start,float& end) {
             const auto& road=sections_[trunk];
             start=road.stations[mouth.front()].distance-merge;
@@ -599,8 +747,10 @@ bool Highway::sharesDeck(unsigned ramp,unsigned segment,unsigned trunk) const {
 
 bool Highway::sharesSurface(unsigned a,unsigned spanA,unsigned b,unsigned spanB) const {
     const auto& road=sections_[b];
-    if (road.mainline()) return sharesDeck(a,spanA,b);
-    if (sections_[a].mainline()) return sharesDeck(b,spanB,a);
+    // A slip lane can now join a two-lane connector directly. Clip both
+    // wall edges and the overlapping pavement as for an ordinary trunk.
+    if (sharesDeck(a,spanA,b) || sharesDeck(b,spanB,a)) return true;
+    if (road.mainline() || sections_[a].mainline()) return false;
     return (spanB>=road.levelStart && sharesDeck(a,spanA,road.mergeHighway)) ||
         (road.connector() && spanB<road.sourceLevelEnd && sharesDeck(a,spanA,road.sourceHighway));
 }

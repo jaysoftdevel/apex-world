@@ -66,7 +66,13 @@ BuildingFacadeAppearance buildingFacadeAppearance(const BuildingDesign& design,u
     // Preserve the same palette on the shell, reflection, lobby and street
     // mesh. Select the alternate finish independently of the floor pattern.
     const unsigned bank=((key>>7u)&1u)*facadePaletteWidth;
-    const unsigned slot=((key>>12u)+district*5u)%facadePaletteWidth;
+    unsigned slot=((key>>12u)+district*5u)%facadePaletteWidth;
+    const bool regional=design.quarter!=Quarter::Unspecified && ((key>>16u)%4u)!=0u;
+    if (regional) {
+        constexpr unsigned glass[]{0,2,3,1};
+        const auto lane=glass[unsigned(design.quarter)];
+        slot=4u*(slot/4u)+lane;
+    }
     const unsigned variant=slot+bank;
     const auto choice=[&]() -> FacadeMaterial {
         const auto& core=facadeMaterials[unsigned(FacadeGroup::District)];
@@ -95,7 +101,9 @@ BuildingFacadeAppearance buildingFacadeAppearance(const BuildingDesign& design,u
         }
         return core[0];
     };
-    const auto finish=choice();
+    auto finish=choice();
+    if (regional && family!=Skin::Historic && family!=Skin::Industrial)
+        finish.cladding=quarterFinish(design.quarter);
     constexpr std::array mineral{
         Color{.87f,.82f,.72f,1},Color{.75f,.63f,.52f,1},Color{.62f,.70f,.69f,1},Color{.61f,.61f,.60f,1},
         Color{.86f,.76f,.67f,1},Color{.78f,.80f,.76f,1},Color{.67f,.66f,.59f,1},Color{.83f,.85f,.86f,1}

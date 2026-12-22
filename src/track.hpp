@@ -22,8 +22,13 @@ enum class Venue { Westbank, River, Orchard, Lakeside, DocklandsSprint, CrownSpr
     NorthfieldsInterchangeCircuit, MarketToMeadowSprint, BeltwayStaging,
     InnerBeltwayCircuit, NorthLinkSprint, HarborInterchangeCircuit, OrchardExchangeSprint,
     NorthwoodCircuit, SlateFieldClassic, GranaryEnduranceTrail, MillBrookCircuit, SouthGranarySprint, MoorGateSprint,
-    RunwayTwelveSprint, RunwayThirtyDrag, TowerCircuit, Count };
+    RunwayTwelveSprint, RunwayThirtyDrag, TowerCircuit,
+    NorthstarOval, NorthstarInfield, NorthstarSouth, NorthstarEast, NorthstarShore,
+    NorthstarGP, NorthstarEndurance, Count };
 inline constexpr unsigned venueCount=unsigned(Venue::Count);
+inline constexpr bool northstarRace(Venue venue) {
+    return venue>=Venue::NorthstarOval && venue<=Venue::NorthstarEndurance;
+}
 inline constexpr bool airportRace(Venue venue) {
     return venue==Venue::RunwayTwelveSprint || venue==Venue::RunwayThirtyDrag || venue==Venue::TowerCircuit;
 }
@@ -114,6 +119,7 @@ private:
     void buildMotorwayCourse(unsigned);
     void buildMixedCourse();
     void buildAirportCourse();
+    void buildNorthstarCourse();
     struct Interval { const TrackPoint& from; const TrackPoint& to; float position, fraction; };
     Interval interval(float s) const;
     Venue venue_;
