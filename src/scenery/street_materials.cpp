@@ -84,7 +84,7 @@ void roadTextures(Art& a,const std::filesystem::path& assets) {
     // the local mix across road pieces, intersections, ramps and airfields.
     const auto asphalt=stagePaving(a,PavingMix::Asphalt);
     a.material(CityAsphalt,{.97f,.99f,1.f,1.f},.98f,false);
-    bindFinish(a,CityAsphalt,asphalt,aggregateMetres,.63f,{115.f,.036f,.049f,.082f});
+    bindFinish(a,CityAsphalt,asphalt,aggregateMetres,.69f,{115.f,.039f,.056f,.092f});
     auto& road=a.finish[CityAsphalt];
     road.projection=gfx::TextureProjection::Pavement;
     road.wetness=.94f;
@@ -238,17 +238,18 @@ void streetFinishes(Art& a,const std::filesystem::path& assets) {
 }
 
 void foundryFinishes(Art& a,const std::filesystem::path& assets) {
-    const auto kerb=preparedFinish(a,assets/"materials","granite-kerb").surface;
+    const auto kerb=stagePaving(a,PavingMix::Kerb);
     a.material(FoundryKerb,{.69f,.67f,.63f,1},.96f,false);
     kerb.bind(a.finish[FoundryKerb]);
     a.finish[FoundryKerb].projection=gfx::TextureProjection::WeatheredUV;
-    a.finish[FoundryKerb].normalScale=.53f;
+    a.finish[FoundryKerb].textureScale=1.f;
+    a.finish[FoundryKerb].normalScale=.68f;
     a.finish[FoundryKerb].macroVariation=0.f;
     a.finish[FoundryKerb].wetness=.36f;
     a.finish[FoundryKerb].wetnessVariation=.76f;
     a.finish[FoundryKerb].clearcoat=.045f;
     a.finish[FoundryKerb].clearcoatRoughness=.57f;
-    a.finish[FoundryKerb].detail={41.f,.15f,.19f,.22f};
+    a.finish[FoundryKerb].detail={44.f,.065f,.086f,.11f};
 
     const auto paving=preparedFinish(a,assets/"materials","quarry-setts").surface;
     a.material(FoundryPaving,{.64f,.63f,.60f,1},.96f,false);

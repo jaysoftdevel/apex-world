@@ -154,6 +154,12 @@ int parkwayDirection(const CityLayout& city,RoadPoint point,V3 position,const Dr
     return std::abs(across)>.68f?(across>0.f?1:-1):0;
 }
 
+int arrivalDirection(const CityLayout& city,const Waypoint& stop,const Driveway* driveway) {
+    if (stop.motorway) return 0;
+    const auto side=parkwayDirection(city,stop.road,stop.position,driveway);
+    return side?side:stop.arrivalDirection;
+}
+
 float pathLength(std::span<const V3> path) {
     float length=0.f;
     for (std::size_t n=1;n<path.size();++n) length+=rf::flatDistance(path[n-1u],path[n]);
@@ -504,7 +510,7 @@ std::vector<float> routeDistances(const CityLayout& city,V3 player,std::span<con
     approaches.reserve(destinations.size());
     for (const auto& place:destinations) {
         const auto& arrival=approaches.emplace_back(approachTo(city,player,place));
-        roads.push_back({place.road,place.motorway?0:parkwayDirection(city,place.road,place.position,arrival.driveway?&*arrival.driveway:nullptr),place.motorway});
+        roads.push_back({place.road,arrivalDirection(city,place,arrival.driveway?&*arrival.driveway:nullptr),place.motorway});
     }
     const int direction=deck?0:parkwayDirection(city,start,player,origin?&*origin:nullptr);
     auto distances=fastestRouteDistances(city,{start,direction},roads,deck);
@@ -523,6 +529,7 @@ std::vector<float> routeDistances(const CityLayout& city,V3 player,std::span<con
 void Navigation::select(const CityLayout& city,V3 player,Waypoint target) {
     if (target_ && !arrived_ && !unavailable() && target_->garage==target.garage && target_->fuel==target.fuel &&
         target_->event==target.event && target_->destination==target.destination &&
+        target_->arrivalDirection==target.arrivalDirection &&
         rf::distance(target_->position,target.position)<.25f) {
         update(city,player);
         return;
@@ -615,7 +622,7 @@ void Navigation::update(const CityLayout& city,V3 player) {
         const auto deck=origin?std::nullopt:routeDeck(city.highway(),player);
         const auto start=origin?origin->road:deck?RoadPoint{}:city.nearestRoad(player,true);
         const int from=deck?0:parkwayDirection(city,start,player,origin?&*origin:nullptr);
-        const int to=target_->motorway?0:parkwayDirection(city,target_->road,target_->position,destination?&*destination:nullptr);
+        const int to=arrivalDirection(city,*target_,destination?&*destination:nullptr);
         const auto legs=fastestRoute(city,{start,from},{target_->road,to,target_->motorway},deck);
         traceRoute(path_,city,legs,player,origin?&*origin:nullptr,destination?&*destination:nullptr,deck);
         if (target_->ramp && !path_.empty() && rf::flatDistance(path_.back(),target_->position)<.3f)

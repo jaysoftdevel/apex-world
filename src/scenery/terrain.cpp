@@ -259,7 +259,28 @@ void terrain(Art& art,const CityLayout& city) {
                         road.circuit!=CircuitSection::None || road.kind==StreetKind::Drag;
                     const float age=fresh?-.10f:road.kind==StreetKind::Orchard?.09f:
                         road.kind==StreetKind::Avenue?-.035f:.015f;
-                    result.surfaceAge=join*(age+.13f*(random01(seed)-.5f));
+                    // A resurfacing crew lays one carriageway or lane at a
+                    // time. Work in street metres so paving runs continue
+                    // across chunks and turn with the centreline.
+                    const float course=offset/width;
+                    const float lane=road.rampDirection?0.f:std::floor(course);
+                    const float position=road.rampDirection?.5f:course-lane;
+                    const auto mixKey=seed+unsigned(int(lane)+9)*7919u;
+                    const float seam=1.f-smooth(std::min(position,1.f-position)*width/.38f);
+                    const float runLength=rf::mix(39.f,118.f,random01(mixKey+43u));
+                    const float run=along/runLength+random01(mixKey+57u);
+                    const float section=std::floor(run);
+                    const auto coat=[&](unsigned n) {
+                        return random01(mixKey+1931u*n)-.5f;
+                    };
+                    const float band=rf::mix(coat(unsigned(section)),coat(unsigned(section)+1u),
+                        smooth((run-section)*runLength/2.6f));
+                    const float abrasion=1.f-smooth(std::min(along-start,end-along)/37.f);
+                    const float track=1.f+.29f*abrasion+.37f*(random01(mixKey+7u)-.5f)-.39f*band;
+                    result.polished*=track;
+                    const float local=runningLane*(.078f*(random01(mixKey+31u)-.5f)+
+                        (fresh?.052f:.133f)*band-.057f*seam);
+                    result.surfaceAge=join*(age+.16f*(random01(seed)-.5f)+local);
                 }
             }
             return result;
@@ -286,6 +307,11 @@ void terrain(Art& art,const CityLayout& city) {
         const auto clip=[&](const Polygon& input,auto edge,float boundary,bool inner) {
             Polygon output;
             if (!input.count) return output;
+            // If the whole face lies exactly on a classification plane it
+            // belongs to the inner material only. Boundary vertices on a real
+            // cut still belong to both polygons and coincide bit for bit.
+            if (!inner && std::ranges::all_of(std::span(input.points).first(input.count),
+                [&](const Sample& p){return std::invoke(edge,p)==boundary;})) return output;
             auto last=input.points[input.count-1];
             float previous=std::invoke(edge,last)-boundary;
             for (unsigned i=0;i<input.count;++i) {
@@ -471,6 +497,15 @@ void terrain(Art& art,const CityLayout& city) {
                         const float edge=northstar::edge(point.p,northstar::Route::Oval);
                         point.p.y-=.34f*smooth((edge+1.f)/4.f)*smooth((12.5f-edge)/3.f);
                     }
+                    if (finish==FoundryKerb && !sample.bridge && sample.road>.012f &&
+                        sample.road<CityStreet::curbRampWidth-.012f) {
+                        // Resolve the rolled face at the two internal cuts.
+                        // Leave its endpoints identical to the street and walk.
+                        constexpr float r=.095f;
+                        const float x=point.p.x,z=point.p.z;
+                        point.n=rf::normalized(V3{city.elevation(x-r,z)-city.elevation(x+r,z),2.f*r,
+                                                       city.elevation(x,z-r)-city.elevation(x,z+r)});
+                    }
                     if (curbFrame) {
                         const auto uv=curbFrame->sidewalkUV(point.p,mid);
                         point.u=uv.x;
@@ -553,7 +588,12 @@ void terrain(Art& art,const CityLayout& city) {
                 hinterland(clip(outside,&Sample::verge,0.f,false),false);
                 const auto apron=clip(outside,&Sample::verge,0.f,true);
                 if (apron.count<3) return;
-                const auto g=city.paving(mid.x,mid.z);
+                // A roadway triangle can reach well past a corner. Choose
+                // the street or circular junction under the clipped strip.
+                V3 centre{};
+                for (unsigned j=0;j<apron.count;++j) centre+=apron.points[j].p;
+                centre=centre/float(apron.count);
+                const auto g=city.paving(centre.x,centre.z);
                 if (g.circuit) {
                     emit(CircuitApron,apron);
                 } else if (g.kind==StreetKind::Orchard && !g.driveway) {
@@ -564,9 +604,9 @@ void terrain(Art& art,const CityLayout& city) {
                     // Give the rolled edge enough vertices to follow its physical curve.
                     constexpr float lower=CityStreet::curbRampWidth*.30f,upper=CityStreet::curbRampWidth*.70f;
                     const auto back=clip(curb,&Sample::road,lower,false);
-                    emit(FoundryKerb,clip(curb,&Sample::road,lower,true));
-                    emit(FoundryKerb,clip(back,&Sample::road,upper,true));
-                    emit(FoundryKerb,clip(back,&Sample::road,upper,false));
+                    emit(FoundryKerb,clip(curb,&Sample::road,lower,true),false,&g);
+                    emit(FoundryKerb,clip(back,&Sample::road,upper,true),false,&g);
+                    emit(FoundryKerb,clip(back,&Sample::road,upper,false),false,&g);
                 }
             };
             for (const auto* bridge:localBridges) {
@@ -601,14 +641,21 @@ void terrain(Art& art,const CityLayout& city) {
         // two endpoints, including where two independently loaded tiles meet.
         const auto triangle=[&](const Sample& a,const Sample& b,const Sample& c,bool canRefine) {
             const auto bend=[&](const Sample& p,const Sample& q) {
-                if (p.bridge || q.bridge || std::min(p.road,q.road)>.96f ||
-                    std::max(p.road,q.road)<-.46f) return false;
+                if (p.bridge || q.bridge) return false;
+                const auto crosses=[](float a,float b,float reach) {
+                    return std::min(a,b)<reach && std::max(a,b)>-reach;
+                };
+                if (!crosses(p.road,q.road,1.2f) && !crosses(p.verge,q.verge,.52f)) return false;
                 const auto delta=p.p-q.p;
-                if (delta.x*delta.x+delta.z*delta.z>20.f) return false;
+                const float squared=delta.x*delta.x+delta.z*delta.z;
+                if (squared>74.f) return false;
                 const auto mid=(p.p+q.p)*.5f;
                 const auto actual=city.paving(mid.x,mid.z);
-                return std::abs(actual.road-.5f*(p.road+q.road))>.048f &&
-                    actual.road>-1.6f && actual.road<1.6f;
+                const float tolerance=squared>20.f?.115f:.025f;
+                return (std::abs(actual.road)<1.65f && std::abs(actual.road-.5f*(p.road+q.road))>tolerance) ||
+                       (std::abs(actual.verge)<1.15f && std::abs(actual.verge-.5f*(p.verge+q.verge))>tolerance*1.6f) ||
+                       (actual.road>-.25f && actual.road<1.1f &&
+                        std::abs(actual.kerb-.5f*(p.kerb+q.kerb))>tolerance*2.f);
             };
             const bool ab=bend(a,b),bc=bend(b,c),ca=bend(c,a);
             if (!(ab||bc||ca)) {

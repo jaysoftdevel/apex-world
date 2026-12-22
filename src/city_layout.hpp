@@ -157,6 +157,7 @@ struct CityDestination {
 };
 
 struct CityPaving {
+    static constexpr float tileAlong=2.60f,tileAcross=1.60f;
     float road{}, verge{}, kerb{}, elevation{};
     StreetKind kind=StreetKind::Local;
     bool driveway{}, circuit{};

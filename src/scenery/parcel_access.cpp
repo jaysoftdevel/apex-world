@@ -39,6 +39,22 @@ void paveStreetAccess(Art& a,const CityLayout& city,const Frontage& access,Finis
     // landings and bury the stair sides in the actual hillside.
     const bool residential=surface==YardPavers;
     const float rise=door.y-curb.y;
+    // The survey endpoint sits inside the walk for pedestrian routing.
+    // Terminate each mesh column at the actual public/private boundary,
+    // including the uphill side and the longer side of an oblique approach.
+    const auto endFraction=[&](float x) {
+        const auto clearance=[&](float t) {
+            return city.sidewalkClearance(rf::mix(door,curb,t)+walk.right*x);
+        };
+        if (clearance(1.f)>=0.f) return 1.f;
+        float outside=0.f,inside=1.f;
+        for (int j=0;j<13;++j) {
+            const float m=.5f*(outside+inside);
+            if (clearance(m)>0.f) outside=m;
+            else inside=m;
+        }
+        return inside;
+    };
     if (residential && rise>.25f && walk.depth>1.42f) {
         const int steps=int(std::ceil(rise/.173f));
         // Descend at the street end of the walk. Centring the flight can
@@ -72,7 +88,8 @@ void paveStreetAccess(Art& a,const CityLayout& city,const Frontage& access,Finis
             return p;
         };
         const auto left=foot(-1.f,station(steps)),right=foot(1.f,station(steps));
-        const auto endLeft=foot(-1.f,walk.depth),endRight=foot(1.f,walk.depth);
+        const auto endLeft=foot(-1.f,std::max(station(steps),walk.depth*endFraction(-.5f*walk.width)));
+        const auto endRight=foot(1.f,std::max(station(steps),walk.depth*endFraction(.5f*walk.width)));
         const auto normal=rf::normalized(rf::cross(endLeft-left,right-left));
         a.bucket[surface].quad(left,endLeft,endRight,right,{.92f,.89f,.83f,1},normal);
         if (steps>=4) {
@@ -100,9 +117,19 @@ void paveStreetAccess(Art& a,const CityLayout& city,const Frontage& access,Finis
         a.flush(SceneryLayer::PublicSpace);
         return;
     }
+    const float half=.5f*walk.width;
+    const auto columns=unsigned(std::max(1.f,std::ceil(walk.width/1.35f)));
+    std::vector<float> ends(columns+1u);
+    for (unsigned i=0;i<=columns;++i)
+        ends[i]=endFraction(rf::mix(-half,half,float(i)/float(columns)));
+    const auto lengthAt=[&](float x) {
+        const float column=rf::clamp(x/walk.width+.5f)*float(columns);
+        const auto i=std::min(unsigned(column),columns-1u);
+        return rf::mix(ends[i],ends[i+1],column-float(i));
+    };
     const auto point=[&](float t,float x) {
-        auto p=rf::mix(door,curb,t)+walk.right*x;
-        const float floor=a.pavingGrid.elevation(city,p)+rf::mix(.027f,.009f,t);
+        auto p=rf::mix(door,curb,t*lengthAt(x))+walk.right*x;
+        const float floor=a.pavingGrid.elevation(city,p)+rf::mix(.027f,.012f,t);
         // Fade the level sill into the local grade at the outer edges.
         const float weight=std::clamp(1.f-std::abs(x)/std::max(3.f,walk.width*.5f),0.f,1.f);
         if (t==1.f || !levelEntrance) p.y=floor;
@@ -110,11 +137,12 @@ void paveStreetAccess(Art& a,const CityLayout& city,const Frontage& access,Finis
         return p;
     };
     const auto vertex=[&](float t,float x) {
-        return gfx::Vertex{point(t,x),{0,1,0},{.91f,.89f,.83f,1},x*.60f,t*walk.depth*.60f};
+        const auto p=point(t,x);
+        const bool stone=surface==CityWalk;
+        return gfx::Vertex{p,{0,1,0},{.91f,.89f,.83f,1},x*(stone?1.f/CityPaving::tileAlong:.6f),
+                           t*lengthAt(x)*walk.depth*(stone?1.f/CityPaving::tileAcross:.6f)};
     };
     const auto spans=unsigned(std::max(2.f,std::ceil(walk.depth/1.65f)));
-    const auto columns=unsigned(std::ceil(walk.width/2.5f));
-    const float half=.5f*walk.width;
     for (unsigned i=0;i<spans;++i) {
         const float near=float(i)/float(spans),far=float(i+1u)/float(spans);
         for (unsigned col=0;col<columns;++col) {

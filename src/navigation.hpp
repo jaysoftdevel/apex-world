@@ -14,6 +14,8 @@ struct Waypoint {
     bool ramp{};
     std::optional<DestinationKind> destination{};
     std::optional<MotorwayPoint> motorway{};
+    // Signed direction along the street for a through checkpoint. Ordinary pins are unrestricted.
+    int arrivalDirection{};
 };
 
 // Distances along the directed road network, including driveway access.

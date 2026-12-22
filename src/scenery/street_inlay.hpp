@@ -166,6 +166,22 @@ inline void fracture(Tile& texels,unsigned variant) {
         self(self,p,m,depth-1u,width,key*61u+1u);
         self(self,m,q,depth-1u,width*.94f,key*61u+3u);
     };
+    // Fatigue cracks form linked islands. Sealed repairs retain a
+    // raised bead. Keep both inside the existing padded atlas cells.
+    if (variant==6u || variant==11u || variant==15u) {
+        const float shift=18.f*(random01(seed)-.5f);
+        for (unsigned row=0;row<5;++row) {
+            const float a=39.f+float(row)*35.f;
+            const auto k=seed+row*2039u;
+            const float radius=rf::mix(24.f,55.f,random01(k));
+            const float mid=126.f+shift+20.f*(random01(k+19u)-.5f);
+            const V3 p{mid,0.f,a},q{mid+radius,0.f,a+13.f},r{mid+15.f,0.f,a+39.f},s{mid-radius*.8f,0.f,a+24.f};
+            split(split,p,q,3u,.53f,k);
+            split(split,q,r,3u,.45f,k+3u);
+            split(split,r,s,3u,.61f,k+5u);
+            if (row%2u || variant==11u) split(split,s,p,3u,.49f,k+7u);
+        }
+    }
     V3 start{86.f+83.f*random01(seed),0.f,20.f};
     const float branching=variant%3u==0u?.32f:variant%3u==1u?.98f:.69f;
     for (unsigned k=0;k<6u;++k) {

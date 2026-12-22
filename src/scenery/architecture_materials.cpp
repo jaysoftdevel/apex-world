@@ -183,11 +183,12 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
     walk.macroVariation=0.f;
     walk.textureScale=1.f;
     stagePaving(a,PavingMix::Sidewalk).bind(walk);
-    walk.normalScale=.49f;
+    walk.normalScale=.62f;
+    walk.detail={37.f,.055f,.071f,.098f};
     walk.roughness=.94f;
     walk.wetness=.47f;
     walk.wetnessVariation=.91f;
-    walk.clearcoat=.08f;
+    walk.clearcoat=.054f;
     walk.clearcoatRoughness=.50f;
 
     auto& soffit=a.finish[ViaductConcrete];

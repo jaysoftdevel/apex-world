@@ -236,18 +236,19 @@ CityPaving CityLayout::paving(float x,float z) const {
 
 V3 CityPaving::sidewalkUV(V3 position,V3 reference) const {
     // One texture repeat covers four .65 m pavers along the curb and four .40 m rows across it.
-    constexpr float alongRepeat=2.60f, acrossRepeat=1.60f, turn=2.f*rf::pi;
+    constexpr float alongRepeat=tileAlong, acrossRepeat=tileAcross, turn=2.f*rf::pi;
+    constexpr float shoulder=CityStreet::curbRampWidth;
     if (street) {
         const auto [along,offset]=street->project(position);
-        return {along/alongRepeat,0,(std::abs(offset)-street->halfWidth-.57f)/acrossRepeat};
+        return {along/alongRepeat,0,(std::abs(offset)-street->halfWidth-shoulder)/acrossRepeat};
     }
     if (junction) {
         const auto delta=position-junction->position;
         const auto anchor=reference-junction->position;
         const float at=std::atan2(anchor.z,anchor.x);
         const float angle=at+std::remainder(std::atan2(delta.z,delta.x)-at,turn);
-        const float rings=std::max(1.f,std::round(turn*(junction->radius+.57f)/alongRepeat));
-        return {angle*rings/turn,0,(std::hypot(delta.x,delta.z)-junction->radius-.57f)/acrossRepeat};
+        const float rings=std::max(1.f,std::round(turn*(junction->radius+shoulder)/alongRepeat));
+        return {angle*rings/turn,0,(std::hypot(delta.x,delta.z)-junction->radius-shoulder)/acrossRepeat};
     }
     return {position.x/alongRepeat,0,position.z/acrossRepeat};
 }

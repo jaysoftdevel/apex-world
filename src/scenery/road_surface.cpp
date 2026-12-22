@@ -44,7 +44,10 @@ Color asphaltFinish(V3 p,float wear,float shoulder,float rural,float drainage,fl
     const float dust=shoulder*(.25f+.57f*rural)*(.43f+.57f*binder);
     const float polished=wear*(.68f+.32f*binder)*(1.f-.62f*patch);
     const float aggregate=asphaltWeather(p.x*.122f+p.z*.083f,p.z*.18f-p.x*.06f,71237u);
-    const float fade=(age-.5f)*.156f+(binder-.5f)*.046f+(aggregate-.5f)*.052f;
+    // A mottled edge of trapped dust and oxidised stone should survive
+    // coarse mips. Do not scatter bright grains into the running lanes.
+    const float silt=dust*smooth((aggregate+.32f*repairs-.44f)*2.6f);
+    const float fade=(age-.5f)*.172f+(binder-.5f)*.066f+(aggregate-.5f)*.074f+.074f*silt;
     const float tar=.065f*seam*(.4f+.6f*aggregate);
     const float runoff=drainage*(.56f+.44f*binder);
     const float lightness=1.f+surfaceAge+fade-.188f*patch-tar-.235f*polished-.027f*shoulder-.17f*runoff;
@@ -52,9 +55,9 @@ Color asphaltFinish(V3 p,float wear,float shoulder,float rural,float drainage,fl
     // of one stays neutral for old meshes and opaque materials without a field.
     const float catchment=std::clamp(.42f+.23f*aggregate+.14f*binder+.27f*seam+
         .22f*polished+.31f*runoff-.21f*patch-.30f*surfaceAge,.12f,.97f);
-    return {lightness+.17f*surfaceAge+.080f*dust+.013f*runoff,
+    return {lightness+.22f*surfaceAge+.097f*dust+.013f*runoff,
             lightness*(.996f+.007f*patch)+.041f*dust+.006f*runoff,
-            lightness*(.990f+.012f*patch)-.020f*dust-.013f*runoff-.13f*surfaceAge,catchment};
+            lightness*(.990f+.012f*patch)-.036f*dust-.013f*runoff-.18f*surfaceAge,catchment};
 }
 
 gfx::Vertex roadPaintVertex(V3 point,V3 normal,Color paint,float abrasion) {
@@ -71,7 +74,7 @@ std::vector<AsphaltRepair> planAsphaltRepairs(const CityLayout& city) {
     for (unsigned id=0;id<streets.size();++id) {
         const auto& road=streets[id];
         if (road.rampDirection || (road.kind!=StreetKind::Avenue && road.kind!=StreetKind::Local)) continue;
-        const float spacing=rf::mix(36.f,87.f,random01(id*521u+107u));
+        const float spacing=rf::mix(32.f,84.f,random01(id*521u+107u));
         const float first=city.junctions()[road.junctions[0]].radius+14.f;
         const float last=road.length-city.junctions()[road.junctions[1]].radius-14.f;
         for (unsigned slot=0;;++slot) {
@@ -82,8 +85,11 @@ std::vector<AsphaltRepair> planAsphaltRepairs(const CityLayout& city) {
             const unsigned lane=(key/17u)%road.lanesPerDirection();
             const float width=road.laneWidth();
             const float offset=road.laneCenter(forward,lane)+rf::mix(-.20f,.20f,random01(key+61u))*width;
-            const float halfWidth=width*rf::mix(.18f,.31f,random01(key+79u));
-            const float halfLength=rf::mix(1.05f,4.2f,random01(key+109u));
+            // Long utility cuts, square patches and wider resurfaced bays.
+            const float shape=random01(key+17u);
+            const float halfWidth=width*(shape<.24f?.103f:rf::mix(.18f,.36f,random01(key+79u)));
+            const float halfLength=shape<.24f?rf::mix(3.1f,6.6f,random01(key+109u)):
+                shape<.48f?halfWidth*1.07f:rf::mix(1.3f,4.6f,random01(key+109u));
             if (!markingAreaFits(city,id,s-halfLength,s+halfLength,offset-halfWidth,offset+halfWidth))
                 continue;
 
@@ -134,7 +140,13 @@ std::vector<AsphaltRepair> planAsphaltRepairs(const CityLayout& city) {
                 const auto& other=result[k];
                 if (rf::flatDistance(center,(other.low+other.high)*.5f)<(cover?14.f:radius+1.25f)) return false;
             }
-            const float angle=random01(key+311u)*2.f*rf::pi;
+            // Some seams run along the wheel track or across a paving
+            // joint. Others follow unstructured frost fractures.
+            const auto tangent=road.tangent(station);
+            const float heading=std::atan2(-tangent.x,tangent.z);
+            const float grain=random01(key+311u);
+            const float angle=cover || grain<.46f?grain*2.f*rf::pi:
+                heading+(grain>.74f?.5f*rf::pi:0.f)+.31f*(random01(key+314u)-.5f);
             const auto u=V3{std::cos(angle),0,std::sin(angle)}*(width*.5f);
             const auto v=V3{-std::sin(angle),0,std::cos(angle)}*(length*.5f);
             const V3 bounds{std::abs(u.x)+std::abs(v.x),0,std::abs(u.z)+std::abs(v.z)};
@@ -168,7 +180,7 @@ std::vector<AsphaltRepair> planAsphaltRepairs(const CityLayout& city) {
                 }
             }
         }
-        const float gap=rf::mix(25.f,48.f,random01(base+538u));
+        const float gap=rf::mix(18.f,46.f,random01(base+538u))*(road.outskirts?.83f:1.f);
         for (unsigned i=0;;++i) {
             const auto key=base+79291u*i+3223u;
             const float station=first+(float(i)+.17f+.63f*random01(key))*gap;

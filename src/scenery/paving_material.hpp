@@ -4,7 +4,7 @@
 
 namespace relay::scenery {
 struct Art;
-enum class PavingMix { Asphalt, Cast, Sidewalk };
+enum class PavingMix { Asphalt, Cast, Sidewalk, Kerb };
 
 struct PavingMaps {
     jsd::Image color,normal,orm;

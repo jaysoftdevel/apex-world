@@ -1,4 +1,5 @@
 #include "paving_material.hpp"
+#include "city_layout.hpp"
 #include "art.hpp"
 
 #include <algorithm>
@@ -36,7 +37,7 @@ struct MixSample {
     float height,roughness,occlusion,retention;
 };
 
-MixSample materialSample(PavingMix mix,float u,float v,float grit) {
+MixSample materialSample(PavingMix mix,float u,float v,float grit,float footprint) {
     const bool asphalt=mix==PavingMix::Asphalt;
     const auto mineral=crushedStone(u,v,asphalt?198:119,asphalt?1787u:19801u);
     const float sand=tileNoise(u,v,433,467,33113u)-.5f;
@@ -48,41 +49,73 @@ MixSample materialSample(PavingMix mix,float u,float v,float grit) {
         // Both pitches close at the tile edge, including the offset course.
         const auto gritStone=crushedStone(u+.193f,v+.087f,383,7109u);
         const float cluster=tileNoise(u,v,37,43,6217u)-.5f;
-        const float chip=mineral.cover*(.90f+.14f*fines+.12f*cluster);
-        const float small=gritStone.cover*(1.f-chip);
-        const float pit=pore*(1.f-.8f*chip-.48f*small);
+        // Slightly larger angular fragments collect in open-graded
+        // patches. Reuse the slow binder field for all three maps, so
+        // the roughness, exposed mineral colour and drainage coincide.
+        const auto ballast=crushedStone(u+.409f,v+.263f,107,37819u);
+        const float bed=tileNoise(u,v,8,11,41017u);
+        const float quarry=smooth((bed+.36f*cluster-.31f)*1.78f);
+        const float coarse=ballast.cover*quarry*(.81f+.25f*fines);
+        const float chip=mineral.cover*(.90f+.14f*fines+.12f*cluster)*(1.f-coarse);
+        const float small=gritStone.cover*(1.f-chip-coarse);
+        const float matrix=std::max(0.f,1.f-chip-small-coarse);
+        const float tar=matrix*smooth((.41f-bed-.32f*cluster)*3.9f);
+        const float fleck=coarse*(ballast.mineral-.34f);
+        const float edge=coarse*(1.f-ballast.cover);
+        const float pit=pore*(1.f-.8f*chip-.48f*small-.75f*coarse)*(1.f-.72f*tar);
         const float polish=chip*(.35f+.65f*mineral.mineral)+small*(.24f+.46f*gritStone.mineral);
         // Exposed crowns are smoother and drier than recesses in the binder.
         // Derive them from the same stone field without another noise lookup.
         const float crown=chip*chip*(.52f+.48f*mineral.mineral);
         const float value=69.f+1.5f*grit+8.f*sand+12.f*fines+8.f*cluster-30.f*pit+
-            chip*(mineral.mineral*64.f-11.f)+small*(gritStone.mineral*47.f-7.f)+4.f*crown;
-        const float warmth=mineral.tilt*chip*16.f+gritStone.tilt*small*12.f+fines*2.f+cluster*3.f;
+            chip*(mineral.mineral*64.f-11.f)+small*(gritStone.mineral*47.f-7.f)+4.f*crown+
+            52.f*fleck-12.f*edge-8.f*tar+4.f*(quarry-.5f);
+        const float warmth=mineral.tilt*chip*16.f+gritStone.tilt*small*12.f+fines*2.f+cluster*3.f+17.f*ballast.tilt*coarse+1.5f*tar;
         const float h=.00116f*chip+.00049f*small-.00096f*pit+.00028f*sand+.000064f*grit+
-            .00049f*fines+.00098f*cluster;
+            .00049f*fines+.00098f*cluster+.00148f*coarse-.00078f*edge-.00032f*tar;
         return {{value+warmth,value,value+1.f-warmth},h,
-            .849f-.272f*polish-.052f*crown+.064f*sand+.15f*pit-.114f*cluster,.982f-.36f*pit-.047f*(1.f-chip),
-            .779f-.17f*fines-.18f*cluster-.239f*chip-.057f*crown-.138f*small+.22f*pit};
+            .849f-.272f*polish-.052f*crown+.064f*sand+.15f*pit-.114f*cluster-.19f*coarse-.09f*tar,
+            .982f-.36f*pit-.047f*matrix-.14f*edge,
+            .779f-.17f*fines-.18f*cluster-.239f*chip-.057f*crown-.138f*small+.22f*pit-.23f*coarse+.19f*edge+.08f*tar};
     }
 
-    // Cast concrete has pinholes and form streaks. Sidewalk slabs have a
-    // broom finish and recessed joints at a 1.4 metre pitch.
-    const bool slab=mix==PavingMix::Sidewalk;
-    const float rake=(slab?tileNoise(u,v,13,632,4103u):tileNoise(u,v,87,9,7919u))-.5f;
     const float voids=std::max(.58f*pore,mineral.cover*smooth((mineral.mineral-.84f)*6.25f));
-    const auto joint=[](float a) { return std::abs(a*2.f-std::round(a*2.f))*1.4f; };
-    const float score=slab?1.f-smooth(std::min(joint(u),joint(v))/.014f):0.f;
-    // Give saw cuts a rounded lip and a wider porous halo. The edge and
-    // colour, height and water channels all share the same periodic profile.
-    const float lip=slab?1.f-smooth(std::min(joint(u),joint(v))/.036f):0.f;
-    const float value=(slab?156.f:145.f)+8.f*grit+13.f*sand+11.f*fines+12.f*rake-37.f*voids-36.f*score-9.f*lip;
-    // Fine capillary stains along the casting streaks collect around
-    // pinholes. The texture stays local to the curved formwork UVs.
-    const float stain=slab?0.f:smooth((tileNoise(u,v,44,5,9019u)+.25f*rake-.59f)*2.8f);
-    const float h=.00060f*sand+.00041f*rake-.0014f*voids-.00255f*score-.00065f*lip;
+    if (mix==PavingMix::Sidewalk || mix==PavingMix::Kerb) {
+        // Four staggered courses of 650 x 400 mm slabs, or two dressed
+        // granite lengths. Half-cell offsets keep the tile seam inside stone.
+        const bool kerb=mix==PavingMix::Kerb;
+        const float columns=kerb?2.f:4.f;
+        const float row=4.f*v+.5f;
+        const unsigned course=kerb?0u:unsigned(std::floor(row))%4u;
+        const float column=columns*u+.25f+.5f*float(course%2u);
+        const auto key=4831u+course*101u+unsigned(std::floor(column))%unsigned(columns);
+        const float tone=random01(key)-.5f;
+        const float end=std::abs(column-std::round(column))*CityPaving::tileAlong/columns;
+        const float bed=std::abs(row-std::round(row))*CityPaving::tileAcross*.25f;
+        const float joint=kerb?end:std::min(end,bed);
+        // Keep the integrated width of the joint stable at the lowest source resolution.
+        const float radius=kerb?.011f:.009f;
+        const float width=std::max(radius,footprint);
+        const float score=(1.f-smooth(joint/width))*radius/width;
+        const float lip=1.f-smooth(joint/.029f);
+        const float rake=tileNoise(u,v,17,321,4103u)-.5f;
+        const float chips=mineral.cover*(mineral.mineral-.48f);
+        const float grain=kerb?41.f*chips+9.f*grit:12.f*rake+14.f*chips+5.f*grit;
+        const float warmth=(kerb?-1.f:3.f)+4.f*tone+2.f*fines;
+        const float value=(kerb?161.f:157.f)+grain+tone*14.f+12.f*sand+10.f*fines-28.f*voids-48.f*score-10.f*lip;
+        const float h=.00062f*sand+.00038f*rake+(kerb?.0015f:.0006f)*chips-.0012f*voids
+                     -.0021f*score-.0013f*lip;
+        return {{value+warmth,value,value-1.6f*warmth},h,
+            (kerb?.75f:.82f)+.102f*fines+.09f*sand+.12f*score+.045f*lip-.064f*chips,
+            .98f-.25f*voids-.33f*score-.06f*lip,
+            .61f+.135f*rake+.20f*score+.085f*lip+.20f*voids+.075f*tone};
+    }
+    const float rake=tileNoise(u,v,87,9,7919u)-.5f;
+    const float value=145.f+8.f*grit+13.f*sand+11.f*fines+12.f*rake-37.f*voids;
+    const float stain=smooth((tileNoise(u,v,44,5,9019u)+.25f*rake-.59f)*2.8f);
+    const float h=.00060f*sand+.00041f*rake-.0014f*voids;
     return {{value+2.f-12.f*stain,value-10.f*stain,value-3.f-8.f*stain},h,
-        .83f+.11f*fines+.087f*score+.038f*lip+.04f*rake-.042f*stain,
-        .97f-.21f*voids-.29f*score,.68f+.18f*rake+.16f*score+.071f*lip+.16f*voids+.09f*stain};
+        .83f+.11f*fines+.04f*rake-.042f*stain,.97f-.21f*voids,.68f+.18f*rake+.16f*voids+.09f*stain};
 }
 }
 
@@ -97,7 +130,7 @@ PavingMaps makePavingMaps(PavingMix mix,int edge,const std::function<void()>& he
         if (heartbeat && y%128==0) heartbeat();
         for (int x=0;x<edge;++x) {
             const auto i=std::size_t(y)*edge+x;
-            const auto q=materialSample(mix,(float(x)+.5f)*step,(float(y)+.5f)*step,random01(uint32_t(i)+48539u)-.5f);
+            const auto q=materialSample(mix,(float(x)+.5f)*step,(float(y)+.5f)*step,random01(uint32_t(i)+48539u)-.5f,step*CityPaving::tileAlong);
             height[i]=q.height;
             auto* color=maps.color.rgba.data()+4*i;
             color[0]=surfaceByte(q.srgb.x/255.f);
@@ -111,11 +144,13 @@ PavingMaps makePavingMaps(PavingMix mix,int edge,const std::function<void()>& he
             orm[3]=surfaceByte(q.retention);
         }
     }
-    const float metres=mix==PavingMix::Asphalt?aggregateMetres:mix==PavingMix::Cast?3.54f:2.8f;
-    const float scale=.5f/(metres*step);
+    const bool flags=mix==PavingMix::Sidewalk || mix==PavingMix::Kerb;
+    const float metres=mix==PavingMix::Asphalt?aggregateMetres:3.54f;
+    const float scale=.5f/((flags?CityPaving::tileAlong:metres)*step);
+    const float crossScale=.5f/((flags?CityPaving::tileAcross:metres)*step);
     const auto at=[&](int x,int y) { return height[std::size_t((y+edge)%edge)*edge+(x+edge)%edge]; };
     for (int y=0;y<edge;++y) for (int x=0;x<edge;++x) {
-        const float dx=(at(x-1,y)-at(x+1,y))*scale,dy=(at(x,y-1)-at(x,y+1))*scale;
+        const float dx=(at(x-1,y)-at(x+1,y))*scale,dy=(at(x,y-1)-at(x,y+1))*crossScale;
         const V3 n=rf::normalized(V3{dx,dy,1.f});
         auto* p=maps.normal.rgba.data()+4*(std::size_t(y)*edge+x);
         p[0]=surfaceByte(.5f+.5f*n.x);
