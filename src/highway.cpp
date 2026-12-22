@@ -2,6 +2,7 @@
 #include <iterator>
 #include "highway.hpp"
 #include "city_layout.hpp"
+#include "city/stadium.hpp"
 #include "airport.hpp"
 #include "city_survey.hpp"
 #ifndef APEX_RELAY_SURVEY_ROAD_GRADES
@@ -257,15 +258,22 @@ void buildLocalRamp(HighwaySection& ramp,const HighwaySection& trunk,V3 foot,V3 
 
     // Stations run toward the motorway even on exits. Align the last three
     // control points so an exiting car begins turning with zero curvature.
-    const float span=rf::flatDistance(foot,join);
-    const float approachArm=std::clamp(span*.46f,30.f,155.f);
-    const float mouthArm=std::clamp(span*.51f,42.f,165.f);
+    // The short inner stadium slip needs a straight deceleration run
+    // between the auxiliary lane and the start of its local curve.
+    const bool shortSlip=ramp.interchange==stadium::interchange && ramp.mergeSide>0.f;
+    const auto start=shortSlip?join-direction*11.f:join;
+    const float span=rf::flatDistance(foot,start);
+    const float approachArm=std::clamp(span*.46f,shortSlip?12.f:30.f,155.f);
+    const float mouthArm=std::clamp(span*.51f,shortSlip?14.f:42.f,165.f);
     const auto a=foot+approach*(.52f*approachArm);
     const auto b=foot+approach*approachArm;
-    const auto c=join-direction*mouthArm;
-    const auto d=join-direction*(.53f*mouthArm);
+    const auto c=start-direction*mouthArm;
+    const auto d=start-direction*(.53f*mouthArm);
     const auto count=std::max(32u,unsigned(std::ceil((approachArm+rf::flatDistance(b,c)+mouthArm)/step)));
-    appendQuintic(ramp,foot,a,b,c,d,join,count,true);
+    appendQuintic(ramp,foot,a,b,c,d,start,count,true);
+    if (shortSlip)
+        appendQuintic(ramp,start,start+direction*2.2f,start+direction*4.4f,
+                      join-direction*4.4f,join-direction*2.2f,join,6u,false);
 }
 
 V3 crossingPoint(const HighwaySection& first,const HighwaySection& second,V3 around) {
@@ -509,7 +517,7 @@ void Highway::build(const CityLayout& city,bool reserveOnly) {
     crossingLinks(1u,2u,{},9u);
     // Append the newer interchanges so established motorway section IDs remain valid.
     for (const auto& access:city.motorwayApproaches())
-        if (access.interchange==airport::interchange || (access.appendedBeltway && !access.trunk)) buildApproach(access);
+        if (access.interchange==airport::interchange || (access.appendedBeltway && !access.trunk && access.interchange<60u)) buildApproach(access);
 
     // Keep established section IDs stable for races and saved road references. During
     // the initial suburban survey the regional feeds do not exist yet.
@@ -564,7 +572,7 @@ void Highway::build(const CityLayout& city,bool reserveOnly) {
             unsigned(sections_.size()-4),unsigned(sections_.size()-3),
             unsigned(sections_.size()-2),unsigned(sections_.size()-1)};
         for (const auto& a:city.motorwayApproaches()) if (a.appendedBeltway && a.interchange>=60u)
-            localAccess(city.streets()[a.street].name,a.street,hosts.at(a.interchange-60u),
+            localAccess(city.streets()[a.street].name,a.street,a.trunk?hosts.at(a.interchange-60u):0u,
                         a.mergeAt,a.side,a.entrance,a.interchange);
     }
 

@@ -298,7 +298,7 @@ void buildCityDestinations(Art& a,const CityLayout& city) {
             case DestinationKind::Hotel: cityHotel(a,site); break;
             case DestinationKind::Store: case DestinationKind::Supermarket: retailFrontage(a,site); break;
             case DestinationKind::Mall: cityMall(a,site); break;
-            case DestinationKind::Airport: case DestinationKind::MotorPark: case DestinationKind::Port: case DestinationKind::RidgeSign: case DestinationKind::RailStation: break;
+            case DestinationKind::Airport: case DestinationKind::MotorPark: case DestinationKind::Stadium: case DestinationKind::Port: case DestinationKind::RidgeSign: case DestinationKind::RailStation: break;
             }
         });
         const float yaw=std::atan2(site.outward.x,site.outward.z);

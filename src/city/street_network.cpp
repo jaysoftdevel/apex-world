@@ -874,7 +874,7 @@ void CityLayout::addMotorwayApproaches(std::vector<std::vector<V3>>& runways,boo
         Access{"Parkside Inner Exit",generated,{-1799.6354f,0,1268.4578f},14056.2920f,0,23,1.f,false,true,
             {-1770.0005f,0,1226.9515f}},
         Access{"Parkside Inner Entry",generated,{-1362.1589f,0,1857.8278f},14502.4260f,0,23,1.f,true,true,
-            {-1328.7942f,0,1851.2859f}},
+            {-1328.7942f,0,1851.2859f},.65f},
         Access{"Maple Inner Exit",generated,{1946.8273f,0,1307.3890f},3991.7430f,0,24,1.f,false,true,
             {1927.7105f,0,1318.2769f}},
         Access{"Maple Inner Entry",generated,{944.6383f,0,1861.0121f},2455.9350f,0,24,1.f,true,true,

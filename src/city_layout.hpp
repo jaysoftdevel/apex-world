@@ -131,7 +131,7 @@ struct RoadPoint {
 
 enum class DestinationKind {
     MemorialArch, FoundersColumn, BeaconTower, TreatyPavilion, Hotel, Mall, Airport,
-    Observatory, Windmill, RailViaduct, WaterTower, RailStation, MotorPark, RidgeSign, Store, Supermarket, Port
+    Observatory, Windmill, RailViaduct, WaterTower, RailStation, MotorPark, RidgeSign, Store, Supermarket, Port, Stadium
 };
 constexpr bool outerLandmark(DestinationKind kind) {
     return kind>=DestinationKind::Observatory && kind<=DestinationKind::WaterTower;

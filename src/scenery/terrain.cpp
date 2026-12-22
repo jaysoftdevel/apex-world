@@ -1,3 +1,4 @@
+#include "city/stadium.hpp"
 #include "city/port.hpp"
 #include "northstar.hpp"
 #include "terrain.hpp"
@@ -142,7 +143,11 @@ void terrain(Art& art,const CityLayout& city) {
             const auto p=center(x,static_cast<int>(row));
             const auto g=city.paving(p.x,p.z);
             const auto cell=row*std::size_t(nx)+x;
-            if (northstar::reserved(p,diagonal) && northstar::pavementEdge(p)<diagonal+6.f) {
+            if (stadium::reserved(p,diagonal+2.f)) {
+                // Both terrain tiers follow the same paved boundary at the four entrances.
+                resolution[cell]=finest;
+                samples->lockedRim[cell]=1;
+            } else if (northstar::reserved(p,diagonal) && northstar::pavementEdge(p)<diagonal+6.f) {
                 // Both terrain tiers cut the same opening beneath the racing ribbon.
                 resolution[cell]=finest;
                 samples->lockedRim[cell]=1;

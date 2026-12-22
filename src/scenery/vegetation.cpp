@@ -1,3 +1,4 @@
+#include "city/stadium.hpp"
 #include "city/port.hpp"
 #include "vegetation.hpp"
 #include "vegetation_maps.hpp"
@@ -313,7 +314,7 @@ void landscapeDetails(Art& a,const CityLayout& city,const std::filesystem::path&
             const float side=seed%2u?1.f:-1.f;
             const float verge=street.halfWidth+street.sidewalk;
             auto point=street.at(s,side*(verge+.8f+1.9f*random01(seed+29u)));
-            if (port::reserved(point.x,point.z) || city.sidewalkClearance(point)<.41f || city.waterDistance(point.x,point.z)<.25f ||
+            if (stadium::reserved(point,3.f) || port::reserved(point.x,point.z) || city.sidewalkClearance(point)<.41f || city.waterDistance(point.x,point.z)<.25f ||
                 city.occupiesService(point,.8f)) continue;
             const auto renderPlants=[&a,&city,&street,models,point,s,seed] {
                 const V3 along=street.tangent(s),lateral=street.lateral(s);
@@ -351,7 +352,7 @@ void landscapeDetails(Art& a,const CityLayout& city,const std::filesystem::path&
             if (seed%9u!=2u) continue;
             point+=street.lateral(s)*(side*(4.9f+11.f*random01(seed+13u)));
             const float size=.65f+1.7f*random01(seed+41u);
-            if (port::reserved(point.x,point.z,size) || city.roadClearance(point)<5.8f+size || city.waterDistance(point.x,point.z)<.6f ||
+            if (stadium::reserved(point,size+2.f) || port::reserved(point.x,point.z,size) || city.roadClearance(point)<5.8f+size || city.waterDistance(point.x,point.z)<.6f ||
                 city.occupiesService(point,size)) continue;
             point.y=a.pavingGrid.elevation(city,point)-size*.14f;
             const auto occupied=rockClearance.find({cell(point.x),cell(point.z)});
@@ -773,7 +774,7 @@ void waterfrontGardens(Art& art,const CityLayout& city) {
     for (std::size_t n=0;n<art.art.obstacles.size();++n) reserve(n);
     const auto free=[&](V3 p,float radius) {
         if (city.roadClearance(p)<.77f || city.occupiesService(p,radius+.38f) ||
-            port::reserved(p.x,p.z,radius) || !art.clearOfStreetWalks(p,radius) || city.waterDistance(p.x,p.z)<1.9f) return false;
+            stadium::reserved(p,radius+2.f) || port::reserved(p.x,p.z,radius) || !art.clearOfStreetWalks(p,radius) || city.waterDistance(p.x,p.z)<1.9f) return false;
         const auto found=objects.find({index(p.x),index(p.z)});
         if (found==objects.end()) return true;
         for (auto number:found->second) {

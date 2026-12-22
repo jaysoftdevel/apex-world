@@ -118,6 +118,7 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
     orchardCircuit(a,city,world.track(Venue::Orchard));
     northstarTrack(a);
     northstarFacilities(a);
+    glassportStadium(a,city);
     northstar_venue::admission(a);
     southhaven::build(a);
     for (const auto& vessel:southhaven::fleet) southhaven::coastalCargo(a,vessel);

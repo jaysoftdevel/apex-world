@@ -1,3 +1,4 @@
+#include "city/stadium.hpp"
 #include <stdexcept>
 #include "spatial_index.hpp"
 #include "layout_math.hpp"
@@ -156,6 +157,29 @@ void CityLayout::addHighlandRoads() {
     link(east,1586u,"Port Authority Road");
     // Interchanges 60–67. Append after the port streets to keep road references stable.
 #include "regional_access.inc"
+
+    // Extend Fern Hill's dead end into a distributor along the stadium lots.
+    // Append both pairs to preserve the published street and motorway indices.
+    const auto south=static_cast<unsigned>(junctions_.size());
+    junctions_.push_back({{-1914.f,city_detail::terrainProfile(-1914.f,1660.f),1660.f},10.f,1.8f,{}});
+    indexJunction(south);
+    link(1693u,south,"Stadium Way");
+    link(south,1738u,"Stadium Drive");
+    const auto gate=static_cast<unsigned>(junctions_.size());
+    junctions_.push_back({{-1698.f,26.8f,1684.f},10.f,1.8f,{}});
+    indexJunction(gate);
+    const auto tunnel=static_cast<unsigned>(junctions_.size());
+    junctions_.push_back({{-1747.f,20.f,1738.f},8.f,1.8f,{}});
+    indexJunction(tunnel);
+    link(1738u,tunnel,"Stadium Underpass");
+    link(tunnel,gate,"Stadium Underpass");
+    link(gate,853u,"Stadium Underpass");
+    for (const auto& slip:std::array{
+        Slip{"Stadium South Exit",south,{-1945.f,0,1598.f},14035.f,-1.f,false,stadium::interchange},
+        Slip{"M40 Stadium North",1738u,{-1771.f,0,1860.f},46.f,-1.f,true,stadium::interchange},
+        Slip{"Stadium North Exit",gate,{-1681.f,0,1718.f},14419.f,1.f,false,stadium::interchange},
+        Slip{"M40 Stadium South",gate,{-1726.f,0,1658.f},14165.f,1.f,true,stadium::interchange}
+    }) addBeltwaySlip(slip);
 }
 
 void CityLayout::addBeltwaySlip(const Slip& slip) {
@@ -168,6 +192,9 @@ void CityLayout::addBeltwaySlip(const Slip& slip) {
         const auto edge=foot+heading*distance+across*side;
         foot.y=std::max(foot.y,port::grade(edge.x,edge.z,city_detail::terrainProfile(edge.x,edge.z))-distance*.024f);
     }
+    // Surveyed landings on either side of the stadium underpass.
+    if (slip.interchange==stadium::interchange && slip.side>0.f && !slip.entering) foot.y=31.87f;
+    if (slip.interchange==stadium::interchange && slip.side>0.f && slip.entering) foot.y=30.78f;
     // Raise the landing onto the ridge shoulder before the grade flattens.
     if (slip.interchange==47u && !slip.entering && slip.side<0.f) foot.y+=2.6f;
     const auto terminal=static_cast<unsigned>(junctions_.size());

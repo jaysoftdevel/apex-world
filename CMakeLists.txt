@@ -90,6 +90,7 @@ add_library(relay-world STATIC
     src/scenery/street_markings.cpp
     src/scenery/street_materials.cpp
     src/scenery/street_props.cpp
+    src/scenery/stadium.cpp
     src/scenery/streets.cpp
     src/scenery/studio_lighting.cpp
     src/scenery/terrain.cpp

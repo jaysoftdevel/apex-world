@@ -1,3 +1,4 @@
+#include "city/stadium.hpp"
 #include "city/port.hpp"
 #include "parcels.hpp"
 #include "city/southern_ridge.hpp"
@@ -25,6 +26,12 @@ namespace relay::scenery {
 
 Parcels cityBlocks(Art& a,const CityLayout& city) {
     Parcels lots;
+    const auto reserve=[&](stadium::Pad site) {
+        lots.insert({{(site.x0+site.x1)*.5f,stadium::origin.y,(site.z0+site.z1)*.5f},
+            {0,0,1},{1,0,0},site.x1-site.x0+6.f,site.z1-site.z0+6.f});
+    };
+    for (auto pad:stadium::lots) reserve(pad);
+    for (auto drive:stadium::drives) reserve(drive);
     ElevationPlan elevations;
     NeighborhoodModels neighborhoodModels(a);
     struct Rooftop { Parcel plot; float height; unsigned seed; };

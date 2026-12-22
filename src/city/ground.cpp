@@ -1,3 +1,4 @@
+#include "city/stadium.hpp"
 #include "northstar.hpp"
 #include <iterator>
 #include <string>
@@ -214,7 +215,10 @@ CityPaving CityLayout::paving(float x,float z) const {
     const auto* road=location.street;
     const float apron=drivewayWeight(p);
     if (apron>0.f) verge=std::min(verge,(.5f-apron)*2.f);
-    const float drivingLane=std::min({fuelLaneEdge(p),destinationLaneEdge(p),northstar::parkingEdge(p)});
+    // Include the full paved envelope in the road contour. This cuts the
+    // kerb at each driveway without drawing a second coplanar apron.
+    const float stadiumLane=stadium::nearby(p,16.f)?std::min(stadium::edge(p),stadium::access(p)):100.f;
+    const float drivingLane=std::min({fuelLaneEdge(p),destinationLaneEdge(p),northstar::parkingEdge(p),stadiumLane});
     verge=std::min(verge,drivingLane);
     const auto& square=civicSquare_;
     if (x>=square.bounds.lo.x-9.f && x<=square.bounds.hi.x+9.f &&
@@ -227,7 +231,7 @@ CityPaving CityLayout::paving(float x,float z) const {
     // The curb band fades across an apron while its outer pavement stays part of the same mesh.
     const float kerb=std::max({location.edge-CityStreet::curbRampWidth,(apron-.34f)*1.3f,.23f-drivingLane});
     return {std::min(location.edge,drivingLane),verge,kerb,sampleHeight(location,x,z),road?road->kind:StreetKind::Local,
-        apron>.5f,road && road->circuitWeight(location.along)>.32f,road,location.junction};
+        apron>.5f || stadiumLane<0.f,road && road->circuitWeight(location.along)>.32f,road,location.junction};
 }
 
 V3 CityPaving::sidewalkUV(V3 position,V3 reference) const {
@@ -341,6 +345,18 @@ float CityLayout::sampleHeight(const GroundLocation& location,float x,float z) c
         }
         height=rf::mix(height,approach,smooth(cut));
     }
+    if (stadium::nearby(position,18.f) && location.edge>0.f) {
+        const float gap=stadium::edge(position);
+        const float ramp=stadium::access(position);
+        const float blend=smooth(location.edge/15.f);
+        if (gap<14.f) height=rf::mix(height,stadium::origin.y,blend*smooth(1.f-gap/14.f));
+        if (ramp<3.f && gap>0.f && location.street) {
+            const float edge=streetElevation(*location.street,location.along,
+                std::copysign(location.street->halfWidth,location.offset));
+            const float slope=location.edge/(location.edge+gap);
+            height=rf::mix(height,rf::mix(edge,stadium::origin.y,smooth(slope)),smooth(1.f-ramp/3.f));
+        }
+    }
     const float visitor=northstar::parkingEdge(position);
     if (visitor<1.2f) height=rf::mix(northstar::origin.y,height,smooth(visitor/1.2f));
     height+=northstar::bankRise(position);
@@ -379,7 +395,7 @@ SurfaceContact CityLayout::contact(const GroundLocation& g,float x,float z) cons
     auto asphalt=baseContact(Surface::Asphalt);
     asphalt.roughness=.16f;
     asphalt.waterDepth=poolDepth(g,x,z);
-    if (g.edge<=0.f) return asphalt;
+    if (g.edge<=0.f || stadium::reserved(position,.01f)) return asphalt;
     if (northstar::reserved(position)) {
         const float edge=northstar::pavementEdge(position);
         if (edge<=0.f) {

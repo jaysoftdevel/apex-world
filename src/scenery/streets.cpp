@@ -1,3 +1,4 @@
+#include "city/stadium.hpp"
 #include "roads.hpp"
 #include "northstar.hpp"
 #include "street_optics.hpp"
@@ -160,7 +161,7 @@ void streetLamps(Art& art,const CityLayout& city,const CityStreet& street,unsign
             const float height=broad?7.92f:6.82f;
             const auto peak=base+V3{0,height,0};
             const auto tip=peak-street.lateral(s)*(side*(broad?1.87f:1.28f));
-            return city.roadClearance(base)>.81f && clearService && art.clearOfStreetWalks(base,.31f) &&
+            return !stadium::reserved(base,1.3f) && city.roadClearance(base)>.81f && clearService && art.clearOfStreetWalks(base,.31f) &&
                 (street.kind==StreetKind::Bridge || city.waterDistance(base.x,base.z)>1.4f) &&
                 art.fixtureFits(base,.27f,height+.15f,street.kind==StreetKind::Bridge?base.y+.24f:-1.e6f) &&
                 art.spanFits(peak,tip,.61f);

@@ -1,3 +1,4 @@
+#include "city/stadium.hpp"
 #include "city/southern_ridge.hpp"
 #include "northstar_entry.hpp"
 #include "open_world.hpp"
@@ -235,6 +236,10 @@ OpenWorld::OpenWorld() {
     port.destination=DestinationKind::Port;
     waypoints_.push_back(port);
     ramps(RampGroup::Additional);
+    auto stadiumPin=roadWaypoint(stadium::mainGate);
+    stadiumPin.name="Glassport Stadium";
+    stadiumPin.destination=DestinationKind::Stadium;
+    waypoints_.push_back(stadiumPin);
 }
 Waypoint OpenWorld::facilityWaypoint(Facility kind) const {
     return facilityWaypoint(cityLayout().facility(kind));
