@@ -4,24 +4,66 @@
 
 namespace relay::scenery {
 
+namespace {
+// Bake a light guide into the existing emission page. Keep all sampling
+// inside one padded cell, including the edge of a cropped blade sign.
+void lightGuide(jsd::Image& image,const SignAtlas& atlas,unsigned page) {
+    constexpr std::array<std::array<float,3>,4> tube{{
+        {.16f,1.f,.88f},{1.f,.16f,.46f},{.28f,.58f,1.f},{1.f,.67f,.18f}
+    }};
+    const unsigned w=atlas.width,h=atlas.height;
+    for (unsigned i=0;i<atlas.cellsPerPage();++i) {
+        const unsigned id=page*atlas.cellsPerPage()+i;
+        const auto& tint=tube[id%4];
+        const unsigned x0=(i%signAtlasColumns)*(w+signAtlasPad*2)+signAtlasPad;
+        const unsigned y0=(i/signAtlasColumns)*(h+signAtlasPad*2)+signAtlasPad;
+        const bool shop=atlas.firstFinish==ShopLed;
+        for (unsigned y=0;y<h;++y) for (unsigned x=0;x<w;++x) {
+            unsigned char* rgb=image.rgba.data()+4u*((y+y0)*unsigned(image.width)+x+x0);
+            const float edge=float(std::min({x,y,w-1-x,h-1-y}));
+            const float d=std::abs(edge-(shop?3.f:5.f));
+            const bool corner=(x<34u || x>w-35u || y==h-4u);
+            const float strip=(shop?.78f:.49f)*(id%3u==0 || corner?1.f:.34f)/(1.f+d*d*.48f);
+            // The dark baffle between diodes is filtered into the atlas mips.
+            const float aperture=((x+1u)%4u==0u || (y+1u)%4u==0u)?.946f:1.f;
+            const float floor=float(std::min({rgb[0],rgb[1],rgb[2]}))*.062f;
+            for (unsigned c=0;c<3u;++c) {
+                const float source=std::max(0.f,float(rgb[c])*1.055f-floor);
+                const float halo=tint[c]*strip;
+                rgb[c]=static_cast<unsigned char>(std::min(255.f,source*aperture*(1.f-.52f*halo)+255.f*halo)+.5f);
+            }
+        }
+        // Extend the new edge colour into the guard texels before mip generation.
+        constexpr int pad=int(signAtlasPad);
+        for (int y=-pad;y<int(h)+pad;++y) for (int x=-pad;x<int(w)+pad;++x) {
+            if (x>=0 && x<int(w) && y>=0 && y<int(h)) continue;
+            const auto idx=[&](int u,int v){ return 4*((int(y0)+v)*image.width+int(x0)+u); };
+            std::copy_n(image.rgba.data()+idx(std::clamp(x,0,int(w)-1),std::clamp(y,0,int(h)-1)),4,
+                        image.rgba.data()+idx(x,y));
+        }
+    }
+}
+} // namespace
+
 void signMaterials(Art& a,const std::filesystem::path& directory) {
     for (const auto& atlas:{shopAtlas,adAtlas}) {
         for (unsigned page=0;page<atlas.pages;++page) {
             const auto finish=Finish(unsigned(atlas.firstFinish)+page);
             a.material(finish,{.88f,.92f,.94f,1},.395f,false);
             auto& material=a.finish[finish];
-            material.clearcoat=.18f;
-            material.clearcoatRoughness=.263f;
-            const float light=atlas.firstFinish==ShopLed && page>=3?3.10f:1.94f;
+            material.clearcoat=.29f;
+            material.clearcoatRoughness=.187f;
+            const float light=atlas.firstFinish==ShopLed && page>=3?3.67f:2.55f;
             material.emissive={light,light,light,1.f};
             for (const auto& [suffix,slot]:std::array{
                 std::pair{"-color.png",&gfx::Material::albedoTexture},
                 std::pair{"-emission.png",&gfx::Material::emissiveTexture}}) {
-                const auto image=jsd::loadImage(directory/(std::string(atlas.name)+"-"+std::to_string(page)+suffix));
+                auto image=jsd::loadImage(directory/(std::string(atlas.name)+"-"+std::to_string(page)+suffix));
                 const auto width=(atlas.width+2u*signAtlasPad)*signAtlasColumns;
                 const auto height=(atlas.height+2u*signAtlasPad)*atlas.rows;
                 if (unsigned(image.width)!=width || unsigned(image.height)!=height)
                     throw std::runtime_error("Unexpected Glassport sign atlas dimensions");
+                if (slot==&gfx::Material::emissiveTexture) lightGuide(image,atlas,page);
                 material.*slot=a.uploadToRenderer([&](auto& renderer) {
                     return renderer.stageTexture(image.width,image.height,image.rgba,true,true,512);
                 });
@@ -75,6 +117,14 @@ void ledCabinet(Art& a,const SignAtlas& atlas,unsigned cell,CitySignType type,V3
     }
     const auto face=center+normal*(depth*.50f+.016f);
     atlasSignFace(a,atlas,cell,type,face,normal,width,height);
+    if (type==CitySignType::Rooftop || type==CitySignType::Blade || cell%3u==0) {
+        // Turn illuminated end caps out toward approaching traffic. The
+        // narrow return is visible even when the face is edge-on.
+        for (float side:{-1.f,1.f}) {
+            const auto end=center+right*(side*(width*.50f+edge*.60f));
+            a.cube(neon(cell),end,{edge*1.14f,height*.91f,depth+.045f},{},yaw);
+        }
+    }
     if (bothSides) atlasSignFace(a,atlas,cell,type,center-normal*(depth*.50f+.016f),normal*-1.f,width,height);
     a.art.signs.push_back({face,normal,width,height,type,cell});
     if (type!=CitySignType::Rooftop) return;

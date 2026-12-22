@@ -41,7 +41,7 @@ void illuminatedPortico(Art& a,float x,float front,float width,float height,
     const Color trim=colored(mixColor({.67f,.69f,.70f,1},.72f),.88f);
     a.rounded(finish,{x,height,edge-.21f},{span+.24f,.18f,.61f},trim);
     a.cube(Charcoal,{x,height-.097f,edge-.039f},{span,.041f,.12f},{.79f,.75f,.72f,1});
-    const Finish lamp=std::array{MagentaLamp,AmberLamp,BlueLamp,BlueLamp,AmberLamp}[neighbourhood];
+    const Finish lamp=std::array{NeonRose,NeonHoney,NeonCobalt,NeonMint,NeonHoney}[neighbourhood];
     a.cube(lamp,{x,height-.124f,edge+.018f},{span*.93f,.059f,.046f},colored(color,.81f));
     for (float side:{-1.f,1.f}) {
         const float left=x+side*(half+.068f);
@@ -51,7 +51,7 @@ void illuminatedPortico(Art& a,float x,float front,float width,float height,
             a.beam(AnodizedTrim,{left,height-.53f,front+.19f},{left,height-.078f,edge-.09f},.054f,.062f,trim);
     }
     auto wash=stripLight({x,height-.159f,edge+.008f},{0,-.79f,.61f},{span*.43f,0,0},.081f,
-        span*163.f,17.f,.42f,1.01f,mixColor({.90f,.83f,.77f,1},.08f));
+        span*235.f,18.f,.44f,1.04f,mixColor({.90f,.83f,.77f,1},.04f));
     wash.stableDirectLighting=true;
     wash.contactShadowReach=0.f;
     wash.fogScattering=.34f;
@@ -326,10 +326,10 @@ void storefront(Art& a,float width,float depth,float height,uint32_t seed,Distri
             };
             for (int piece=0;piece<4;++piece) {
                 const float start=float(piece)*.25f,end=float(piece+1)*.25f;
-                a.bucket[InteriorLinen].smoothQuad(cloth(left,start),cloth(right,start),cloth(right,end),cloth(left,end));
+                a.bucket[CanopyFabric].smoothQuad(cloth(left,start),cloth(right,start),cloth(right,end),cloth(left,end));
             }
             const float x=(left+right)*.5f;
-            a.cube(InteriorLinen,canopyAt(x,1.f)-V3{0,.076f,0},{span,.155f,.033f},canvas);
+            a.cube(CanopyFabric,canopyAt(x,1.f)-V3{0,.076f,0},{span,.155f,.033f},canvas);
             if (stripe%3==0)
                 a.beam(AnodizedTrim,canopyAt(left,.03f)-V3{0,.017f,0},canopyAt(left,1.f)-V3{0,.017f,0},
                     .028f,.028f,{.66f,.68f,.63f,1});
@@ -497,7 +497,7 @@ void neighborhoodStorefronts(Art& art,const CityLayout& city) {
         // clears the pedestrian route and leaves the door and street accessible.
         const float side=localDoor<0.f?1.f:-1.f;
         const float edge=side*(plot.halfWidth-.55f);
-        const auto emblem=nightVenue?MagentaLamp:(kind==Pharmacy || kind==Bookshop)?BlueLamp:AmberLamp;
+        const auto emblem=nightVenue?NeonRose:kind==Pharmacy?NeonMint:kind==Bookshop?NeonCobalt:NeonHoney;
         if (plot.halfWidth>3.41f && city.roadClearance(at(edge,0,1.56f))>1.17f) {
             for (float y:{2.77f,3.98f})
                 art.beam(Galvanized,at(edge,y,.025f),at(edge,y,1.38f),.083f,.073f);
@@ -518,7 +518,7 @@ void neighborhoodStorefronts(Art& art,const CityLayout& city) {
         const auto sign=at(0.f,2.91f,.263f);
         art.cube(Charcoal,sign,{signWidth+.11f,.50f,.28f},style.panel,yaw);
         art.cube(PressedSteel,sign+front*.148f,{signWidth,.42f,.036f},style.panel,yaw);
-        art.cube(nightVenue?MagentaLamp:AnodizedTrim,sign+V3{0,-.238f,0}+front*.14f,
+        art.cube(nightVenue?NeonRose:AnodizedTrim,sign+V3{0,-.238f,0}+front*.14f,
             {signWidth,.041f,.063f},style.ink,yaw);
         const auto letteringScale=std::min(.043f,signWidth/(float(name.size())*6.4f));
         lettering(art,BacklitSign,name,sign+front*.177f,right,{0,1,0},letteringScale,style.ink);
@@ -534,7 +534,7 @@ void neighborhoodStorefronts(Art& art,const CityLayout& city) {
                     {span,.105f,.034f},fabric,yaw);
             }
         } else {
-            const auto trim=nightVenue?MagentaLamp:kind==Pharmacy?CoolDiffuser:WarmDiffuser;
+            const auto trim=nightVenue?NeonRose:kind==Pharmacy?NeonMint:WarmDiffuser;
             for (const float side:{-1.f,1.f})
                 art.cube(trim,at(side*(signWidth*.50f-.12f),2.60f,.18f),{.085f,.37f,.14f},style.ink,yaw);
         }
@@ -546,7 +546,7 @@ void neighborhoodStorefronts(Art& art,const CityLayout& city) {
         if (nightVenue) {
             for (unsigned i=0;i<3u;++i) {
                 const float x=displayX+float(i)*.27f-.27f;
-                art.cube(i==1?BlueLamp:MagentaLamp,at(x,1.37f+float(i)*.11f,.242f),
+                art.cube(i==1?NeonCobalt:NeonRose,at(x,1.37f+float(i)*.11f,.242f),
                     {.13f,.64f,.027f},style.ink,yaw);
             }
         } else {

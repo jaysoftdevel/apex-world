@@ -299,6 +299,20 @@ Art::Art(gfx::Renderer& g,Color highlight) : renderer_(g),accent(highlight) {
     finish[NeutralDiffuser].emissive={1.94f,1.77f,1.48f,1};
     material(CoolDiffuser,{.75f,.84f,.91f,1},.37f,false);
     finish[CoolDiffuser].emissive={1.70f,1.81f,1.99f,1};
+    // Coloured tube emission is distinct from the daytime ceramic cover and
+    // regular street lamps, which are switched on by a different controller.
+    constexpr Color glass[]{ {.27f,.94f,.87f,1},{.98f,.27f,.48f,1},{.28f,.56f,1.f,1},{1.f,.67f,.23f,1} };
+    constexpr Color source[]{ {.088f,4.35f,3.54f,1},{5.45f,.13f,.87f,1},{.36f,1.30f,5.75f,1},{5.1f,2.01f,.14f,1} };
+    for (unsigned i=0;i<4;++i) {
+        const auto tube=neon(i);
+        material(tube,glass[i],.24f,false);
+        finish[tube].emissive=source[i];
+        finish[tube].clearcoat=.24f;
+        finish[tube].clearcoatRoughness=.19f;
+        finish[tube].probeReflectionsOnly=true;
+    }
+    material(PortEnamel,{.94f,.946f,.967f,1},1.f);
+    material(CanopyFabric,{.89f,.92f,.96f,1},1.f);
     material(TowerBand,{.58f,.665f,.71f,1},.33f,false);
     finish[TowerBand].metallic=.61f;
     material(AnodizedTrim,{.60f,.64f,.67f,1},.252f,false);
@@ -605,7 +619,7 @@ void Art::upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool i
     art.batches.push_back({handle,m,(lo+hi)*.5f,(hi-lo)*.5f,{},detailRange,type,reflection,0.f,fixture,stream});
     art.batches.back().buildingLod=buildingLod;
     art.batches.back().lampDiffuser=ink==WarmDiffuser || ink==NeutralDiffuser || ink==CoolDiffuser;
-    art.batches.back().ledDisplay=(i>=ShopLed && i<=AdLedQuay) ||
+    art.batches.back().ledDisplay=neonInk(ink) || (i>=ShopLed && i<=AdLedQuay) ||
         (i>=BillboardLed && i<=BillboardLedQuay) || i==FuelDiffuser || ink==BacklitSign || i==SignLightTrim ||
         (i>=WorkshopBoard && i<=WorkshopMarquee);
     art.batches.back().facadeAtlas=facadeAtlas(i);

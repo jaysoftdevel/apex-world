@@ -146,10 +146,10 @@ void commercialBoard(Art& art,const CityLayout& city,const Parcel& site,float he
         const float divider=visual+creativeWidth*.5f+.22f;
         const float x=(divider+width*.50f)*.5f,span=width*.50f-divider;
         const auto paint=panel.face+front*.014f;
-        art.bucket[SignLightTrim].quad(paint+right*(divider+.08f)+up*.54f,paint+right*(width*.5f-.21f)+up*.54f,
+        art.bucket[neon(campaign)].quad(paint+right*(divider+.08f)+up*.54f,paint+right*(width*.5f-.21f)+up*.54f,
             paint+right*(width*.5f-.21f)+up*.63f,paint+right*(divider+.08f)+up*.63f,design.accent,front);
         const float letters=std::min(.68f,(span-.18f)*7.f/(6.f*float(headline.size())));
-        signText(art,panel,headline,x,-.086f,letters,BacklitSign);
+        signText(art,panel,headline,x,-.086f,letters,neon(campaign));
         signText(art,panel,"GLASSPORT",x,-.76f,.31f,BacklitSign);
     }
     for (float end:{-1.f,1.f}) {

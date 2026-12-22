@@ -36,7 +36,7 @@ void panel(Art& a,V3 at,V3 face,std::string_view text,float w,float h,Color tint
     const auto angle=yaw(face);
     a.cube(AnodizedTrim,at,{w+.15f,h+.16f,.32f},steel,angle);
     a.cube(SignHousing,at+face*.17f,{w,h,.09f},ink,angle);
-    a.cube(NeutralDiffuser,at+face*.23f-up*(h*.41f),{w-.18f,h*.052f,.05f},tint,angle);
+    a.cube(tint.r>tint.g?NeonRose:NeonMint,at+face*.23f-up*(h*.41f),{w-.18f,h*.052f,.05f},tint,angle);
     label(a,at+face*.25f+up*(h*.04f),face,text,w*.89f,h*.58f,pearl);
 }
 void field(Art& a) {
@@ -106,6 +106,7 @@ void bowl(Art& a) {
         const auto n=rf::normalized(ring(i+.5f,1.f,1.f,0)-centre);
         const auto base=ring(i,99,84,0),next=ring(j,99,84,0);
         const auto accent=(b/10)%2?teal:coral;
+        const auto strip=(b/10)%2?NeonMint:NeonRose;
         const auto ribbon=[&](Finish mat,float x,float z,float low,float high,Color col) {
             a.bucket[mat].quad(ring(i,x,z,low),ring(j,x,z,low),ring(j,x,z,high),ring(i,x,z,high),col,n);
         };
@@ -120,7 +121,7 @@ void bowl(Art& a) {
             if (y>0.f && y<32.f) {
                 ribbon(CurtainGlass,99.3f,84.3f,y+.5f,y+4.8f,steel);
                 ribbon(b%4==0?InteriorWarm:InteriorCool,99.35f,84.35f,y+2.7f,y+3.78f,warm);
-                ribbon(NeutralDiffuser,99.6f,84.6f,y+.18f,y+.47f,accent);
+                ribbon(strip,99.6f,84.6f,y+.18f,y+.47f,accent);
             }
         }
         for (float u:{i,i+.5f}) {
@@ -132,19 +133,29 @@ void bowl(Art& a) {
         const auto toe=ring(i,101,86,0),shoulder=ring(j,108,93,35.8f+endLift);
         a.beam(BridgeSteel,toe,shoulder,1.06f,.9f,pearl);
         a.beam(AnodizedTrim,ring(j,101,86,8.4f),ring(i,108,93,35.8f+lift),.56f,.5f,steel);
-        a.beam(NeutralDiffuser,ring(i,103,88,10),ring(j,109,94,35.8f+endLift),.18f,.18f,accent);
+        a.beam(strip,ring(i,103,88,10),ring(j,109,94,35.8f+endLift),.18f,.18f,accent);
         a.obstacle(toe+up*2.f,{1.44f,5.f,1.44f});
         const auto cap=ring(i,113,98,37.5f+lift),end=ring(j,113,98,37.5f+endLift);
         const auto rim=ring(i,75,60,42.7f+lift*.26f),rimEnd=ring(j,75,60,42.7f+endLift*.26f);
         const auto peak=ring(i+.5f,94.f,79.f,42.2f+.31f*(lift+endLift));
         for (auto [l,r]:std::array{std::pair{cap,end},std::pair{end,rimEnd},std::pair{rimEnd,rim},std::pair{rim,cap}}) {
-            a.bucket[White].triangle(l,r,peak,b%2?pearl:ice,up);
+            a.bucket[CanopyFabric].triangle(l,r,peak,b%2?pearl:ice,up);
+            a.beam(AnodizedTrim,l+up*.055f,peak+up*.055f,.14f,.16f,pearl);
             a.bucket[PressedSteel].triangle(r,l,peak,steel,up*-1.f);
         }
         a.art.rainCover.addQuad(cap,end,rimEnd,rim);
         a.beam(BridgeSteel,cap,rim,.52f,.81f,pearl);
         a.beam(AnodizedTrim,cap,end,.95f,1.45f,ink);
-        a.beam(NeutralDiffuser,cap+up*.48f,end+up*.48f,1.12f,.47f,accent);
+        a.beam(strip,cap+up*.48f,end+up*.48f,1.12f,.47f,accent);
+        // Recessed soffit fins and individually spaced segments below the
+        // continuous roof light trace each wave around the stadium.
+        const auto out=n*.55f;
+        for (int k=0;k<4;++k) {
+            const V3 edge=rf::mix(cap,end,(float(k)+.5f)*.25f)+out;
+            const auto toe=edge-n*.59f-up*(1.46f+.26f*float((b+k)%3));
+            a.beam(AnodizedTrim,edge, toe,.29f,.22f,steel);
+            a.beam(strip,edge+out*.24f-up*.42f,toe+out*.24f,.15f,.14f,pearl);
+        }
         a.beam(NeutralDiffuser,rim,rimEnd,.74f,.66f,pearl);
         a.beam(BridgeSteel,ring(i,99,84,30),rim,.41f,.45f,steel);
         a.beam(BridgeSteel,ring(i,99,84,31.2f),cap,.46f,.47f,pearl);
@@ -206,7 +217,21 @@ void entries(Art& a) {
             a.beam(BridgeSteel,at(x,31,-6),at(x,28,10),.65f,.7f,steel);
         panel(a,at(0,27,10),face,"GLASSPORT STADIUM",57.f,6.6f,accent);
         a.cube(PressedSteel,at(0,7.2f,6),{43.f,1.f,16.f},pearl,angle);
-        a.cube(NeutralDiffuser,at(0,6.95f,14.06f),{43.f,.28f,.22f},accent,angle);
+        const auto strip=k%2?NeonRose:NeonMint;
+        // Project the roof identity onto the entry gantry with a pair of
+        // illuminated chevrons at each end of the nameplate.
+        for (float side:{-1.f,1.f}) {
+            for (float x:{25.3f,26.8f}) {
+                for (float y:{-1.21f,1.21f})
+                    a.beam(strip,at(x*side,27+y,10.36f),at((x-.86f)*side,27,10.36f),.22f,.24f);
+            }
+            for (int bay=0;bay<5;++bay) {
+                const auto x=side*(10.3f+2.36f*float(bay));
+                a.cube(AnodizedTrim,at(x,7.23f,14.10f),{.13f,.73f,.25f},steel,angle);
+                a.cube(CoolDiffuser,at(x,6.64f,10.f),{.32f,.16f,6.85f},ice,angle);
+            }
+        }
+        a.cube(strip,at(0,6.95f,14.06f),{43.f,.28f,.22f},accent,angle);
         panel(a,at(0,8.7f,13.7f),face,names[k],18.f,2.4f,accent);
         a.art.rainCover.addQuad(at(-21.5f,7,-2),at(-21.5f,7,14),at(21.5f,7,14),at(21.5f,7,-2));
         for (int j=-3;j<=3;++j) {

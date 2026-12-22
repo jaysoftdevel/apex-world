@@ -47,8 +47,15 @@ void inscription(Art& a,std::string_view title,std::string_view date,V3 center,f
     const Color face{.41f,.49f,.42f,1};
     a.rounded(cutStone,center,{width+.23f,height+.20f,.22f},sandstone);
     a.rounded(OxidizedZinc,center+V3{0,0,.135f},{width,height,.058f},face);
+    // Bronze reveal and recessed picture light above the engraved panel.
+    for (const float side:{-1.f,1.f}) {
+        a.cube(CopperPanel,center+V3{side*(width*.5f+.026f),0,.145f},{.052f,height+.086f,.073f},brightBronze);
+        a.cube(CopperPanel,center+V3{0,side*(height*.5f+.026f),.145f},{width,.052f,.075f},brightBronze);
+    }
+    a.cube(CopperPanel,center+V3{0,height*.50f,.244f},{width*.73f,.063f,.18f},brightBronze);
+    a.cube(WarmDiffuser,center+V3{0,height*.50f-.038f,.245f},{width*.66f,.018f,.068f});
     const float scale=std::min(height*.064f,(width-.23f)/(5.9f*float(title.size())));
-    lettering(a,SignWhite,title,center+V3{0,height*.14f,.171f},{1,0,0},{0,1,0},scale,{.92f,.86f,.68f,1});
+    lettering(a,BacklitSign,title,center+V3{0,height*.14f,.171f},{1,0,0},{0,1,0},scale,{.92f,.86f,.68f,1});
     lettering(a,SignWhite,date,center+V3{0,-height*.28f,.171f},{1,0,0},{0,1,0},scale*.60f,{.88f,.76f,.53f,1});
     for (const float x:{-1.f,1.f}) for (const float y:{-1.f,1.f})
         a.rounded(CopperPanel,center+V3{x*(width*.5f-.078f),y*(height*.5f-.065f),.162f},{.041f,.043f,.022f},brightBronze);

@@ -15,7 +15,12 @@ namespace {
 void maskFacadeLighting(gfx::PreparedMipChain& levels,int edge,FacadeOccupancy layout) {
     // Group colour temperature by tenancy. Brightness and occupancy still
     // vary by room. Bake RGB energy once so all viewing distances agree.
-    std::array<std::array<float,3>,12u*18u> brightness{};
+    struct Bay {
+        std::array<float,3> rgb{};
+        float blind{},drape{},partition{};
+        bool mirrored{};
+    };
+    std::array<Bay,12u*18u> brightness{};
     if (layout.columns<1 || layout.rows<1 || std::size_t(layout.rows)>brightness.size()/layout.columns)
         throw std::invalid_argument("Invalid facade lighting grid");
     for (int row=0;row<layout.rows;++row) {
@@ -30,20 +35,41 @@ void maskFacadeLighting(gfx::PreparedMipChain& levels,int edge,FacadeOccupancy l
             if (random01(room)>=occupied) continue;
             const float light=rf::mix(.57f,1.f,random01(room+9413u));
             const float warm=random01(suite+31283u);
-            brightness[std::size_t(bay)]={light*rf::mix(.83f,1.f,warm),
-                                         light*rf::mix(.98f,.90f,warm),light*rf::mix(1.f,.72f,warm)};
+            auto& fit=brightness[std::size_t(bay)];
+            fit.rgb={light*rf::mix(.69f,1.f,warm),light*rf::mix(.98f,.84f,warm),
+                     light*rf::mix(1.f,.56f,warm)};
+            fit.blind=std::max(0.f,random01(room+61u)*1.17f-.53f);
+            fit.drape=std::max(0.f,random01(room+3397u)*.67f-.32f);
+            fit.partition=.24f+.52f*random01(suite+94u);
+            fit.mirrored=random01(room+77u)>.5f;
         }
     }
     auto& top=levels.front();
-    std::vector<int> columns(edge);
-    for (int x=0;x<edge;++x) columns[x]=((2*x+1)*layout.columns)/(edge*2);
+    // Resolve interior silhouettes only inside the authored light mask.
+    // The following energy reduction integrates slats and blinds into each
+    // lower mip. Avoid stripes on a reduced source with subpixel slats.
+    struct Column { int index; float u; };
+    std::vector<Column> columns(edge);
+    for (int x=0;x<edge;++x) {
+        const float u=float((2*x+1)*layout.columns)/float(edge*2);
+        columns[x]={int(u),u-float(int(u))};
+    }
     for (int y=0;y<edge;++y) {
         const int row=((2*y+1)*layout.rows)/(edge*2);
+        const float v=float((2*y+1)*layout.rows)/float(edge*2)-float(row);
+        const float slat=edge>=32*layout.rows?(int(v*24.f)%2?.76f:.43f):.595f;
+        const float falloff=.995f-.27f*(v-.41f)*(v-.41f);
         for (int x=0;x<edge;++x) {
-            const auto& light=brightness[std::size_t(row*layout.columns+columns[x])];
             const auto offset=(std::size_t(y)*edge+x)*4u;
+            if (!(top[offset]|top[offset+1]|top[offset+2])) continue;
+            const auto& col=columns[x];
+            const auto& bay=brightness[std::size_t(row*layout.columns+col.index)];
+            const float u=bay.mirrored?1.f-col.u:col.u;
+            float transmission=v<bay.blind?slat:falloff;
+            if (u<bay.drape) transmission*=.36f+1.1f*u;
+            if (v>.61f && v<.86f && std::abs(u-bay.partition)<.113f) transmission*=.39f;
             for (std::size_t ch=0;ch<3u;++ch)
-                top[offset+ch]=static_cast<unsigned char>(float(top[offset+ch])*light[ch]+.5f);
+                top[offset+ch]=static_cast<unsigned char>(float(top[offset+ch])*bay.rgb[ch]*transmission+.5f);
         }
     }
     // Keep exact linear sums between levels. Rounding each level into the next

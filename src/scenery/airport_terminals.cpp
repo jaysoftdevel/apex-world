@@ -140,6 +140,41 @@ void glassWall(Art& a,V3 from,V3 to,V3 exterior,float h,bool entrance=false) {
     }
 }
 
+// This furniture sits on the pedestrian plaza, parallel to the frontage.
+// One collision shape covers the rack, parked carts and directory together.
+void baggageIsland(Art& a,V3 foot,bool departing,unsigned count) {
+    constexpr Quat axle{.7071068f,0,0,.7071068f};
+    const Finish led=departing?NeonCobalt:NeonMint;
+    const auto spine=foot-east*2.08f;
+    a.rounded(PressedSteel,spine+up*1.52f,{1.50f,3.04f,.46f},dark);
+    a.cube(SignHousing,spine+V3{0,1.84f,-.237f},{1.37f,2.16f,.028f},white);
+    a.cube(led,spine+V3{0,2.78f,-.26f},{1.30f,.065f,.03f});
+    lettering(a,BacklitSign,departing?"CHECK IN":"TAXIS",spine+V3{0,2.42f,-.263f},east*-1.f,up,.023f);
+    lettering(a,NeonHoney,departing?"T2":"T1",spine+V3{0,1.86f,-.263f},east*-1.f,up,.076f);
+    lettering(a,BacklitSign,"CARTS",spine+V3{0,1.24f,-.263f},east*-1.f,up,.031f);
+    for (float side:{-.48f,.48f}) {
+        const auto start=foot+V3{-1.36f,.61f,side};
+        a.beam(AnodizedTrim,start,start+east*3.97f,.073f,.073f,steel);
+        for (float dx:{.25f,3.96f}) a.cyl(BrushedAluminum,start+east*dx-up*.30f,{.086f,.64f,.086f},steel);
+    }
+    for (unsigned i=0;i<count;++i) {
+        const auto c=foot+east*(-.77f+.76f*float(i));
+        a.cube(AnodizedTrim,c+up*.194f,{.70f,.057f,.56f},steel);
+        for (float dz:{-.249f,.249f}) {
+            for (float dx:{-.26f,.26f}) {
+                const auto wheel=c+V3{dx,.087f,dz};
+                a.bucket[Rubber].add(a.cylinder,rf::compose(wheel,axle,{.17f,.051f,.17f}));
+                a.bucket[BrushedAluminum].add(a.cylinder,rf::compose(wheel,axle,{.084f,.058f,.084f}),steel);
+            }
+            a.beam(BrushedAluminum,c+V3{.16f,.18f,dz},c+V3{.345f,1.04f,dz},.041f,.041f,white);
+        }
+        a.cube(Rubber,c+V3{.345f,1.04f,0},{.072f,.058f,.59f});
+        a.rounded(PressedSteel,c+V3{.126f,.751f,0},{.32f,.163f,.53f},blue);
+        a.cube(AnodizedTrim,c+V3{.126f,.847f,0},{.336f,.034f,.555f},white);
+    }
+    a.obstacle(foot+up*.5f,{5.64f,1.f,1.f});
+}
+
 void entranceCanopy(Art& a,const Terminal& t) {
     const auto h=t.shell;
     const float center=h.center().x,z=h.south;
@@ -150,7 +185,32 @@ void entranceCanopy(Art& a,const Terminal& t) {
     a.beam(AnodizedTrim,point(center-width*.5f,z-10.20f,5.05f),point(center+width*.5f,z-10.20f,5.05f),
         .39f,.66f,dark);
     sign(a,t.title,point(center,z-10.45f,5.05f),39.4f,1.56f,.246f);
+    const auto cove=t.sawtooth?NeonCobalt:NeonMint;
+    for (float side:{-1.f,1.f}) {
+        const float span=width*.5f-20.1f;
+        const float mid=center+side*(20.1f+span*.5f);
+        a.cube(cove,point(mid,z-10.43f,5.08f),{span,.119f,.082f},white);
+        // Fins on the public face shade the clerestory. The section colour
+        // changes at the drop-off so arrivals and departures read separately.
+        for (float x=24.f;x<width*.5f-1.f;x+=3.8f) {
+            const auto toe=point(center+side*x,z-.53f,5.62f);
+            const auto head=toe+V3{0,-.07f,-1.7f}+up*4.58f;
+            a.beam(ChampagneAlloy,toe,head,.24f,.46f,steel);
+            a.beam(AnodizedTrim,head,point(center+side*x,z-.08f,10.06f),.14f,.18f,steel);
+            a.beam(cove,head+east*1.52f,head-east*1.52f,.14f,.12f,white);
+        }
+    }
+    unsigned door=0;
     for (float x=h.west+13.f;x<h.east-5.f;x+=18.f) {
+        ++door;
+        const auto blade=point(x,z-9.46f,3.54f);
+        a.rounded(SignHousing,blade,{1.50f,1.22f,.19f},white);
+        a.cube(cove,blade+V3{0,-.52f,-.11f},{1.31f,.059f,.035f},white);
+        const auto zone=std::string(t.sawtooth?"B":"A")+std::to_string(door);
+        lettering(a,BacklitSign,zone,blade+V3{0,.06f,-.112f},east*-1.f,up,.071f);
+        if (door%3u==1u && x+9.f<h.east) {
+            baggageIsland(a,point(x+5.6f,z-14.2f,.112f),t.sawtooth,2u+(door/3u+1u)%3u);
+        }
         const auto post=point(x,z-9.1f);
         a.cube(BoardConcrete,post+up*.27f,{.72f,.54f,.80f},concrete);
         a.beam(BridgeSteel,post+up*.22f,post+up*5.32f,.29f,.42f,steel);
@@ -329,6 +389,16 @@ void controlTower(Art& a) {
     }
     a.rounded(PressedSteel,point(at.x,at.z,33.06f),{14.9f,1.88f,14.9f},steel);
     const auto cab=point(at.x,at.z,36.16f);
+    for (float side:{-1.f,1.f}) for (const auto axis:{north,east}) {
+        const auto dir=rf::cross(axis,up);
+        const auto rail=cab+axis*(side*7.52f)-up*3.13f;
+        a.beam(NeonMint,rail-dir*7.39f,rail+dir*7.39f,.104f,.105f,white);
+        for (int k=-3;k<=3;++k) {
+            const auto console=cab+axis*(side*5.45f)+dir*(1.55f*k)-up*.88f;
+            a.cube(SignHousing,console,{1.18f,.76f,1.19f},dark);
+            a.beam(InteriorCool,console+up*.46f-dir*.50f,console+up*.46f+dir*.50f,.29f,.22f,blue);
+        }
+    }
     for (float side:{-1.f,1.f}) {
         for (float station:{-5.0f,-1.7f,1.7f,5.0f}) {
             a.beam(AnodizedTrim,cab+V3{station,-2.14f,side*6.45f},cab+V3{station,2.27f,side*7.58f},.18f,.16f,steel);

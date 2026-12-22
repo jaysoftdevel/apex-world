@@ -304,14 +304,56 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
     a.finish[MeadowGrass].castShadow=false;
     a.finish[MeadowGrass].doubleSided=true;
     a.finish[MeadowGrass].projection=gfx::TextureProjection::UV;
-    // Let mullions, cornices and sign frames share the same pitted metal maps
-    // while keeping the finish and tint of each architectural detail.
-    const auto& galvanized=a.finish[Galvanized];
-    const SurfaceMaps frameSkin{galvanized.albedoTexture,galvanized.normalTexture,
-        galvanized.ormTexture,galvanized.virtualTexture};
-    bindFinish(a,TowerBand,frameSkin,1.52f,.18f);
-    bindFinish(a,AnodizedTrim,frameSkin,.68f,.10f);
-    bindFinish(a,SignHousing,frameSkin,.83f,.20f);
+    // Prepare four tileable relief / colour / ORM sets once per city.
+    // The high-frequency channels are mip filtered by the same surface
+    // pipeline as scanned materials. No frame-time procedural texture work.
+    const auto sheet=[&](float strength,const SurfaceSampler& sampler) {
+        auto tile=shadeSurface(256,strength,sampler);
+        return a.uploadToRenderer([&](auto& renderer){ return std::move(tile).upload(renderer); });
+    };
+    const auto alloy=sheet(.22f,[](float u,float v,uint32_t key) {
+        const float brushed=tileNoise(u,v,8,183,907u)-.5f;
+        const float pass=tileNoise(u,v,2,21,1831u)-.5f;
+        const float t=.94f+.088f*brushed+.046f*pass+.026f*(random01(key+15u)-.5f);
+        return SurfacePixel{{t*.984f,t,t*1.013f},brushed*.53f+pass*.25f,
+            .80f-.17f*brushed+.09f*pass,1.f,.98f,.40f};
+    });
+    const auto powder=sheet(.47f,[](float u,float v,uint32_t key) {
+        const float pit=tileNoise(u,v,83,83,1927u);
+        const float stipple=random01(key+231u);
+        const float t=.86f+.087f*pit+.04f*stipple;
+        return SurfacePixel{{t,t,t},.38f*pit+.18f*stipple,.94f-.14f*pit,.92f+.08f*pit,.70f,.68f};
+    });
+    const auto enamel=sheet(.41f,[](float u,float v,uint32_t key) {
+        const float run=tileNoise(u,v,52,4,383u);
+        const float spray=tileNoise(u,v,9,13,71u);
+        const float flake=rf::clamp((run*.47f+spray*.37f+random01(key+757u)*.16f-.713f)*7.f);
+        const float t=.977f-.13f*run-.32f*flake;
+        return SurfacePixel{{t,t-.13f*flake,t-.24f*flake},.11f*spray-.29f*flake,
+            .34f+.17f*run+.24f*flake,.99f-.31f*flake,.15f+.51f*flake,.27f+.6f*flake};
+    });
+    const auto fabric=sheet(.31f,[](float u,float v,uint32_t key) {
+        const float fibre=tileNoise(u,v,114,5,719u)+tileNoise(u,v,4,117,1297u)-1.f;
+        const float seam=rf::clamp(1.f-std::abs(v-.5f)*112.f);
+        const float t=.938f+.07f*fibre-.089f*seam;
+        return SurfacePixel{{t,t,t},.35f*fibre+.48f*seam,.72f+.08f*random01(key),1.f-.12f*seam,0.f,.62f};
+    });
+    bindFinish(a,TowerBand,alloy,1.64f,.22f,{87.f,.028f,.016f,.054f});
+    bindFinish(a,AnodizedTrim,alloy,.79f,.24f,{110.f,.032f,.012f,.056f});
+    bindFinish(a,SignHousing,powder,.71f,.49f,{95.f,.06f,.025f,.076f});
+    bindFinish(a,PortEnamel,enamel,3.26f,.73f,{28.f,.085f,.06f,.14f});
+    bindFinish(a,CanopyFabric,fabric,1.94f,.41f,{66.f,.05f,.04f,.087f});
+    a.finish[AnodizedTrim].anisotropy=.32f;
+    a.finish[TowerBand].anisotropy=.26f;
+    auto& paint=a.finish[PortEnamel];
+    paint.macroVariation=.31f;
+    paint.metallic=1.f;
+    paint.clearcoat=.32f;
+    paint.clearcoatRoughness=.24f;
+    paint.wetness=.30f;
+    paint.wetnessVariation=.63f;
+    a.finish[CanopyFabric].diffuseWrap=.18f;
+    a.finish[CanopyFabric].macroVariation=.09f;
 
     // Keep the baked joints and grain at their authored scale. World-space variation breaks
     // up repeated tiles over whole blocks while the existing detail layer filters with distance.
@@ -371,11 +413,11 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
         gfx::MaterialDetail detail;
     };
     constexpr std::array facadeResponses{
-        FacadeResponse{{.95f,.97f,.99f,1},.29f,1.f,.61f,.39f,.32f,2.1f,{49.f,.018f,.012f,.026f}},
-        FacadeResponse{{.97f,.96f,.94f,1},.69f,.86f,.78f,.53f,.19f,1.66f,{37.f,.073f,.048f,.105f}},
-        FacadeResponse{{.98f,.97f,.94f,1},.70f,.82f,.74f,.60f,.10f,1.4f,{43.f,.054f,.034f,.084f}},
-        FacadeResponse{{.95f,.96f,.96f,1},.48f,.94f,.67f,.26f,.24f,1.82f,{52.f,.037f,.021f,.064f}},
-        FacadeResponse{{1.f,1.f,1.f,1},.38f,1.f,.78f,.36f,.25f,1.52f,{37.f,.022f,.008f,.016f}},
+        FacadeResponse{{.95f,.97f,.99f,1},.34f,1.f,.76f,.47f,.31f,2.68f,{49.f,.018f,.012f,.026f}},
+        FacadeResponse{{.97f,.96f,.94f,1},.74f,.91f,.86f,.53f,.19f,2.04f,{37.f,.073f,.048f,.105f}},
+        FacadeResponse{{.98f,.97f,.94f,1},.74f,.85f,.81f,.60f,.13f,1.67f,{43.f,.054f,.034f,.084f}},
+        FacadeResponse{{.95f,.96f,.96f,1},.56f,.95f,.77f,.31f,.24f,2.14f,{52.f,.037f,.021f,.064f}},
+        FacadeResponse{{1.f,1.f,1.f,1},.42f,1.f,.82f,.43f,.27f,1.95f,{37.f,.022f,.008f,.016f}},
     };
     static_assert(facadeResponses.size()==facadeMaterials.size());
     struct Atlas { Finish finish; const char* name; };
@@ -440,6 +482,9 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
                 m.filterDistantEmission=true;
                 m.wetnessVariation=0.f;
             }
+            // Project the same soft relief on the older facade families too.
+            // Their alpha is drainage, so only use pane coverage where authored.
+            m.filterDistantEmission=true;
             m.normalScale=response.normal;
             m.detail=response.detail;
             m.indirectSpecular=response.environmentSpecular*(profile>=FacadeGlacier && profile<=FacadeModular?.83f:1.f);

@@ -43,7 +43,7 @@ inline void yardLight(Art& a,V3 p,V3 toward,float distance) {
 
 inline void crane(Art& a,Berth b,float trolley,float drop,std::string_view number) {
     const auto p=[&](float x,float y,float z){return b.at(x,y,z);};
-    const auto girder=[&](V3 u,V3 v,float w,Color c) { a.beam(White,u,v,w,w,c); };
+    const auto girder=[&](V3 u,V3 v,float w,Color c) { a.beam(w<.3f?Galvanized:PortEnamel,u,v,w,w,c); };
     // Two rail bogies on each side, inclined legs, and a braced portal
     // above truck height. Keep the span under the portal driveable.
     for (float x:{-36.f,-6.f}) {
@@ -57,6 +57,13 @@ inline void crane(Art& a,Berth b,float trolley,float drop,std::string_view numbe
             girder(p(x,15.f,s),p(x== -6.f?-8.f:-26.f,45.f,side*4.25f),2.f,enamel);
             a.obstacle(p(x,7.85f,s),{2.14f,11.7f,2.14f});
             girder(p(x,8.5f,s),p(x,16.f,0.f),.63f,ochre);
+            // Laminated chevrons and bolted footplates on the landside of each leg.
+            b.box(a,Galvanized,{x,2.50f,s},{2.51f,.20f,2.59f},chalk);
+            b.box(a,PortEnamel,{x-1.10f,3.8f,s},{.095f,2.30f,1.94f},ochre);
+            for (float dy:{-.68f,0.f,.68f})
+                a.beam(Charcoal,p(x-1.16f,3.47f+dy,s-.93f),p(x-1.16f,4.13f+dy,s+.93f),.21f,.065f);
+            for (float u:{-1.13f,1.13f}) for (float v:{-1.16f,1.16f})
+                a.cyl(CastIron,p(x+u,2.68f,s+v),{.13f,.19f,.13f},chalk);
         }
         b.box(a,White,{x,15.4f,0},{2.7f,2.2f,21.f},enamel);
     }
@@ -66,8 +73,19 @@ inline void crane(Art& a,Berth b,float trolley,float drop,std::string_view numbe
         girder(p(-6,16,s*9.5f),p(-26,43,s*4.25f),.88f,enamel);
         // Suspended outreach boom, counter-jib and stay cables.
         const float side=4.25f*s;
-        b.box(a,White,{4.f,44.f,side},{128,2.42f,1.34f},enamel);
-        b.box(a,White,{4.f,46.f,side},{128,.88f,1.f},ochre);
+        // Service walk, stanchions and cable conduit follow the boom. The
+        // spreader runs underneath the deck between the two rails.
+        b.box(a,Galvanized,{4.f,46.47f,side+s*.37f},{128,.16f,1.75f},chalk);
+        for (float height:{47.08f,47.64f})
+            b.box(a,PortEnamel,{4.f,height,side+s*1.16f},{128,.084f,.087f},ochre);
+        for (int j=0;j<=32;++j) {
+            const float dx=-60.f+4.f*j;
+            b.box(a,Galvanized,{dx,47.07f,side+s*1.16f},{.097f,1.2f,.097f},chalk);
+            if (j%4==0)
+                b.box(a,WarmDiffuser,{dx,46.37f,side+s*1.03f},{.62f,.16f,.31f},chalk);
+        }
+        b.box(a,PortEnamel,{4.f,44.f,side},{128,2.42f,1.34f},enamel);
+        b.box(a,PortEnamel,{4.f,46.f,side},{128,.88f,1.f},ochre);
         girder(p(-20,44,side),p(-11,76,side),1.68f,enamel);
         girder(p(-6,44,side),p(-11,76,side),1.63f,enamel);
         for (float end:{-57.f,-37.f,27.f,65.f}) girder(p(-11,75.6f,side),p(end,46.2f,side),.25f,ink);
@@ -88,7 +106,9 @@ inline void crane(Art& a,Berth b,float trolley,float drop,std::string_view numbe
         b.box(a,Glass,{-45,51.25f,5.51f*s},{14.f,1.45f,.13f},chalk);
         for (int j=-3;j<=3;++j) b.box(a,White,{-45+2.01f*j,51.25f,5.6f*s},{.14f,1.48f,.11f},chalk);
         b.box(a,White,{-2.f,44.f,s*4.97f},{21.f,2.38f,.135f},navy);
-        nameplate(a,p(-2.f,44.f,s*5.06f),b.outward()*s,"GLASSPORT",18.9f,1.65f);
+        lettering(a,BacklitSign,"GLASSPORT",p(-2.f,44.f,s*5.06f),b.outward()*s,rise,.207f,chalk);
+        b.box(a,NeonMint,{-2.f,43.04f,s*5.06f},{20.5f,.14f,.10f},chalk);
+        b.box(a,NeonHoney,{66.f,44.f,s*5.04f},{1.43f,.25f,.18f},chalk);
         b.box(a,White,{-36.f,6.15f,s*9.5f},{2.28f,2.19f,2.28f},navy);
         nameplate(a,p(-37.17f,6.15f,s*9.5f),b.along(),number,1.86f,1.37f);
     }
@@ -97,7 +117,12 @@ inline void crane(Art& a,Berth b,float trolley,float drop,std::string_view numbe
     b.box(a,White,{trolley,43.2f,0},{8,1.24f,10.6f},ochre);
     b.box(a,White,{trolley,41.28f,-5.f},{4.28f,3.23f,3.2f},chalk);
     b.box(a,Glass,{trolley,41.4f,-5.f},{4.4f,2.1f,3.28f},chalk);
-    b.box(a,White,{trolley,drop,0},{2.56f,.76f,12.25f},ochre);
+    for (float side:{-1.f,1.f}) {
+        b.box(a,AnodizedTrim,{trolley+side*1.29f,41.4f,-6.67f},{.12f,2.23f,.16f},navy);
+        b.box(a,NeutralDiffuser,{trolley+side*1.64f,39.61f,-5.f},{.65f,.14f,.71f},chalk);
+        b.box(a,PortEnamel,{trolley+side*1.96f,39.67f,-5.f},{.23f,.29f,3.44f},ochre);
+    }
+    b.box(a,PortEnamel,{trolley,drop,0},{2.56f,.76f,12.25f},ochre);
     b.box(a,FreightRibs,{trolley,drop-1.72f,0},{2.44f,2.62f,12.12f},teal);
     yardLight(a,p(-23,14.22f,9.5f),{0,-1,0},30.f);
     a.flush();

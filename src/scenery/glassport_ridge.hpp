@@ -130,7 +130,14 @@ inline void glassportRidge(Art& a,const CityLayout& city) {
         for (float f:{.08f,.50f,.85f}) {
             a.cube(WeatheredMetal,at(x,floor+letterHeight*f,-1.69f),{width*.82f,.41f,.53f},zinc,yaw);
         }
-        a.cube(WeatheredMetal,at(x,floor-.60f,-2.66f),{width+tracking,.26f,1.8f},zinc,yaw);
+        a.cube(Galvanized,at(x,floor-.60f,-2.66f),{width+tracking,.26f,1.8f},zinc,yaw);
+        for (float u:{-.41f,0.f,.41f}) {
+            const auto foot=at(x+u*width,floor-.49f,-3.45f);
+            a.beam(Galvanized,foot,foot+up*1.18f,.08f,.075f,zinc);
+        }
+        for (float y:{.05f,.66f})
+            a.cube(Galvanized,at(x,floor+y,-3.45f),{width+tracking,.076f,.084f},zinc,yaw);
+        a.cube(WarmDiffuser,at(x,floor-.73f,-3.47f),{width*.29f,.087f,.12f},white,yaw);
         // Distributed warm-white floodlights, set downslope so no projector
         // obscures the lettering when approaching from the city.
         const float base=grade(x,17.f);

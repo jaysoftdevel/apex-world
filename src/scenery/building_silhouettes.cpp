@@ -317,18 +317,27 @@ void addBuildingSilhouette(Art& a,const Parcel& plot,const BuildingDesign& desig
         if (tip) a.art.obstructionLights.push_back(rf::transformPoint(basis,*tip+V3{0,.14f,0}));
         // Trace selected cornices around the real footprint, including setbacks
         // and chamfers. One static mesh per cell and colour serves every range.
-        if (design.height()>46.f && random01(seed+2287u)<.52f) {
+        if (design.height()>46.f && random01(seed+2287u)<.65f) {
             const auto& cap=sections.back();
             const auto top=cap.offset+V3{0,design.height(),0};
-            const Finish hue=std::array{BlueLamp,Glow,AmberLamp,BlueLamp,MagentaLamp}[seed%5u];
+            const Finish hue=std::array{NeonMint,Glow,NeonHoney,NeonCobalt,NeonRose,BlueLamp}[seed%6u];
             auto& trim=a.crownLights[{int(std::floor(plot.center.x/320.f)),int(std::floor(plot.center.z/320.f)),hue}];
             const auto corner=[&](TowerCorner p) {
                 return rf::transformPoint(basis,top+V3{p.x*(cap.width+.52f),-.25f,p.z*(cap.depth+.52f)});
             };
-            const V3 rise{0,.62f,0};
+            const V3 rise{0,seed%3u==1?.44f:.67f,0};
             for (std::size_t edge=0;edge<outline.size();++edge) {
                 const V3 l=corner(outline[edge]),r=corner(outline[(edge+1u)%outline.size()]);
                 trim.quad(l,r,r+rise,l+rise,{.54f,.56f,.59f,1},rf::normalized(rf::cross(r-l,rise)));
+                // Return the cornice into the corners of tall penthouses.
+                // Keep ribs on the same perimeter and LOD batch as the crown.
+                if (cap.floors>=3 && seed%3u && rf::distance(l,r)>4.4f) {
+                    const V3 drop{0,design.floorHeight*(seed%3u==1?1.57f:2.52f),0};
+                    const auto rib=rf::normalized(r-l)*.31f;
+                    const auto normal=rf::normalized(rf::cross(r-l,rise));
+                    trim.quad(l-drop,l+rib-drop,l+rib,l,{.45f,.48f,.50f,1},normal);
+                    trim.quad(r-rib-drop,r-drop,r,r-rib,{.45f,.48f,.50f,1},normal);
+                }
                 if (design.towerStyle==TowerStyle::OpenCrown && cap.floors>=4) {
                     // Twin light coves on the cap. They stay in the same
                     // spatial colour batch and survive the skyline LOD swap.

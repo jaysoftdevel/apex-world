@@ -28,6 +28,11 @@ void sign(Art& a,std::string_view text,V3 center,float width,float height,float 
     const float side=facingSouth?-1.f:1.f;
     signTray(a,center+north*(side*.025f),north*side,width-.04f,height-.04f);
     a.cube(RouteBlue,center+north*(side*.081f),{width-.16f,height-.16f,.028f});
+    // Lit returns along the upper edge stay outside the lettering.
+    if (width>2.f && height>.50f) {
+        const auto cap=center+north*(side*.103f)+up*(height*.5f-.063f);
+        a.cube(width>8.f?NeonMint:NeonHoney,cap,{width-.19f,.043f,.041f},white);
+    }
     const float labelWidth=relay::art::signWidth(text);
     if (labelWidth>0.f) {
         const float size=std::min({textSize,(width-.20f)/labelWidth,(height-.18f)/8.6f});

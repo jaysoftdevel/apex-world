@@ -78,10 +78,14 @@ enum Finish { Shoulder, Ground, White, Vermilion, Accent, Charcoal, Steel, Cemen
               QuayAtelier, QuayMuseum, QuayLoggia, QuayPavilion,
               QuayHangar, QuayAspen, QuayMerchant, QuayBazaar,
               DockPavers, HullPlate, FreightRibs, NorthEnamel, EastBasalt, SouthClay, WestAlloy,
+              NeonMint, NeonRose, NeonCobalt, NeonHoney, PortEnamel, CanopyFabric,
               LetterWhite, LetterCharcoal, LetterCastIron, LetterAmber, LetterWarm, LetterNeutral,
-              LetterFuel, LetterSignWhite, LetterSignBlack, LetterSignYellow, LetterBacklitSign, Count };
+              LetterFuel, LetterSignWhite, LetterSignBlack, LetterSignYellow, LetterBacklitSign,
+              LetterMint, LetterRose, LetterCobalt, LetterHoney, Count };
 inline constexpr std::array letterInks{White,Charcoal,CastIron,AmberLamp,WarmDiffuser,NeutralDiffuser,
-    FuelDiffuser,SignWhite,SignBlack,SignYellow,BacklitSign};
+    FuelDiffuser,SignWhite,SignBlack,SignYellow,BacklitSign,NeonMint,NeonRose,NeonCobalt,NeonHoney};
+constexpr Finish neon(unsigned key) { return Finish(unsigned(NeonMint)+key%4); }
+constexpr bool neonInk(unsigned ink) { return ink>=NeonMint && ink<=NeonHoney; }
 static_assert(LetterWhite+letterInks.size()==Count);
 
 constexpr unsigned letterSource(unsigned finish) {

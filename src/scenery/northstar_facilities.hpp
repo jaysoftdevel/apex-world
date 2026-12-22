@@ -99,7 +99,7 @@ inline void grandstand(Art& a) {
     constexpr std::array names{"NORTHSTAR","VELOX","APEX RELAY","GRAND PRIX"};
     for (int section=0;section<12;++section) {
         const auto x=-77.f+14.f*float(section);
-        lettering(a,SignWhite,names[section%4],p(x,12.96f,290.726f),{-1,0,0},up,.118f);
+        lettering(a,section%2?BacklitSign:NeonMint,names[section%4],p(x,12.96f,290.726f),{-1,0,0},up,.118f);
         const auto colour=section<6?aqua:orange;
         const auto id=std::string("BLOCK ")+char('A'+section);
         a.cube(White,p(x,4.33f,318.86f),{7.5f,1.35f,.2f},navy);
@@ -245,7 +245,7 @@ inline void repairBay(Art& a,float x) {
     lettering(a,SignWhite,"PIT SERVICE",p(x,2.88f,220.92f),{1,0,0},up,.14f);
     a.cube(White,p(x,4.56f,222.96f),{8.73f,.79f,.24f},navy);
     lettering(a,NeutralDiffuser,"08  REPAIR",p(x,4.53f,223.11f),{1,0,0},up,.094f);
-    wash(a,p(x,4.86f,222.05f),{0,-1,1.15f},7900.f,15.f,3.16f,cream);
+    wash(a,p(x,4.86f,222.05f),{0,-1,.81f},2980.f,12.f,3.16f,cream);
     for (float sign:{-1.f,1.f}) {
         const float tx=x+3.83f*sign;
         a.cube(White,p(tx,2.10f,222.7f),{.19f,4.18f,.22f},aqua);
@@ -274,7 +274,7 @@ inline void pits(Art& a) {
     a.cube(HonedConcrete,p(0,2.57f,205.14f),{139.8f,5.14f,30.77f},cream);
     a.obstacle(p(0,2.57f,205.41f),{140,5.14f,31.25f});
     a.cube(Roof,p(0,5.22f,206),{141,.39f,34},ice);
-    a.cube(White,p(0,5.12f,223),{141,.51f,.21f},aqua);
+    a.cube(NeonMint,p(0,5.12f,223),{141,.51f,.21f},aqua);
     a.art.rainCover.addRoof(p(0,5.44f,206),{70.5f,0,0},{0,0,17});
     for (unsigned bay=0;bay<14;++bay) {
         const float x=-65.f+10.f*float(bay);
@@ -291,9 +291,23 @@ inline void pits(Art& a) {
         a.cube(White,p(x-4.02f,4.54f,220.96f),{1.82f,.75f,.07f},colour);
         lettering(a,SignWhite,id,p(x-4.02f,4.55f,221.03f),{1,0,0},up,.085f);
         constexpr std::array teams{"MERIDIAN","VELOCITY","COAST RACING","ATLAS","CARBON LAB","VORTEX","ORCHARD"};
-        lettering(a,SignWhite,bay==7?"SERVICE":teams[bay/2],p(x+.82f,4.54f,220.97f),{1,0,0},up,.075f);
+        lettering(a,bay==7?NeonHoney:BacklitSign,bay==7?"SERVICE":teams[bay/2],p(x+.82f,4.54f,220.97f),{1,0,0},up,.075f);
+        const auto stripe=bay%6u<2u?NeonMint:bay%6u<4u?NeonRose:NeonHoney;
+        // Garage rolling-door runners, inspection handles, illuminated stall
+        // index and the overhead air/electric service reels.
+        for (float side:{-1.f,1.f}) {
+            if (bay!=7) {
+                a.cube(AnodizedTrim,p(x-.67f+side*3.84f,2.01f,220.77f),{.108f,3.95f,.18f},ice);
+                a.cube(Charcoal,p(x-.67f+side*2.88f,.76f,220.77f),{.46f,.092f,.093f});
+            }
+            const auto feed=p(x+side*3.94f,4.65f,222.39f);
+            a.beam(AnodizedTrim,feed,feed+up*.51f,.12f,.10f);
+            a.rounded(PressedSteel,feed,{.67f,.55f,.39f},navy);
+            a.cube(stripe,feed+V3{0,0,.22f},{.43f,.13f,.073f});
+        }
+        a.cube(stripe,p(x,5.19f,223.16f),{9.39f,.165f,.049f});
         a.cube(NeutralDiffuser,p(x,4.98f,222.05f),{6.34f,.14f,.39f},ice);
-        if (bay%2u==0u) wash(a,p(x,4.86f,222.05f),{0,-1,.82f},5850.f,14.f,2.91f,cream);
+        if (bay%2u==0u) wash(a,p(x,4.86f,222.05f),{0,-1,.69f},2070.f,12.f,2.91f,cream);
         if (bay!=7) for (float offset:{-2.f,-.67f,.66f,1.99f})
             a.cube(MetroGlass,p(x-.67f+offset,2.02f,220.745f),{1.14f,.48f,.053f});
     }
@@ -328,13 +342,22 @@ inline void pits(Art& a) {
         const float y=8.05f+4.14f*float(floor);
         const float width=floor==3?22.f:18.8f;
         a.cube(MetroGlass,p(0,y,203.46f),{width,2.70f,21.57f},ice);
-        for (int i=-4;i<=4;++i)
+        for (int i=-4;i<=4;++i) {
             a.cube(AnodizedTrim,p(float(i)*width*.116f,y,214.32f),{.109f,2.73f,.18f});
+            if (i<4 && (i+floor+4)%3!=0) {
+                const float pane=(float(i)+.5f)*width*.116f;
+                a.cube(floor%2?InteriorCool:InteriorWarm,p(pane,y+.96f,214.272f),
+                    {width*.081f,.082f,.044f},ice);
+                a.cube(PressedSteel,p(pane,y-.84f,214.278f),{width*.111f,.23f,.053f},navy);
+                a.cube(floor==3?NeonMint:NeutralDiffuser,p(pane-.27f,y-.56f,214.275f),
+                    {.53f,.22f,.048f},{.16f,.38f,.46f,1});
+            }
+        }
         a.cube(BridgeSteel,p(0,y+1.51f,203.58f),{width+.93f,.36f,22.69f});
         a.cube(NeutralDiffuser,p(0,y+1.52f,214.97f),{width+.93f,.12f,.12f},floor==3?orange:aqua);
     }
     a.cube(White,p(0,22.87f,213.93f),{18,1.63f,.41f},navy);
-    lettering(a,NeutralDiffuser,"RACE CONTROL",p(0,22.88f,214.17f),{1,0,0},up,.174f);
+    lettering(a,NeonMint,"RACE CONTROL",p(0,22.88f,214.17f),{1,0,0},up,.174f);
     for (float x:{-7.f,7.f}) {
         a.cyl(AnodizedTrim,p(x,25.89f,198),{.14f,8.05f,.14f});
         a.cyl(AmberLamp,p(x,29.99f,198),{.25f,.28f,.25f},orange);
@@ -410,9 +433,9 @@ inline void startGantry(Art& a) {
     for (float sign:{-1.f,1.f}) {
         const float side=56.f+sign*1.12f;
         a.cube(White,p(side,9.07f,260),{.156f,2.06f,26.24f},navy);
-        a.cube(White,p(side+sign*.087f,8.14f,260),{.045f,.17f,26.24f},aqua);
+        a.cube(NeonMint,p(side+sign*.087f,8.14f,260),{.045f,.17f,26.24f},aqua);
         const auto forward=V3{0,0,-sign};
-        lettering(a,NeutralDiffuser,"NORTHSTAR MOTOR PARK",p(side+sign*.11f,9.15f,260),
+        lettering(a,BacklitSign,"NORTHSTAR MOTOR PARK",p(side+sign*.11f,9.15f,260),
                   forward,up,.181f,cream);
         for (float margin:{-1.f,1.f}) {
             for (int i=0;i<8;++i) {
