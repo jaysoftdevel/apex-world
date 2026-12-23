@@ -53,12 +53,17 @@ public:
     }
     std::map<std::tuple<int,int,SceneryLayer,unsigned,unsigned>,Mesh> clusters;
     // Per district and lamp finish, shared by both architectural detail levels.
-    std::map<std::tuple<int,int,Finish>,MeshBuilder> crownLights;
+    struct CrownLighting {
+        MeshBuilder trim;
+        std::vector<RoofLightStrip> strips;
+    };
+    std::map<std::tuple<int,int,Finish>,CrownLighting> crownLights;
     std::map<std::pair<int,int>,std::vector<MapStreetAccess>> streetWalks;
     std::vector<std::vector<gfx::MeshId>> terrainFallbackMeshes;
     std::vector<unsigned> builtTerrainTiles;
     std::array<std::vector<StaticBatch>,3> recreationFixtures;
     bool clusterBatches=false;
+    bool clusterStaticPaving=false;
     int textureSourceLimit=4096;
     CityVisuals* deferred{};
     V3 startingDistrict{};

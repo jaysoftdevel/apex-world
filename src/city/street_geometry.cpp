@@ -146,6 +146,7 @@ float CityStreet::circuitWeight(float along) const {
 }
 
 float CityStreet::vergeWidth(float along,float offset) const {
+    if (rampDirection) return sidewalk*smooth((length-along)/Highway::rampGroundBlendLength);
     if (circuit==CircuitSection::None) return sidewalk;
     const float full=circuit==CircuitSection::PaddockStraight?(offset>0.f?12.1f:5.3f):5.6f;
     return rf::mix(sidewalk,full,circuitWeight(along));

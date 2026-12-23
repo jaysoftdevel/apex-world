@@ -458,10 +458,13 @@ unsigned Art::buildingTile(V3 position) {
 }
 
 void Art::finishBuildingLods() {
-    for (auto& [key,trim]:crownLights) {
+    for (auto& [key,lighting]:crownLights) {
+        auto& trim=lighting.trim;
         if (trim.vertices.empty()) continue;
         const auto [low,high]=limits(trim.vertices);
         upload(trim.vertices,std::get<2>(key),SceneryLayer::Buildings,low,high,false,~0u);
+        art.batches.back().roofLighting=unsigned(art.roofLighting.size());
+        art.roofLighting.push_back(std::move(lighting.strips));
         auto& strip=art.batches.back().material;
         strip.castShadow=strip.castLocalShadow=false;
         strip.emissive=colored(strip.emissive,1.14f);
@@ -653,9 +656,14 @@ void Art::flush(SceneryLayer layer,bool terrainTile,unsigned buildingLod) {
         if (v.empty())
             continue;
         const bool roadPaint=(i==MotorwayPaint || i==RoadPaint) && layer==SceneryLayer::Main;
-        if (clusterBatches && (roadPaint || layer==SceneryLayer::Infrastructure)) {
-            // Merge road chunks across the construction passes, including adjoining streets.
-            const float cell=i==MotorwayPaint?160.f:224.f;
+        // Merge static curbs, grates and paving across the short-lived work
+        // batches of neighbouring junctions. Keep every material and triangle.
+        // Terrain tiles, moving props (flushRoadside), detail decals and
+        // building LODs must retain independent residency and ownership.
+        const bool paving=clusterStaticPaving && layer==SceneryLayer::Main && !terrainTile &&
+            buildingLod==~0u && pavingFinish(i) && i!=StreetInlay;
+        if (clusterBatches && (roadPaint || paving || layer==SceneryLayer::Infrastructure)) {
+            const float cell=paving?192.f:i==MotorwayPaint?160.f:224.f;
             for (std::size_t n=0;n<v.size();n+=3u) {
                 const auto center=(v[n].p+v[n+1u].p+v[n+2u].p)/3.f;
                 auto& section=roadClusters_[{int(std::floor(center.x/cell)),int(std::floor(center.z/cell)),layer,i}];

@@ -8,6 +8,8 @@
 #include "open_world.hpp"
 #include "scene_visibility.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <memory>
 #include <optional>
@@ -46,6 +48,22 @@ struct StaticBatch {
     bool roadsideProxy{};
     bool motorwayPaint{};
     bool roadMarking{};
+    unsigned roofLighting=~0u;
+};
+// One entry per illuminated edge, independent of building detail and streaming.
+// The same midpoint samples are used for every frame and every camera.
+struct RoofLightStrip {
+    V3 first,step,outward;
+    float sampleArea{};
+    unsigned count{};
+    static RoofLightStrip make(V3 from,V3 to,V3 up) {
+        const auto across=to-from;
+        const float span=rf::length(across);
+        const auto n=std::max(1u,unsigned(std::ceil(span/1.65f)));
+        const V3 step=across/float(n);
+        return {from+(up+step)*.5f,step,rf::normalized(rf::cross(across,up)),
+            rf::length(up)*span/float(n),n};
+    }
 };
 struct BuildingLod {
     V3 center, halfExtent;
@@ -213,6 +231,7 @@ struct WorldArt {
     std::vector<StaticBatch> batches;
     std::vector<BuildingLod> buildingLods;
     std::vector<V3> obstructionLights;
+    std::vector<std::vector<RoofLightStrip>> roofLighting;
     std::vector<gfx::MeshId> preparedMeshes;
     std::vector<gfx::TextureId> preparedTextures;
     std::vector<gfx::TextureId> facadeAtlases;

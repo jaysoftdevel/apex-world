@@ -84,6 +84,7 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
 
     setStage("Building streets and bridges",.30f);
     a.clusterBatches=true;
+    a.clusterStaticPaving=true;
     a.fixtures.prepare(city);
     const auto lamps=streetLampMeshes(a);
     for (unsigned i=0;i<city.streets().size();++i) {
@@ -175,6 +176,8 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
     setStage("Preparing scenery for rendering",.92f);
     a.finishClusters();
     a.finishRoadMeshes();
+    // Deferred detail recipes and retiring terrain tiles keep their own lifetimes.
+    a.clusterStaticPaving=false;
     for (unsigned i=0;i<city.junctions().size();++i) {
         const auto& node=city.junctions()[i];
         if (node.streets.size()<3 || i%2u!=0u) continue;

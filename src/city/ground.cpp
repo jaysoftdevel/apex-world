@@ -55,6 +55,7 @@ float CityLayout::streetElevation(const CityStreet& street,float along,float off
     const float fade=smooth(junctionDistance/8.f);
     const float u=rf::clamp(std::abs(offset)/street.halfWidth);
     float curb=smooth((std::abs(offset)-street.halfWidth)/CityStreet::curbRampWidth);
+    if (street.rampDirection) curb*=smooth((street.length-along)/Highway::rampGroundBlendLength);
     if (curb>0.f) {
         if (const auto* cell=serviceCell(street.at(along,offset))) {
             for (const unsigned id:cell->garages) {
@@ -176,7 +177,24 @@ CityLayout::GroundLocation CityLayout::locate(float x,float z,bool includeSidewa
     for (const unsigned id:local.junctions) {
         const auto& junction=junctions_[id];
         const float radial=rf::flatDistance(p,junction.position);
-        const float roadEdge=radial-junction.radius;
+        float roadEdge=radial-junction.radius;
+        if (junction.streets.size()==1u) {
+            const auto& feeder=streets_[junction.streets.front()];
+            if (feeder.rampDirection && feeder.junctions[1]==id) {
+                // Both on- and off-ramps are surveyed from the city out.
+                // Continue the asphalt below the deck, across both shoulders.
+                // The old radial pavement drew a raised arc right through it.
+                const V3 axis=feeder.heading(feeder.length,true);
+                const auto delta=p-junction.position;
+                const float along=rf::dot(delta,axis);
+                const float across=std::abs(rf::dot(delta,rf::cross(V3{0,1,0},axis)));
+                // Reuse the tapered verge width as room for the first
+                // curve to pull the outer shoulder away from the tangent.
+                const float flare=feeder.sidewalk*smooth(along/Highway::rampGroundBlendLength);
+                roadEdge=std::min(roadEdge,std::max({-along,along-Highway::rampGroundBlendLength,
+                    across-feeder.halfWidth-.22f-flare}));
+            }
+        }
         const float edge=roadEdge-(includeSidewalk?junction.sidewalk:0.f);
         if (pavedEdge) *pavedEdge=std::min(*pavedEdge,roadEdge-junction.sidewalk);
         if (edge<best.edge) best={nullptr,&junction,0.f,radial,edge};
@@ -308,7 +326,7 @@ float CityLayout::sampleHeight(const GroundLocation& location,float x,float z) c
         height=landElevation(x,z);
     } else {
         const float street=location.junction?location.junction->position.y+
-            CityStreet::curbRise*smooth(location.edge/CityStreet::curbRampWidth):
+            (sidewalk>0.f?CityStreet::curbRise*smooth(location.edge/CityStreet::curbRampWidth):0.f):
             streetElevation(*location.street,location.along,location.offset);
         height=location.edge<=sidewalk?street:
             rf::mix(street,landElevation(x,z),smooth((location.edge-sidewalk)/(blendEnd-sidewalk)));

@@ -45,6 +45,8 @@ unsigned CityLayout::addStreet(unsigned from,unsigned to,std::string_view name,S
         junction->sidewalk=std::max(junction->sidewalk,sidewalk);
         junction->streets.push_back(id);
     }
+    // Every local ramp terminates in its own deck joint, not a cul-de-sac.
+    if (rampDirection) b.sidewalk=0.f;
     return id;
 }
 

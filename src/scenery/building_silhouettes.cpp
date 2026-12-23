@@ -321,14 +321,22 @@ void addBuildingSilhouette(Art& a,const Parcel& plot,const BuildingDesign& desig
             const auto& cap=sections.back();
             const auto top=cap.offset+V3{0,design.height(),0};
             const Finish hue=std::array{NeonMint,Glow,NeonHoney,NeonCobalt,NeonRose,BlueLamp}[seed%6u];
-            auto& trim=a.crownLights[{int(std::floor(plot.center.x/320.f)),int(std::floor(plot.center.z/320.f)),hue}];
+            auto& lighting=a.crownLights[{int(std::floor(plot.center.x/320.f)),int(std::floor(plot.center.z/320.f)),hue}];
+            auto& trim=lighting.trim;
+            // Keep the real endpoints and luminous area. The distant view can
+            // integrate a strip even when its height is a fraction of a pixel.
+            const auto band=[&](V3 left,V3 right,V3 height,Color color) {
+                const auto strip=RoofLightStrip::make(left,right,height);
+                lighting.strips.push_back(strip);
+                trim.quad(left,right,right+height,left+height,color,strip.outward);
+            };
             const auto corner=[&](TowerCorner p) {
                 return rf::transformPoint(basis,top+V3{p.x*(cap.width+.52f),-.25f,p.z*(cap.depth+.52f)});
             };
             const V3 rise{0,seed%3u==1?.44f:.67f,0};
             for (std::size_t edge=0;edge<outline.size();++edge) {
                 const V3 l=corner(outline[edge]),r=corner(outline[(edge+1u)%outline.size()]);
-                trim.quad(l,r,r+rise,l+rise,{.54f,.56f,.59f,1},rf::normalized(rf::cross(r-l,rise)));
+                band(l,r,rise,{.54f,.56f,.59f,1});
                 // Return the cornice into the corners of tall penthouses.
                 // Keep ribs on the same perimeter and LOD batch as the crown.
                 if (cap.floors>=3 && seed%3u && rf::distance(l,r)>4.4f) {
@@ -343,7 +351,7 @@ void addBuildingSilhouette(Art& a,const Parcel& plot,const BuildingDesign& desig
                     // spatial colour batch and survive the skyline LOD swap.
                     const V3 drop{0,design.floorHeight,0};
                     const auto h=rise*.42f;
-                    trim.quad(l-drop,r-drop,r-drop+h,l-drop+h,{.41f,.49f,.56f,1},rf::normalized(rf::cross(r-l,rise)));
+                    band(l-drop,r-drop,h,{.41f,.49f,.56f,1});
                 }
             }
         }
