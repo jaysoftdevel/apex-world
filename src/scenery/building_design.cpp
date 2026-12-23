@@ -102,6 +102,8 @@ BuildingFacadeAppearance buildingFacadeAppearance(const BuildingDesign& design,u
         return core[0];
     };
     auto finish=choice();
+    // Parcel identity is stable across LODs, camera cuts and time of day.
+    if (key&0x80000000u) finish.finish=secondFacades[finish.finish];
     if (regional && family!=Skin::Historic && family!=Skin::Industrial)
         finish.cladding=quarterFinish(design.quarter);
     constexpr std::array mineral{

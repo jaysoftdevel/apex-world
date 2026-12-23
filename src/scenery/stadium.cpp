@@ -142,33 +142,119 @@ void bowl(Art& a) {
         const auto ribbon=[&](Finish mat,float x,float z,float low,float high,Color col) {
             a.bucket[mat].quad(ring(i,x,z,low),ring(j,x,z,low),ring(j,x,z,high),ring(i,x,z,high),col,n);
         };
-        ribbon(BoardConcrete,stadium::shellX,stadium::shellZ,-1,1.15f,steel);
-        ribbon(BoardConcrete,stadium::shellX,stadium::shellZ,1.15f,8.65f,ink);
-        for (float y:{1.65f,2.7f,3.75f,4.8f,5.85f,6.9f,7.95f})
-            a.beam(PressedSteel,ring(i,135.24f,122.24f,y),ring(j,135.24f,122.24f,y),.45f,.48f,steel);
-        ribbon(WarmDiffuser,135.33f,122.33f,8.34f,8.53f,warm);
-        ribbon(PressedSteel,stadium::shellX,stadium::shellZ,8.65f,10.4f,steel);
-        ribbon(SpandrelGlass,stadium::shellX,stadium::shellZ,10.4f,45.6f,ink);
-        a.obstacle((base+next)*.5f+up*7.f,{rf::distance(base,next)+.12f,15.f,1.15f},
+        // A low ticket plinth and open perimeter galleries replace the
+        // opaque curtain wall. The cantilevered slabs meet the last tread
+        // of each bank. Wide cutouts between portals let the street see in.
+        ribbon(BoardConcrete,stadium::shellX,stadium::shellZ,-1.f,1.08f,steel);
+        ribbon(PressedSteel,stadium::shellX,stadium::shellZ,1.08f,2.95f,ink);
+        for (float y:{1.23f,1.83f,2.43f})
+            a.beam(PressedSteel,ring(i,135.2f,122.2f,y),ring(j,135.2f,122.2f,y),.33f,.34f,steel);
+        ribbon(WarmDiffuser,135.22f,122.22f,2.82f,2.97f,warm);
+        a.obstacle((base+next)*.5f+up*1.35f,{rf::distance(base,next)+.12f,3.2f,1.15f},
                    std::atan2(base.z-next.z,next.x-base.x));
-        for (float y:{0.f,10.4f,17.4f,24.4f,31.4f,38.4f,45.7f}) {
-            a.beam(AnodizedTrim,ring(i,135.15f,122.15f,y),ring(j,135.15f,122.15f,y),.6f,.37f,steel);
-            if (y>0.f && y<39.f) {
-                ribbon(CurtainGlass,135.30f,122.30f,y+.5f,y+4.8f,steel);
-                ribbon(b%4==0?InteriorWarm:InteriorCool,135.35f,122.35f,y+2.7f,y+3.78f,warm);
-                ribbon(strip,135.60f,122.60f,y+.18f,y+.47f,accent);
+        constexpr std::array bands{teal,coral,ice};
+        constexpr std::array led{NeonMint,NeonRose,NeutralDiffuser};
+        for (unsigned tier=0;tier<stadium::stands.size();++tier) {
+            const auto& d=stadium::stands[tier];
+            const float dx=stadium::tread*float(d.rows);
+            const float y=d.base+d.rise*float(d.rows-1);
+            const float x=d.x+dx,z=d.z+dx;
+            const auto tone=bands[tier];
+            // Expose the precast treads from below. Their steps line up
+            // with the seats, even beyond the individual chair draw range.
+            const auto rear0=ring(i,x,z,y-.68f);
+            const auto lip0=ring(i,d.x,d.z,d.base-.68f);
+            for (int r=0;r<d.rows;++r) {
+                const float offset=stadium::tread*float(r);
+                const float h=d.base+d.rise*float(r)-.68f;
+                const auto edge=[&](float at,float step) {
+                    return ring(at,d.x+offset+step,d.z+offset+step,h);
+                };
+                const auto l=edge(i,0),rgt=edge(j,0);
+                const auto p=edge(i,stadium::tread),q=edge(j,stadium::tread);
+                a.bucket[BoardConcrete].quad(l,rgt,q,p,steel,up*-1.f);
+                if (r+1==d.rows) break;
+                const auto rise=up*d.rise;
+                a.bucket[White].quad(p,q,q+rise,p+rise,colored(tone,r%4==0?.86f:.47f),n);
+                if (r%6==4) {
+                    const auto line=up*(d.rise*.13f)+n*.035f;
+                    a.beam(led[tier],p+line,q+line,.074f,.082f,colored(tone,.55f));
+                }
             }
+            a.beam(BridgeSteel,lip0-up*.33f,rear0-up*.33f,.56f,.91f,pearl);
+            // The last rows have a continuous coloured seat-back line, cut
+            // at each stair. The individual seats in front retain their count.
+            const float gap=b%2==0?.14f:.018f;
+            for (int row=0;row<3;++row) {
+                const float h=y-float(row)*d.rise;
+                const float rx=x-stadium::tread*row-.044f,rz=z-stadium::tread*row-.044f;
+                a.bucket[White].quad(ring(i+gap,rx,rz,h+.08f),ring(j-.016f,rx,rz,h+.08f),
+                    ring(j-.016f,rx,rz,h+.72f),ring(i+gap,rx,rz,h+.72f),colored(tone,.65f),n);
+            }
+            // Recess alternate sections of the promenade behind the
+            // balcony edge. Sight lines stay open between radial supports.
+            const bool terrace=(b%5==1 || b%5==2 || b%5==3);
+            const float overhang=terrace?1.64f:-1.6f;
+            const float bx=stadium::shellX+overhang,bz=stadium::shellZ+overhang;
+            const auto rim0=ring(i,bx,bz,y),rim1=ring(j,bx,bz,y);
+            const auto inner0=ring(i,x,z,y),inner1=ring(j,x,z,y);
+            // Keep the walk around the top row continuous. The wider
+            // transfer bridges alternate with open observation bays.
+            const float walk=terrace?2.45f:std::min(2.45f,bx-x);
+            const auto walk0=ring(i,x+walk,z+walk,y),walk1=ring(j,x+walk,z+walk,y);
+            const auto slab=[&](V3 p,V3 q,V3 r,V3 s) {
+                const V3 drop=up*.68f;
+                a.bucket[Cement].quad(p,q,r,s,pearl,up);
+                a.bucket[BoardConcrete].quad(p-drop,s-drop,r-drop,q-drop,steel,up*-1.f);
+            };
+            slab(inner0,inner1,walk1,walk0);
+            const float width=std::min(4.05f,bx-x-walk);
+            const auto rail0=ring(i,bx-width,bz-width,y),rail1=ring(j,bx-width,bz-width,y);
+            if (width>.001f) slab(rail0,rail1,rim1,rim0);
+            if (bx-x-walk-width>.001f && b%5==2) slab(walk0,walk1,rail1,rail0);
+            if (bx-x-walk-width>.001f && b%5!=2) {
+                a.beam(AnodizedTrim,walk0+up*1.09f,walk1+up*1.09f,.09f,.09f,pearl);
+                a.beam(BridgeSteel,walk0-up*.34f,walk1-up*.34f,.23f,.69f,ink);
+                a.beam(led[tier],walk0-up*.19f+n*.12f,walk1-up*.19f+n*.12f,.09f,.17f,tone);
+                a.beam(AnodizedTrim,rail0+up*1.09f,rail1+up*1.09f,.09f,.09f,pearl);
+            }
+            a.beam(BridgeSteel,rear0,rim0-up*.68f,.44f,.56f,steel);
+            a.beam(BridgeSteel,rim0-up*.42f,rim1-up*.42f,.52f,1.02f,ink);
+            a.beam(led[tier],rim0+n*.28f-up*.39f,rim1+n*.28f-up*.39f,.17f,.26f,tone);
+            a.beam(AnodizedTrim,rim0+n*.13f,rim1+n*.13f,.29f,.19f,pearl);
+            if (b%5==2) {
+                constexpr std::array levels{"LEVEL 1","LEVEL 2","LEVEL 3"};
+                panel(a,(rim0+rim1)*.5f+n*.51f-up*.34f,n,levels[tier],5.3f,1.31f,tone);
+            }
+            // Open, thin balustrades, projecting balcony returns and
+            // recessed wayfinding strips distinguish the three levels.
+            for (float h:{.49f,1.14f})
+                a.beam(AnodizedTrim,rim0+up*h,rim1+up*h,.097f,.094f,pearl);
+            for (int k=0;k<8;++k) {
+                const auto p=rf::mix(rim0,rim1,float(k)/8.f);
+                a.beam(AnodizedTrim,p,p+up*1.14f,.085f,.085f,steel);
+            }
+            if (b%5==1 || b%5==3) {
+                const auto u=b%5==1?i:j;
+                const auto p=ring(u,stadium::shellX-1.6f,stadium::shellZ-1.6f,y);
+                const auto q=ring(u,stadium::shellX+1.64f,stadium::shellZ+1.64f,y);
+                a.beam(BridgeSteel,p-up*.42f,q-up*.42f,.52f,1.02f,ink);
+                a.beam(AnodizedTrim,p+up*1.14f,q+up*1.14f,.11f,.11f,pearl);
+            }
+            const auto light0=rf::mix(rim0,rim1,.18f)-n*1.32f-up*.76f;
+            const auto light1=rf::mix(rim0,rim1,.82f)-n*1.32f-up*.76f;
+            a.beam(WarmDiffuser,light0,light1,.29f,.17f,warm);
         }
-        for (float u:{i,i+.5f}) {
-            a.beam(AnodizedTrim,ring(u,135.47f,122.47f,0),ring(u,135.47f,122.47f,45.6f),.24f,.27f,steel);
-        }
-        // Cross-braced exoskeleton with folded silver fins and recessed light.
+        // Keep the folded roof and its original rain/parking footprint.
+        // Transfer trusses sit at the cores, leaving three bays open.
         const float lift=3.6f*std::cos(i*tau*4.f/bays);
         const float endLift=3.6f*std::cos(j*tau*4.f/bays);
-        const auto toe=ring(i,137.00f,124.00f,0),shoulder=ring(j,141.00f,128.00f,47.8f+endLift);
-        a.beam(BridgeSteel,toe,shoulder,1.06f,.9f,pearl);
-        a.beam(AnodizedTrim,ring(j,137.00f,124.00f,8.4f),ring(i,141.00f,128.00f,47.8f+lift),.56f,.5f,steel);
-        a.beam(strip,ring(i,139.00f,126.00f,10),ring(j,142.00f,129.00f,47.8f+endLift),.18f,.18f,accent);
+        const auto toe=ring(i,137.00f,124.00f,0),shoulder=ring(i,141.00f,128.00f,47.8f+lift);
+        a.beam(BridgeSteel,toe,shoulder,.77f,.84f,pearl);
+        if (b%5==0 || b%5==4) {
+            a.beam(AnodizedTrim,toe,ring(j,141.00f,128.00f,47.8f+endLift),.58f,.52f,steel);
+            a.beam(strip,toe+n*.30f,ring(j,141.00f,128.00f,47.8f+endLift)+n*.30f,.14f,.17f,accent);
+        }
         a.obstacle(toe+up*2.f,{1.44f,5.f,1.44f});
         const auto cap=ring(i,143.00f,130.00f,49.5f+lift),end=ring(j,143.00f,130.00f,49.5f+endLift);
         const auto rim=ring(i,75,60,54.7f+lift*.26f),rimEnd=ring(j,75,60,54.7f+endLift*.26f);

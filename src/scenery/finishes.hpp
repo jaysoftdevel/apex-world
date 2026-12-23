@@ -79,6 +79,10 @@ enum Finish { Shoulder, Ground, White, Vermilion, Accent, Charcoal, Steel, Cemen
               QuayHangar, QuayAspen, QuayMerchant, QuayBazaar,
               DockPavers, HullPlate, FreightRibs, NorthEnamel, EastBasalt, SouthClay, WestAlloy,
               NeonMint, NeonRose, NeonCobalt, NeonHoney, PortEnamel, CanopyFabric,
+              // Generated from the authored panes, before the lettering range.
+              SecondFacade, LastSecondFacade=SecondFacade+119,
+              SecondRoom, LastSecondRoom=SecondRoom+35,
+              SecondDarkRoom, LastSecondDarkRoom=SecondDarkRoom+35,
               LetterWhite, LetterCharcoal, LetterCastIron, LetterAmber, LetterWarm, LetterNeutral,
               LetterFuel, LetterSignWhite, LetterSignBlack, LetterSignYellow, LetterBacklitSign,
               LetterMint, LetterRose, LetterCobalt, LetterHoney, Count };
@@ -94,23 +98,28 @@ constexpr unsigned letterSource(unsigned finish) {
 // Keep the original finish numbers stable. The two additional suites follow
 // the same family order, so a bay can reuse its matching 3D foreground props.
 inline constexpr unsigned roomFamilyCount=LaundryRoom-LoungeRoom+1u;
-inline constexpr unsigned roomStyleCount=roomFamilyCount+(LaundromatRoom-HearthRoom+1u);
-static_assert(roomStyleCount==3u*roomFamilyCount && roomStyleCount<=64u);
+inline constexpr unsigned authoredRooms=roomFamilyCount+(LaundromatRoom-HearthRoom+1u);
+inline constexpr unsigned roomStyleCount=2u*authoredRooms;
+static_assert(authoredRooms==3u*roomFamilyCount && authoredRooms==LastSecondRoom-SecondRoom+1u);
 static_assert(DarkLaundryRoom-DarkLoungeRoom==LaundryRoom-LoungeRoom);
 static_assert(DarkLaundromatRoom-DarkHearthRoom==LaundromatRoom-HearthRoom);
 constexpr bool litRoomFinish(unsigned finish) {
-    return (finish>=LoungeRoom && finish<=LaundryRoom) || (finish>=HearthRoom && finish<=LaundromatRoom);
+    return (finish>=SecondRoom && finish<=LastSecondRoom) ||
+           (finish>=LoungeRoom && finish<=LaundryRoom) || (finish>=HearthRoom && finish<=LaundromatRoom);
 }
 constexpr unsigned roomStyleIndex(Finish lit) {
+    if (lit>=SecondRoom) return authoredRooms+unsigned(lit-SecondRoom);
     return lit<=LaundryRoom?unsigned(lit-LoungeRoom):roomFamilyCount+unsigned(lit-HearthRoom);
 }
 constexpr Finish roomBackdrop(unsigned index) {
+    if (index>=authoredRooms) return Finish(SecondRoom+(index-authoredRooms));
     return index<roomFamilyCount?Finish(LoungeRoom+index):Finish(HearthRoom+(index-roomFamilyCount));
 }
 constexpr Finish roomFamily(Finish lit) {
     return Finish(LoungeRoom+roomStyleIndex(lit)%roomFamilyCount);
 }
 constexpr Finish darkRoomFinish(Finish lit) {
+    if (lit>=SecondRoom) return Finish(SecondDarkRoom+(lit-SecondRoom));
     return lit<=LaundryRoom?Finish(DarkLoungeRoom+(lit-LoungeRoom)):Finish(DarkHearthRoom+(lit-HearthRoom));
 }
 
@@ -126,28 +135,6 @@ constexpr bool pavingFinish(unsigned finish) {
 // Both palettes share the same 12 district archetypes, including trim
 // profiles. Every new sheet has an 8 by 8 layout and a pane mask in ORM.a.
 inline constexpr unsigned facadePaletteWidth=12;
-constexpr bool quayFacade(unsigned finish) {
-    return finish>=QuayStratus && finish<=QuayBazaar;
-}
-constexpr Finish districtProfile(Finish finish) {
-    return finish>=QuayIcefall && finish<=QuayBazaar?
-        Finish(FacadeGlacier+(finish-QuayIcefall)):finish;
-}
-constexpr bool glazedFacade(Finish finish) {
-    const auto profile=districtProfile(finish);
-    return profile>=FacadeGlacier && profile<=FacadeAurum;
-}
-constexpr bool facadeAtlas(unsigned finish) {
-    return finish==Facade || finish==FacadeBrick || finish==FacadeHome || finish==FacadeIndustrial ||
-           (finish>=FacadeCurtainA && finish<=FacadeIndustrialB) ||
-           (finish>=FacadeBlueSteel && finish<=FacadePrecastRibbon) ||
-           (finish>=FacadeSmokedMullion && finish<=FacadeInsulatedPanel) ||
-           (finish>=FacadeGlacier && finish<=FacadeArcade) || quayFacade(finish);
-}
-constexpr bool windowLightFinish(unsigned finish,bool includeSimpleWindows) {
-    return facadeAtlas(finish) || litRoomFinish(finish) ||
-        (includeSimpleWindows && (finish==WarmWindow || finish==CoolWindow));
-}
 enum class FacadeGroup { Office, Masonry, Residential, Industrial, District };
 struct FacadeMaterial { Finish finish; const char* texture; Finish cladding; };
 inline constexpr std::array facadeMaterials{
@@ -273,19 +260,65 @@ inline constexpr std::array facadeMaterials{
         FacadeMaterial{QuayBazaar,"facade-quay-bazaar",ChampagneAlloy}},
 };
 static_assert(facadeMaterials.front().size()==2u*facadePaletteWidth);
+inline constexpr auto facadeSources=[] {
+    std::array<Finish,LastSecondFacade-SecondFacade+1> sources{};
+    unsigned index=0;
+    for (const auto& group:facadeMaterials)
+        for (const auto& facade:group) sources[index++]=facade.finish;
+    return sources;
+}();
+static_assert(facadeSources.size()==facadeMaterials.size()*facadeMaterials.front().size());
+inline constexpr auto secondFacades=[] {
+    std::array<Finish,Count> second{};
+    for (unsigned i=0;i<facadeSources.size();++i)
+        second[facadeSources[i]]=Finish(SecondFacade+i);
+    return second;
+}();
+constexpr bool secondFacade(unsigned finish) {
+    return finish>=SecondFacade && finish<=LastSecondFacade;
+}
+constexpr Finish sourceFacade(unsigned finish) {
+    return secondFacade(finish)?facadeSources[finish-SecondFacade]:Finish(finish);
+}
+constexpr bool quayFacade(unsigned finish) {
+    finish=sourceFacade(finish);
+    return finish>=QuayStratus && finish<=QuayBazaar;
+}
+constexpr Finish districtProfile(Finish finish) {
+    finish=sourceFacade(finish);
+    return finish>=QuayIcefall && finish<=QuayBazaar?
+        Finish(FacadeGlacier+(finish-QuayIcefall)):finish;
+}
+constexpr bool glazedFacade(Finish finish) {
+    const auto profile=districtProfile(finish);
+    return profile>=FacadeGlacier && profile<=FacadeAurum;
+}
+constexpr bool facadeAtlas(unsigned finish) {
+    return secondFacade(finish) || finish==Facade || finish==FacadeBrick || finish==FacadeHome || finish==FacadeIndustrial ||
+           (finish>=FacadeCurtainA && finish<=FacadeIndustrialB) ||
+           (finish>=FacadeBlueSteel && finish<=FacadePrecastRibbon) ||
+           (finish>=FacadeSmokedMullion && finish<=FacadeInsulatedPanel) ||
+           (finish>=FacadeGlacier && finish<=FacadeArcade) || quayFacade(finish);
+}
+constexpr bool windowLightFinish(unsigned finish,bool includeSimpleWindows) {
+    return facadeAtlas(finish) || litRoomFinish(finish) ||
+        (includeSimpleWindows && (finish==WarmWindow || finish==CoolWindow));
+}
 static_assert([] {
     std::array<bool,Count> assigned{};
     for (const auto& group:facadeMaterials) for (const auto& facade:group) {
         if (!facadeAtlas(facade.finish) || assigned[facade.finish]) return false;
-        assigned[facade.finish]=true;
+        const Finish second=secondFacades[facade.finish];
+        if (!secondFacade(second) || assigned[second] || sourceFacade(second)!=facade.finish) return false;
+        assigned[facade.finish]=assigned[second]=true;
     }
     for (unsigned index=0;index<Count;++index)
         if (assigned[index]!=facadeAtlas(index)) return false;
     return true;
 }());
 
-constexpr int facadeColumns(unsigned finish) { return finish>=FacadeBlueSteel?8:12; }
-constexpr int facadeRows(unsigned finish) { return finish>=FacadeGlacier?8:finish>=FacadeBlueSteel?12:18; }
+constexpr int facadeColumns(unsigned finish) { return sourceFacade(finish)>=FacadeBlueSteel?8:12; }
+constexpr int facadeRows(unsigned finish) { return sourceFacade(finish)>=FacadeGlacier?8:sourceFacade(finish)>=FacadeBlueSteel?12:18; }
 
 struct FacadeUV {
     int columns,rows;

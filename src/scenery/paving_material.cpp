@@ -164,7 +164,12 @@ PavingMaps makePavingMaps(PavingMix mix,int edge,const std::function<void()>& he
 SurfaceMaps stagePaving(Art& art,PavingMix mix) {
     const int edge=std::min(art.textureSourceLimit,mix==PavingMix::Asphalt?2048:1024);
     auto maps=makePavingMaps(mix,edge,art.loadHeartbeat);
-    const int resident=std::min(edge,mix==PavingMix::Asphalt?512:128);
+    // The projected aggregate repeats obliquely on both city and motorway
+    // meshes. Keep the three channels at the same preset-capped resolution.
+    // In particular a BC5 edge or a late normal mip can cut a dark line
+    // through an otherwise continuous grazing-angle highlight.
+    const bool asphalt=mix==PavingMix::Asphalt;
+    const int resident=asphalt?edge:std::min(edge,128);
     const auto stage=[&](auto submit) {
         if (art.loadHeartbeat) art.loadHeartbeat();
         const auto id=art.uploadToRenderer(submit);
@@ -175,12 +180,13 @@ SurfaceMaps stagePaving(Art& art,PavingMix mix) {
         // Every median, parapet and pier shares this one tile. Keep its sRGB
         // mip chain complete from the first draw. In particular, the nearest
         // band must never sample a partially replaced BC1 block on approach.
-        if (mix==PavingMix::Cast) return renderer.createTexture(edge,edge,maps.color.rgba,true);
+        if (mix==PavingMix::Cast || asphalt) return renderer.createTexture(edge,edge,maps.color.rgba,true);
         return stageSurfaceMap(renderer,std::move(maps.color),SurfaceMapChannel::Albedo,resident);
     });
     auto mips=prepareSurfaceRelief(std::move(maps.normal),std::move(maps.orm));
     const auto normal=stage([&](auto& renderer) {
-        return renderer.stageTextureMips(edge,edge,std::move(mips.normal),false,gfx::TextureBlocks::BC5Normal,resident);
+        return renderer.stageTextureMips(edge,edge,std::move(mips.normal),false,
+            asphalt?gfx::TextureBlocks::None:gfx::TextureBlocks::BC5Normal,resident);
     });
     const auto orm=stage([&](auto& renderer) {
         return renderer.stageTextureMips(edge,edge,std::move(mips.orm),false,false,resident);

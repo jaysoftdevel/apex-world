@@ -113,6 +113,12 @@ void buildingEntries(Art& art,const CityLayout& city) {
         const auto location=road.project(door);
         const unsigned block=unsigned(std::max(0.f,location.along)/5.5f);
         const unsigned address=(block%499u)*2u+(location.offset<0.f?1u:2u);
+        // Keep homes separate from parking, viaduct and central business
+        // district lamps. IDs follow the insertion order of entryLights.
+        const auto zone=city.landUse(building.center);
+        if (building.suburbanHouse || ((zone==LandUse::Meadow || zone==LandUse::Orchard) &&
+            !building.commercial && !building.industrial && building.roofHeight<17.f))
+            art.art.houseLights.push_back(unsigned(art.art.lights.size()));
         entryLight(art,door+rf::cross(up,normal)*.83f+up*2.09f+normal*.27f,normal,155.f,6.1f,2920.f);
         ++art.art.buildingEntryLights;
         if (art.deferred) {
@@ -122,6 +128,7 @@ void buildingEntries(Art& art,const CityLayout& city) {
     const auto& home=city.facility(Facility::Safehouse);
     const V3 door=home.at(GarageSite::cottageX,GarageSite::cottageZ+GarageSite::cottageHalfDepth+.04f);
     doorFixture(art,door,home.outward,17u);
+    art.art.houseLights.push_back(unsigned(art.art.lights.size()));
     entryLight(art,door+up*2.07f+home.outward*.24f,home.outward,180.f,7.f,2820.f);
     ++art.art.buildingEntryLights;
 }

@@ -1,6 +1,7 @@
 #include "art.hpp"
 #include "track_lighting.hpp"
 #include "skyline_windows.hpp"
+#include "materials.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -484,16 +485,18 @@ void Art::finishBuildingLods() {
     // The resident shell also blocks sunlight while the full building meshes stream in.
     material.castLocalShadow=false;
     if (!buildingSilhouettes_.empty()) {
-        const auto mask=makeSkylineWindowMask();
-        material.emissiveTexture=uploadToRenderer([&](auto& renderer) {
-            return renderer.stageTexture(skylineWindowMaskEdge,skylineWindowMaskEdge,mask,false,false,128);
-        });
+        // A single immutable pair covers the entire city. It must remain
+        // complete when a detailed tile has not reached the GPU yet.
+        static_assert(skylineColorEdge==skylineWindowMaskEdge);
+        auto mask=makeSkylineWindowMask();
         const auto color=makeSkylineColorMap();
-        material.albedoTexture=uploadToRenderer([&](auto& renderer) {
-            return renderer.stageTexture(skylineColorEdge,skylineColorEdge,color,true,false,128);
+        bakeFacadeBounce(mask,color);
+        material.emissiveTexture=uploadToRenderer([&](auto& renderer) {
+            return renderer.createTexture(skylineWindowMaskEdge,skylineWindowMaskEdge,mask,false);
         });
-        // All distant blocks share two chains. One request covers every
-        // district and the unoccupied roof corners survive the base mip.
+        material.albedoTexture=uploadToRenderer([&](auto& renderer) {
+            return renderer.createTexture(skylineColorEdge,skylineColorEdge,color,true);
+        });
         art.skylineColor=material.albedoTexture;
         art.skylineLight=material.emissiveTexture;
         art.preparedTextures.push_back(art.skylineColor);

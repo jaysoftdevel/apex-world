@@ -20,8 +20,11 @@ void paintWorkshopAtlas(Art& a,const SignAtlas& atlas,const CityLayout& city) {
     const bool marquee=atlas.firstFinish==WorkshopMarquee;
     const bool poster=atlas.firstFinish==WorkshopPoster;
     for (unsigned page=0;page<atlas.pages;++page) {
-        std::vector<unsigned char> color(std::size_t(width)*height*4u,255u);
-        std::vector<unsigned char> emission(color.size(),255u);
+        // Spare cells must stay dark in the coarsest mips.
+        std::vector<unsigned char> color(std::size_t(width)*height*4u,0u);
+        for (std::size_t i=3;i<color.size();i+=4) color[i]=255u;
+        auto emission=color;
+        std::vector<float> coverage(cellWidth*cellHeight);
         for (const auto& site:city.garages()) {
             const auto branch=site.workshopBranch();
             if (branch==WorkshopBranch::Count || unsigned(branch)/atlas.cellsPerPage()!=page) continue;
@@ -45,24 +48,36 @@ void paintWorkshopAtlas(Art& a,const SignAtlas& atlas,const CityLayout& city) {
                 paint(emission,p,colored(shop.accent,border?.46f:stripe?.26f:.036f));
             }
             const auto text=[&](std::string_view label,float middle,float targetHeight,float light,Color ink) {
-                const float scale=std::min(h*targetHeight/7.f,(w*.89f)/relay::art::signWidth(label));
+                const float advance=relay::art::signWidth(label);
+                if (advance<=0.f) return;
+                const float scale=std::min(h*targetHeight/7.f,(w*.89f)/advance);
+                std::fill(coverage.begin(),coverage.end(),0.f);
                 const float xCenter=pad+w*.5f,yCenter=pad+h*middle;
                 relay::art::signSpans(label,[&](float l0,float r0,float l1,float r1,float lower,float upper) {
                     const float top=yCenter-upper*scale,bottom=yCenter-lower*scale;
                     if (bottom<=top) return;
-                    for (int y=int(std::floor(top));y<int(std::ceil(bottom));++y) {
+                    for (int y=std::max(int(signAtlasPad),int(std::floor(top)));
+                         y<std::min(int(cellHeight-signAtlasPad),int(std::ceil(bottom)));++y) {
                         const float y0=std::max(float(y),top),y1=std::min(float(y+1),bottom);
                         const float t=((y0+y1)*.5f-top)/(bottom-top);
                         const float left=xCenter+rf::mix(l1,l0,t)*scale,right=xCenter+rf::mix(r1,r0,t)*scale;
-                        for (int x=int(std::floor(left));x<int(std::ceil(right));++x) {
+                        for (int x=std::max(int(signAtlasPad),int(std::floor(left)));
+                             x<std::min(int(cellWidth-signAtlasPad),int(std::ceil(right)));++x) {
                             const float edge=std::min(float(x+1),right)-std::max(float(x),left);
                             const float area=rf::clamp(edge*(y1-y0));
-                            const auto p=offset(unsigned(x),unsigned(y));
-                            paint(color,p,ink,area);
-                            paint(emission,p,{light,light,light,1.f},area);
+                            // Several disjoint glyph spans can share one pixel.
+                            coverage[unsigned(y)*cellWidth+unsigned(x)]+=area;
                         }
                     }
                 });
+                for (unsigned y=signAtlasPad;y<cellHeight-signAtlasPad;++y)
+                    for (unsigned x=signAtlasPad;x<cellWidth-signAtlasPad;++x) {
+                        const float area=rf::clamp(coverage[y*cellWidth+x]);
+                        if (area<=0.f) continue;
+                        const auto p=offset(x,y);
+                        paint(color,p,ink,area);
+                        paint(emission,p,{light,light,light,1.f},area);
+                    }
             };
             if (marquee) text(site.label(),.50f,.65f,.96f,{.98f,.97f,.92f,1});
             else {
@@ -78,11 +93,13 @@ void paintWorkshopAtlas(Art& a,const SignAtlas& atlas,const CityLayout& city) {
         surface.castLocalShadow=false;
         surface.filterDistantEmission=true;
         surface.albedoTexture=a.uploadToRenderer([&](auto& renderer) {
-            return renderer.stageTexture(width,height,color,true,true,512);
+            return renderer.createTexture(width,height,color,true);
         });
         surface.emissiveTexture=a.uploadToRenderer([&](auto& renderer) {
-            return renderer.stageTexture(width,height,emission,true,true,512);
+            return renderer.createTexture(width,height,emission,true);
         });
+        a.art.preparedTextures.push_back(surface.albedoTexture);
+        a.art.preparedTextures.push_back(surface.emissiveTexture);
     }
 }
 

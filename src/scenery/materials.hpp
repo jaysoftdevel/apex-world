@@ -3,6 +3,10 @@
 #include "finishes.hpp"
 #include "surface_maps.hpp"
 
+#include <algorithm>
+#include <span>
+#include <stdexcept>
+
 namespace relay::scenery {
 
 struct Art;
@@ -10,12 +14,40 @@ struct Art;
 struct PreparedFinish {
     SurfaceMaps surface;
     gfx::TextureId emission{};
+    // Reuse the physical wall relief and specular maps for both tenants.
+    gfx::TextureId alternateColor{},alternateLight{};
 };
 
 constexpr int facadeResidentEdge(int base,int rows,unsigned channel) {
     if (!rows) return base;
     if (channel==0u) return std::max(base,rows>12?256:128);
     return channel==3u?std::max(base,128):base;
+}
+
+// Permanent night maps must retain individual window bays even on a
+// 256-pixel preset. Select a whole authored mip, including 768-wide strips.
+constexpr int facadeLightLevel(int edge,int rows,int qualityEdge) {
+    const int limit=qualityEdge>=2048?qualityEdge:std::min(qualityEdge,rows>12?512:256);
+    int level=0;
+    while (edge>limit && edge>1) { edge/=2; ++level; }
+    return level;
+}
+
+// Encode the faint reflected city light in the existing linear night map.
+// Preserve the much brighter occupied rooms. This is a minimum, never an
+// additive wash. The same cladding stays visible on the distant shell.
+inline void bakeFacadeBounce(std::span<unsigned char> night,std::span<const unsigned char> color) {
+    if (color.size()!=night.size() || color.size()%4u)
+        throw std::invalid_argument("Facade lighting and colour dimensions disagree");
+    constexpr unsigned fill[]{5,6,8};
+    for (std::size_t p=0;p<night.size();p+=4u) {
+        for (std::size_t c=0;c<3u;++c) {
+            const unsigned v=color[p+c];
+            // Approximate sRGB to linear for the bottom few codes only.
+            const auto light=static_cast<unsigned char>((v*v*fill[c]+32512u)/65025u);
+            night[p+c]=std::max(night[p+c],light);
+        }
+    }
 }
 
 struct FacadeOccupancy {
@@ -38,6 +70,7 @@ struct FinishTexture {
     int coarseEdge=32;
     bool compressColor=true;
     FacadeOccupancy occupancy{};
+    unsigned roomId{}; // One-based interior style for a second furnished backdrop.
 };
 
 PreparedFinish preparedFinish(Art& art,const std::filesystem::path& materials,std::string_view name,

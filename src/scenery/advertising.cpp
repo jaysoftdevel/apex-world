@@ -82,7 +82,7 @@ void streetPoster(Art& art,V3 base,V3 front,unsigned campaign,const GarageSite* 
             continue;
         }
         atlasSignFace(art,adAtlas,campaign,CitySignType::StreetPoster,
-            face+up*.29f+front*(side*.008f),front*side,width*.941f,width*.47f);
+            face+up*.29f+panel.normal*.024f,front*side,width*.941f,width*.47f);
         art.bucket[SignLightTrim].quad(panel.at(-.49f,-.09f)+panel.normal*.01f,panel.at(.49f,-.09f)+panel.normal*.01f,
             panel.at(.49f,-.058f)+panel.normal*.01f,panel.at(-.49f,-.058f)+panel.normal*.01f,design.accent,panel.normal);
         signText(art,panel,"GLASSPORT",0,-.265f,.091f,BacklitSign);
@@ -133,10 +133,14 @@ void commercialBoard(Art& art,const CityLayout& city,const Parcel& site,float he
     const float creativeHeight=height*.937f;
     const float creativeWidth=std::min(width*.97f,creativeHeight*2.f);
     const float visual=highway?(creativeWidth-width)*.5f+.135f:0.f;
-    if (workshop) atlasSignFace(art,workshopBoardAtlas,workshopId(workshop),type,
-        panel.face+front*.038f,front,width*.966f,creativeHeight);
-    else atlasSignFace(art,large?billboardAtlas:adAtlas,campaign,type,panel.at(visual,0)+front*.038f,front,
-        creativeWidth,creativeHeight);
+    if (workshop) {
+        // Preserve the artwork aspect on both wide gantries and town boards.
+        constexpr float ratio=float(workshopBoardAtlas.width)/float(workshopBoardAtlas.height);
+        const float h=std::min(creativeHeight,width*.966f/ratio);
+        atlasSignFace(art,workshopBoardAtlas,workshopId(workshop),type,
+            panel.face+front*.054f,front,h*ratio,h);
+    } else atlasSignFace(art,large?billboardAtlas:adAtlas,campaign,type,panel.at(visual,0)+front*.054f,
+        front,creativeWidth,creativeHeight);
     if (highway && !workshop) {
         constexpr std::array<std::string_view,advertisements.size()> headlines{
             "RACE LIVE","HARBOR","TOURING","FRESH DAILY","TUNING","RIVER ROOMS",
@@ -145,12 +149,13 @@ void commercialBoard(Art& art,const CityLayout& city,const Parcel& site,float he
         const auto headline=headlines[campaign];
         const float divider=visual+creativeWidth*.5f+.22f;
         const float x=(divider+width*.50f)*.5f,span=width*.50f-divider;
-        const auto paint=panel.face+front*.014f;
+        const RoadPanel caption{panel.face+front*.046f,front,right,width,height};
+        const auto paint=caption.face;
         art.bucket[neon(campaign)].quad(paint+right*(divider+.08f)+up*.54f,paint+right*(width*.5f-.21f)+up*.54f,
             paint+right*(width*.5f-.21f)+up*.63f,paint+right*(divider+.08f)+up*.63f,design.accent,front);
         const float letters=std::min(.68f,(span-.18f)*7.f/(6.f*float(headline.size())));
-        signText(art,panel,headline,x,-.086f,letters,neon(campaign));
-        signText(art,panel,"GLASSPORT",x,-.76f,.31f,BacklitSign);
+        signText(art,caption,headline,x,-.086f,letters,neon(campaign));
+        signText(art,caption,"GLASSPORT",x,-.76f,.31f,BacklitSign);
     }
     for (float end:{-1.f,1.f}) {
         const auto axis=site.center+right*(end*width*.29f)-front*.31f;

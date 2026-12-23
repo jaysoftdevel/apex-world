@@ -7,7 +7,7 @@ namespace relay::scenery {
 namespace {
 // Bake a light guide into the existing emission page. Keep all sampling
 // inside one padded cell, including the edge of a cropped blade sign.
-void lightGuide(jsd::Image& image,const SignAtlas& atlas,unsigned page) {
+void preparePage(jsd::Image& image,const SignAtlas& atlas,unsigned page,bool emission) {
     constexpr std::array<std::array<float,3>,4> tube{{
         {.16f,1.f,.88f},{1.f,.16f,.46f},{.28f,.58f,1.f},{1.f,.67f,.18f}
     }};
@@ -18,7 +18,7 @@ void lightGuide(jsd::Image& image,const SignAtlas& atlas,unsigned page) {
         const unsigned x0=(i%signAtlasColumns)*(w+signAtlasPad*2)+signAtlasPad;
         const unsigned y0=(i/signAtlasColumns)*(h+signAtlasPad*2)+signAtlasPad;
         const bool shop=atlas.firstFinish==ShopLed;
-        for (unsigned y=0;y<h;++y) for (unsigned x=0;x<w;++x) {
+        if (emission) for (unsigned y=0;y<h;++y) for (unsigned x=0;x<w;++x) {
             unsigned char* rgb=image.rgba.data()+4u*((y+y0)*unsigned(image.width)+x+x0);
             const float edge=float(std::min({x,y,w-1-x,h-1-y}));
             const float d=std::abs(edge-(shop?3.f:5.f));
@@ -51,7 +51,8 @@ void signMaterials(Art& a,const std::filesystem::path& directory) {
             const auto finish=Finish(unsigned(atlas.firstFinish)+page);
             a.material(finish,{.88f,.92f,.94f,1},.395f,false);
             auto& material=a.finish[finish];
-            material.clearcoat=.29f;
+            material.filterDistantEmission=true;
+            material.clearcoat=.18f;
             material.clearcoatRoughness=.187f;
             const float light=atlas.firstFinish==ShopLed && page>=3?3.67f:2.55f;
             material.emissive={light,light,light,1.f};
@@ -63,10 +64,14 @@ void signMaterials(Art& a,const std::filesystem::path& directory) {
                 const auto height=(atlas.height+2u*signAtlasPad)*atlas.rows;
                 if (unsigned(image.width)!=width || unsigned(image.height)!=height)
                     throw std::runtime_error("Unexpected Glassport sign atlas dimensions");
-                if (slot==&gfx::Material::emissiveTexture) lightGuide(image,atlas,page);
+                preparePage(image,atlas,page,slot==&gfx::Material::emissiveTexture);
+                // One-pixel type and logos must survive on the lowest preset.
+                // Keep both maps resident so a coarse emission page can never
+                // cover sharp lettering while driving past the sign.
                 material.*slot=a.uploadToRenderer([&](auto& renderer) {
-                    return renderer.stageTexture(image.width,image.height,image.rgba,true,true,512);
+                    return renderer.createTexture(image.width,image.height,image.rgba,true);
                 });
+                a.art.preparedTextures.push_back(material.*slot);
             }
             if (atlas.firstFinish==adAtlas.firstFinish) {
                 auto& print=a.finish[unsigned(printAtlas.firstFinish)+page];
@@ -115,7 +120,8 @@ void ledCabinet(Art& a,const SignAtlas& atlas,unsigned cell,CitySignType type,V3
         const auto rail=center+V3{0,side*(height*.5f+edge*.58f),0}+normal*(depth*.5f+.013f);
         a.cube(AnodizedTrim,rail,{width+edge*1.52f,edge*.73f,.037f},{.58f,.67f,.70f,1},yaw);
     }
-    const auto face=center+normal*(depth*.50f+.016f);
+    const float standOff=type==CitySignType::Rooftop?.042f:.021f;
+    const auto face=center+normal*(depth*.50f+standOff);
     atlasSignFace(a,atlas,cell,type,face,normal,width,height);
     if (type==CitySignType::Rooftop || type==CitySignType::Blade || cell%3u==0) {
         // Turn illuminated end caps out toward approaching traffic. The
@@ -125,7 +131,7 @@ void ledCabinet(Art& a,const SignAtlas& atlas,unsigned cell,CitySignType type,V3
             a.cube(neon(cell),end,{edge*1.14f,height*.91f,depth+.045f},{},yaw);
         }
     }
-    if (bothSides) atlasSignFace(a,atlas,cell,type,center-normal*(depth*.50f+.016f),normal*-1.f,width,height);
+    if (bothSides) atlasSignFace(a,atlas,cell,type,center-normal*(depth*.50f+standOff),normal*-1.f,width,height);
     a.art.signs.push_back({face,normal,width,height,type,cell});
     if (type!=CitySignType::Rooftop) return;
     for (float side:{-1.f,1.f}) {

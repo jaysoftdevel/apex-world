@@ -2,6 +2,7 @@
 #include "roads.hpp"
 #include "props.hpp"
 #include "storefronts.hpp"
+#include "sign_atlas.hpp"
 #include "workshop_exterior.hpp"
 
 #include <cstdio>
@@ -43,7 +44,11 @@ void showroomBackdrop(Art& a,const GarageSite& site,float width,float depth,floa
         panel(DisplayGlass,at(right,1.49f,back),{4.83f,2.12f,.062f},porcelain);
         for (float x:{-2.38f,-.81f,.81f,2.38f})
             a.cube(AnodizedTrim,at(right+x,1.47f,back),{.071f,2.87f,.11f},steelBlue);
-        a.cube(PrintedAd,at(right,1.60f,back+.049f),{1.46f,1.08f,.021f},porcelain);
+        // A box samples the entire sheet on each side. Frame a single
+        // landscape campaign on the customer-facing side of the glass.
+        a.cube(SignHousing,at(right,1.60f,back+.049f),{1.46f,.77f,.021f},porcelain);
+        atlasSignFace(a,printAtlas,2u,CitySignType::Storefront,at(right,1.60f,back+.072f),
+            {0,0,1},1.40f,.70f);
         display("CUSTOMER LOUNGE",at(right,2.77f,back+.061f),.038f,steelBlue);
         for (float z:{-3.52f,-8.70f,-13.02f}) {
             a.rounded(InteriorAcoustic,at(-width+1.19f,ceiling-.61f,z),{2.06f,.19f,2.21f},porcelain);

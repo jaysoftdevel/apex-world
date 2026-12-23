@@ -38,7 +38,7 @@ Finish windowStyle(BuildingKind kind,unsigned seed) {
         std::size_t(random01(seed+95891u)*float(styles.size())))]; };
     const auto family=kind==BuildingKind::Office || kind==BuildingKind::Tower?pick(offices):
         kind==BuildingKind::Workshop || kind==BuildingKind::Shop?pick(shops):pick(homes);
-    const auto variant=std::min(2u,unsigned(random01(seed+384727u)*3.f));
+    const auto variant=std::min(5u,unsigned(random01(seed+384727u)*6.f));
     return roomBackdrop(roomStyleIndex(family)+roomFamilyCount*variant);
 }
 
@@ -50,7 +50,7 @@ bool windowOccupied(BuildingKind kind,unsigned seed) {
 
 void windowBackdrop(Art& a,const WindowBay& bay,BuildingKind kind,unsigned seed,float depth) {
     const auto finish=windowStyle(kind,seed);
-    a.art.roomBackdropStyles|=uint64_t{1}<<roomStyleIndex(finish);
+    a.art.roomBackdropStyles.set(roomStyleIndex(finish));
     const auto backdrop=windowOccupied(kind,seed)?finish:darkRoomFinish(finish);
     const float half=bay.width*.5f;
     const bool work=kind==BuildingKind::Office || kind==BuildingKind::Tower;

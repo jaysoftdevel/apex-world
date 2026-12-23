@@ -436,7 +436,7 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
         Atlas{LectureRoom,"room-lecture"},Atlas{ElectronicsRoom,"room-electronics"},Atlas{EspressoRoom,"room-espresso"},
         Atlas{NurseryRoom,"room-nursery"},Atlas{MixingRoom,"room-mixing"},Atlas{LaundromatRoom,"room-laundromat"},
     };
-    static_assert(rooms.size()==roomStyleCount);
+    static_assert(rooms.size()==authoredRooms);
     static_assert([](const auto& slots) {
         for (unsigned i=0;i<slots.size();++i)
             if (slots[i].finish!=roomBackdrop(i)) return false;
@@ -454,9 +454,9 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
             atlasTextures[atlasIndex++]={facade.texture,true,64,true,occupancy};
         }
     }
-    for (const auto& room:rooms) atlasTextures[atlasIndex++]={room.name,true,64};
+    for (const auto& room:rooms) atlasTextures[atlasIndex++]={room.name,true,64,true,{},roomStyleIndex(room.finish)+1u};
     const auto atlases=preparedFinishes(a,root,atlasTextures);
-    a.art.facadeAtlases.reserve(facadeCount);
+    a.art.facadeAtlases.reserve(2u*facadeCount);
     atlasIndex=0;
     for (unsigned group=0;group<facadeMaterials.size();++group) {
         const auto& response=facadeResponses[group];
@@ -493,6 +493,12 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
             m.emissive={response.nightRadiance,response.nightRadiance,response.nightRadiance,1};
             // The packed map separates dielectric panes and masonry from exposed metal.
             m.metallic=1.f;
+            auto& second=a.finish[secondFacades[finish]];
+            second=m;
+            second.albedoTexture=maps.alternateColor;
+            second.emissiveTexture=maps.alternateLight;
+            if (second.albedoTexture.value && second.emissiveTexture.value)
+                a.art.facadeAtlases.push_back(second.albedoTexture);
         }
     }
     for (const auto& room:rooms) {
@@ -512,6 +518,14 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
         dark=m;
         dark.emissive={0,0,0,1};
         dark.emissiveTexture={};
+        const auto style=roomBackdrop(authoredRooms+roomStyleIndex(room.finish));
+        auto& second=a.finish[style];
+        second=m;
+        second.albedoTexture=maps.alternateColor;
+        second.emissiveTexture=maps.alternateLight;
+        auto& unlit=a.finish[darkRoomFinish(style)];
+        unlit=dark;
+        unlit.albedoTexture=maps.alternateColor;
     }
 }
 

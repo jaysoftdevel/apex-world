@@ -9,6 +9,7 @@
 #include "scene_visibility.hpp"
 
 #include <algorithm>
+#include <bitset>
 #include <cmath>
 #include <cstddef>
 #include <memory>
@@ -78,6 +79,8 @@ struct BuildingLod {
     std::vector<Interior> interiors;
     bool detailed{};
     float detailHoldSeconds{};
+    // Weight of the full wall behind the resident skyline during a handoff.
+    float detailBlend{};
 };
 struct SignalHead { V3 position; float yaw; unsigned junction; bool alternate; unsigned roadsideSign=~0u; bool overnightFlash{}; unsigned stage{},stageCount{2},street=~0u,lane{}; float station{}; bool horizontal{}; };
 struct IntersectionLamp { unsigned junction; V3 foot; unsigned light; };
@@ -251,7 +254,7 @@ struct WorldArt {
     std::vector<IntersectionLamp> intersectionLamps;
     std::vector<unsigned> walkwayLights; // Roadside poles can be knocked down.
     std::vector<unsigned> plazaLights;   // Fixed station and display downlights.
-    std::vector<unsigned> entryLights;
+    std::vector<unsigned> entryLights,houseLights;
     std::vector<unsigned> roadsideLightOwners;
     std::vector<unsigned> fuelLights;
     std::vector<unsigned> hotelEntranceLights;
@@ -301,7 +304,7 @@ struct WorldArt {
     unsigned buildings{}, outerBuildings{}, towers{}, highRises{}, refinedFronts{}, residentialYards{};
     std::array<unsigned,10> buildingRoofForms{};
     unsigned steppedTowers{};
-    uint64_t roomBackdropStyles{};
+    std::bitset<72> roomBackdropStyles{};
     unsigned downtownTrees{}, riverParkTrees{};
     unsigned transitStops{}, wasteBins{}, streetFixtures{};
     unsigned hydrants{}, recyclingStations{};
