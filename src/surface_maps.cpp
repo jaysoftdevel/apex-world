@@ -213,7 +213,10 @@ float tileNoise(float u,float v,int columns,int rows,uint32_t seed) {
         return random01(seed+uint32_t(a)*713381u+uint32_t(b)*1281691u);
     };
     const float a=x-float(i),b=y-float(j);
-    const float s=a*a*(3.f-2.f*a),t=b*b*(3.f-2.f*b);
+    // Keep slope and curvature continuous across wrapped lattice cells.
+    // Both are visible in grazing reflections on procedural height fields.
+    const auto fade=[](float q) { return q*q*q*(q*(6.f*q-15.f)+10.f); };
+    const float s=fade(a),t=fade(b);
     return rf::mix(rf::mix(sample(i,j),sample(i+1,j),s),rf::mix(sample(i,j+1),sample(i+1,j+1),s),t);
 }
 
@@ -236,8 +239,12 @@ BakedSurface shadeSurface(int size,float bump,const SurfaceSampler& shade,const 
         if (heartbeat && y%16==0) heartbeat();
         for (int x=0;x<size;++x) {
             const auto i=pixel(x,y)*4;
-            const V3 n=rf::normalized({(heights[pixel(x-1,y)]-heights[pixel(x+1,y)])*bump,
-                (heights[pixel(x,y-1)]-heights[pixel(x,y+1)])*bump,1});
+            // Wrapped Scharr derivatives suppress directional bias on bevels.
+            const float nw=heights[pixel(x-1,y-1)],ne=heights[pixel(x+1,y-1)];
+            const float sw=heights[pixel(x-1,y+1)],se=heights[pixel(x+1,y+1)];
+            const float dx=10.f*(heights[pixel(x-1,y)]-heights[pixel(x+1,y)])+3.f*(nw-ne+sw-se);
+            const float dy=10.f*(heights[pixel(x,y-1)]-heights[pixel(x,y+1)])+3.f*(nw-sw+ne-se);
+            const V3 n=rf::normalized({dx*(bump/16.f),dy*(bump/16.f),1.f});
             normal[i]=surfaceByte(n.x*.5f+.5f);normal[i+1]=surfaceByte(n.y*.5f+.5f);
             normal[i+2]=surfaceByte(n.z*.5f+.5f);normal[i+3]=255;
         }

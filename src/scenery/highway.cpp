@@ -111,7 +111,7 @@ void highwayNetwork(Art& art,const CityLayout& city) {
         const CastCoordinates deckUV(section.length(),concretePhase,section.ring());
         const float laneWidth=section.mainline()?Highway::laneWidth:Highway::rampLaneWidth;
         const float crown=section.laneHalfWidth();
-        const auto span=[&](Finish finish,const HighwayStation& a,const HighwayStation& b,
+        const auto planarSpan=[&](Finish finish,const HighwayStation& a,const HighwayStation& b,
                             std::array<float,2> from,std::array<float,2> to,float raise,Color color,
                             bool underside=false,bool clip=true,bool cutOutline=false) {
             std::ranges::sort(from);
@@ -166,6 +166,52 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                     }
                     previous=next;
                 }
+            }
+        };
+        // Follow the surveyed tangents between deck samples. Use the same
+        // horizontal curve for partial dashes and solid lines, but retain
+        // the deck's linear elevation, crossfall and junction clipping.
+        const auto span=[&](Finish finish,const HighwayStation& a,const HighwayStation& b,
+                            std::array<float,2> from,std::array<float,2> to,float raise,Color color,
+                            bool underside=false,bool clip=true,bool cutOutline=false) {
+            const float length=b.distance-a.distance;
+            const float turn=rf::flatDistance(a.right,b.right);
+            if (finish!=MotorwayPaint || turn*length<.003f || length<.08f) {
+                planarSpan(finish,a,b,from,to,raise,color,underside,clip,cutOutline);
+                return;
+            }
+            const auto upper=std::upper_bound(section.stations.begin(),section.stations.end(),
+                a.distance+length*.5f,[](float s,const HighwayStation& h){return s<h.distance;});
+            if (upper==section.stations.begin() || upper==section.stations.end()) {
+                planarSpan(finish,a,b,from,to,raise,color,underside,clip,cutOutline);
+                return;
+            }
+            const auto& lo=*std::prev(upper);
+            const auto& hi=*upper;
+            const float run=hi.distance-lo.distance;
+            const V3 upAxis{0,1,0};
+            const auto leftTangent=rf::cross(lo.right,upAxis)*run;
+            const auto rightTangent=rf::cross(hi.right,upAxis)*run;
+            const auto curved=[&](float f) {
+                auto p=f<=0.f?a:f>=1.f?b:section.at(rf::mix(a.distance,b.distance,f));
+                const float t=rf::clamp((p.distance-lo.distance)/run),u=1.f-t;
+                const auto center=rf::mix(lo.center,hi.center,t*t*(3.f-2.f*t))+
+                    (leftTangent*u-rightTangent*t)*(t*u);
+                p.center.x=center.x;
+                p.center.z=center.z;
+                return p;
+            };
+            // Limit sagitta to about 3 mm on ordinary curves.
+            const unsigned steps=std::clamp(unsigned(std::ceil(std::sqrt(turn*length/.024f))),1u,12u);
+            auto first=curved(0.f);
+            auto prev=from;
+            for (unsigned k=1;k<=steps;++k) {
+                const float f=float(k)/float(steps);
+                const auto last=curved(f);
+                const std::array next{rf::mix(from[0],to[0],f),rf::mix(from[1],to[1],f)};
+                planarSpan(finish,first,last,prev,next,raise,color,underside,clip,cutOutline);
+                first=last;
+                prev=next;
             }
         };
         const auto ribbon=[&](float start,float end,float halfWidth,Color color,auto offset) {

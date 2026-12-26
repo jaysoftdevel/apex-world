@@ -84,11 +84,15 @@ void architectureFinishes(Art& a,const std::filesystem::path& assets) {
     for (const auto slot:{Foliage,FoliageDark}) {
         bindFinish(a,slot,maps[Leaf].surface,1.12f,.34f);
         a.finish[slot].macroVariation=.41f;
-        a.finish[slot].sheen=.09f;
-        a.finish[slot].diffuseWrap=.27f;
-        a.finish[slot].subsurface=.235f;
-        a.finish[slot].subsurfaceRadius=.022f;
-        a.finish[slot].subsurfaceColor={.46f,.65f,.24f,1};
+        // Dense hedge volumes transmit less light than the sunlit outer leaves.
+        const bool dense=slot==FoliageDark;
+        auto& leaf=a.finish[slot];
+        leaf.sheen=dense?.055f:.095f;
+        leaf.diffuseWrap=dense?.18f:.23f;
+        leaf.subsurface=dense?.16f:.26f;
+        leaf.subsurfaceRadius=dense?.016f:.024f;
+        leaf.subsurfaceColor={.46f,.65f,.24f,1};
+        leaf.thinTransmission=dense?.025f:.075f;
     }
 }
 void districtFinishes(Art& a,const std::filesystem::path& root) {
@@ -230,15 +234,30 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
     auto& leaves=a.finish[TreeSprays];
     leaves.alphaMode=gfx::AlphaMode::Mask;
     leaves.alphaCutoff=.35f;
-    auto image=canopyAtlas();
+    CanopyRelief relief;
+    auto image=canopyAtlas(a.textureSourceLimit>=1024?&relief:nullptr);
     leaves.albedoTexture=a.uploadToRenderer([&](auto& renderer) {
         return stageSurfaceMap(renderer,std::move(image),SurfaceMapChannel::Cutout,128,leaves.alphaCutoff);
     });
     a.art.preparedTextures.push_back(leaves.albedoTexture);
+    if (!relief.normals.rgba.empty()) {
+        const int edge=relief.normals.width;
+        auto mips=prepareSurfaceRelief(std::move(relief.normals),std::move(relief.orm));
+        leaves.normalTexture=a.uploadToRenderer([&](auto& renderer) {
+            return renderer.stageTextureMips(edge,edge,std::move(mips.normal),false,gfx::TextureBlocks::BC5Normal,128);
+        });
+        a.art.preparedTextures.push_back(leaves.normalTexture);
+        leaves.ormTexture=a.uploadToRenderer([&](auto& renderer) {
+            return renderer.stageTextureMips(edge,edge,std::move(mips.orm),false,false,128);
+        });
+        a.art.preparedTextures.push_back(leaves.ormTexture);
+        leaves.normalScale=.67f;
+        leaves.roughness=.93f;
+    }
     leaves.doubleSided=true;
-    leaves.diffuseWrap=.29f;
-    leaves.subsurface=.061f;
-    leaves.subsurfaceRadius=.012f;
+    leaves.diffuseWrap=.23f;
+    leaves.subsurface=.13f;
+    leaves.subsurfaceRadius=.016f;
     leaves.subsurfaceColor={.37f,.59f,.18f,1};
     leaves.thinTransmission=.125f;
     leaves.sheen=.024f;
@@ -258,7 +277,12 @@ void districtFinishes(Art& a,const std::filesystem::path& root) {
         a.material(slot,{.86f,.91f,.80f,1},.87f,false);
         auto& plant=a.finish[slot];
         plant.doubleSided=true;
-        plant.diffuseWrap=.26f;
+        const bool petals=slot==FlowerPetals;
+        plant.diffuseWrap=petals?.23f:.20f;
+        plant.subsurface=petals?.23f:.13f;
+        plant.subsurfaceRadius=petals?.016f:.008f;
+        plant.subsurfaceColor=petals?Color{.97f,.88f,.76f,1}:Color{.55f,.72f,.28f,1};
+        plant.thinTransmission=petals?.13f:.085f;
         plant.sheen=.087f;
         plant.windStrength=.037f;
         plant.temporalReactive=true;

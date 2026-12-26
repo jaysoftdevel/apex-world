@@ -53,7 +53,10 @@ MixSample materialSample(PavingMix mix,float u,float v,float grit,float footprin
         // patches. Reuse the slow binder field for all three maps, so
         // the roughness, exposed mineral colour and drainage coincide.
         const auto ballast=crushedStone(u+.409f,v+.263f,107,37819u);
-        const float bed=tileNoise(u,v,8,11,41017u);
+        // Warp the binder distribution at a slower, periodic scale. The
+        // aggregate itself stays fixed, so its physical size is unchanged.
+        const float weather=tileNoise(u,v,3,4,16273u)-.5f;
+        const float bed=tileNoise(u+.072f*weather,v-.046f*weather,8,11,41017u);
         const float quarry=smooth((bed+.36f*cluster-.31f)*1.78f);
         const float coarse=ballast.cover*quarry*(.81f+.25f*fines);
         const float chip=mineral.cover*(.90f+.14f*fines+.12f*cluster)*(1.f-coarse);
@@ -148,15 +151,40 @@ PavingMaps makePavingMaps(PavingMix mix,int edge,const std::function<void()>& he
     const float metres=mix==PavingMix::Asphalt?aggregateMetres:3.54f;
     const float scale=.5f/((flags?CityPaving::tileAlong:metres)*step);
     const float crossScale=.5f/((flags?CityPaving::tileAcross:metres)*step);
-    const auto at=[&](int x,int y) { return height[std::size_t((y+edge)%edge)*edge+(x+edge)%edge]; };
-    for (int y=0;y<edge;++y) for (int x=0;x<edge;++x) {
-        const float dx=(at(x-1,y)-at(x+1,y))*scale,dy=(at(x,y-1)-at(x,y+1))*crossScale;
-        const V3 n=rf::normalized(V3{dx,dy,1.f});
-        auto* p=maps.normal.rgba.data()+4*(std::size_t(y)*edge+x);
-        p[0]=surfaceByte(.5f+.5f*n.x);
-        p[1]=surfaceByte(.5f+.5f*n.y);
-        p[2]=surfaceByte(.5f+.5f*n.z);
-        p[3]=255;
+    const auto mask=unsigned(edge-1);
+    const auto at=[&](int x,int y) {
+        return height[std::size_t(unsigned(y)&mask)*edge+(unsigned(x)&mask)];
+    };
+    for (int y=0;y<edge;++y) {
+        if (heartbeat && y%128==0) heartbeat();
+        for (int x=0;x<edge;++x) {
+            const auto i=std::size_t(y)*edge+x;
+            const float l=at(x-1,y),r=at(x+1,y),t=at(x,y-1),b=at(x,y+1);
+            const float nw=at(x-1,y-1),ne=at(x+1,y-1),sw=at(x-1,y+1),se=at(x+1,y+1);
+            // Scharr slopes, independently scaled for rectangular paving slabs.
+            const float dx=(10.f*(l-r)+3.f*(nw-ne+sw-se))*(scale/16.f);
+            const float dy=(10.f*(t-b)+3.f*(nw-sw+ne-se))*(crossScale/16.f);
+            const V3 n=rf::normalized(V3{dx,dy,1.f});
+            auto* p=maps.normal.rgba.data()+4*i;
+            p[0]=surfaceByte(.5f+.5f*n.x);
+            p[1]=surfaceByte(.5f+.5f*n.y);
+            p[2]=surfaceByte(.5f+.5f*n.z);
+            p[3]=255;
+
+            // Opposing slopes cancel on a plane. Sample both the immediate
+            // pore and its wider lip. Use metres per texel so unresolved
+            // aggregate contributes less occlusion at lower preset limits.
+            const float center=2.f*height[i];
+            const float nearSlope=(l+r-center)*scale+(t+b-center)*crossScale;
+            const float farSlope=((at(x-3,y)+at(x+3,y)-center)*scale+
+                                  (at(x,y-3)+at(x,y+3)-center)*crossScale)/3.f;
+            const float relief=std::clamp(.65f*nearSlope+.35f*farSlope,-1.f,1.f);
+            auto* orm=maps.orm.rgba.data()+4*i;
+            const float cavity=std::max(0.f,relief);
+            orm[0]=surfaceByte((float(orm[0])/255.f)*(1.f-.21f*cavity));
+            orm[1]=surfaceByte(float(orm[1])/255.f+.072f*relief);
+            orm[3]=surfaceByte(float(orm[3])/255.f+.12f*relief);
+        }
     }
     return maps;
 }

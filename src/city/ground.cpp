@@ -101,6 +101,10 @@ float CityLayout::streetElevation(const CityStreet& street,float along,float off
             crossfall=std::clamp(offset,-street.halfWidth-3.f,street.halfWidth+3.f)*banking;
         }
     }
+    // Depress the widened Southhaven crossing 16 cm under the surveyed
+    // M6 deck. Both ramp junctions retain their original height and grade.
+    if (street.junctions[0]==1595u && street.junctions[1]==1596u && street.kind==StreetKind::Avenue)
+        crossfall-=.16f*arch*arch*fade;
     return rf::mix(first.position.y,last.position.y,grade)+
         fade*.058f*(1.f-u*u)+verge+crossfall+
         (street.kind==StreetKind::Bridge?.58f*arch*arch*fade:0.f);

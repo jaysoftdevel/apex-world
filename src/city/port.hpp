@@ -1,10 +1,24 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <iterator>
 #include <cmath>
 
 namespace relay::port {
+
+// The main freight route crosses older local streets at an angle.
+// Match both adjacent survey nodes, in either travel direction.
+inline constexpr std::array freightRoute{1583u,1580u,1579u,1588u,1707u,1054u,1055u,1859u,1622u,1595u,1596u};
+inline bool freightThrough(unsigned junction,const auto& in,const auto& out) {
+    const auto a=in[in[0]==junction],b=out[out[0]==junction];
+    for (unsigned i=1;i+1<freightRoute.size();++i) {
+        if (freightRoute[i]!=junction || junction==1579u || junction==1595u) continue;
+        const auto l=freightRoute[i-1],r=freightRoute[i+1];
+        return (a==l && b==r) || (a==r && b==l);
+    }
+    return false;
+}
 
 // West is +X and south is -Z. Each row describes a straight shoreline
 // between two latitudes. Jumps between rows are the ends of the piers.

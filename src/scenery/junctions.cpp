@@ -87,7 +87,7 @@ void ringArrow(Art& art,const Vertex& vertex,float angle,float radius) {
 } // namespace
 
 void roundaboutGarden(Art& art,const CityLayout& city,const IslandPlants& plants,V3 center,float radius,unsigned seed) {
-    const unsigned blocks=std::max(32u,8u*unsigned(std::ceil(radius*1.25f)));
+    const unsigned blocks=std::max(64u,16u*unsigned(std::ceil(radius*1.25f)));
     const float apron=std::clamp(radius*.22f,.62f,.96f);
     const float repeats=std::round(2.f*rf::pi*(radius+apron*.5f)/(apron*2.6f));
     const auto ground=[&](V3 p,float height) {

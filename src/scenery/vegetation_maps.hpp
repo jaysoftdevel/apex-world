@@ -4,11 +4,42 @@
 
 namespace relay::scenery {
 
+// Only the fine canopy needs relief. One normal per 2x2 colour texels
+// keeps the shared atlas compact. Neutral gutters avoid black edge halos.
+struct CanopyRelief {
+    jsd::Image normals,orm;
+    void init(int size) {
+        const auto count=std::size_t(size)*size;
+        normals={size,size,4,std::vector<unsigned char>(count*4u,255)};
+        orm={size,size,4,std::vector<unsigned char>(count*4u,255)};
+        for (std::size_t i=0;i<count*4u;i+=4) {
+            normals.rgba[i]=normals.rgba[i+1]=128;
+            orm.rgba[i+1]=216;
+            orm.rgba[i+2]=0;
+        }
+    }
+
+    void mark(int x,int y,V3 axis,float t,float side,bool leaf) {
+        const auto i=(std::size_t(y/2)*normals.width+x/2)*4;
+        // The fold follows the midrib of each leaf, independent of tint.
+        // Taper the cross slope near the tip and base. Stems are rounder.
+        const float across=leaf?(.23f*side+.12f*rf::clamp(side*4.f,-1.f,1.f))*(4.f*t*(1.f-t)):.47f*side;
+        const float along=leaf?.28f*(t-.5f):0.f;
+        const V3 n=rf::normalized(V3{axis.x*along-axis.y*across,axis.y*along+axis.x*across,1.f});
+        normals.rgba[i]=surfaceByte(.5f+.5f*n.x);
+        normals.rgba[i+1]=surfaceByte(.5f+.5f*n.y);
+        normals.rgba[i+2]=surfaceByte(.5f+.5f*n.z);
+        orm.rgba[i]=surfaceByte(.85f+.15f*t);
+        orm.rgba[i+1]=surfaceByte(leaf?.90f-.15f*t+.07f*std::abs(side):.98f);
+    }
+};
+
 // Each quadrant holds one spray, with a transparent gutter for the mip chain.
 // Work in atlas texels. The cutout mip builder filters the colour with alpha
 // weights and preserves the area covered by the leaves at a distance.
 class FoliageAtlas {
     jsd::Image image_;
+    CanopyRelief* relief_{};
     int edge_,x0_{},y0_{};
     unsigned state_{};
     float pick(float lo,float hi) { return rf::mix(lo,hi,random01(++state_)); }
@@ -43,6 +74,8 @@ class FoliageAtlas {
                 pixel[1]=channel(rgb.y);
                 pixel[2]=channel(rgb.z);
                 pixel[3]=255;
+                if (relief_ && (x&1) && (y&1))
+                    relief_->mark(x+x0_,y+y0_,axis,t,offset/width,leaf);
             }
         }
     }
@@ -117,7 +150,14 @@ class FoliageAtlas {
         image_={size,size,4,std::vector<unsigned char>(std::size_t(size)*size*4u)};
     }
 public:
-    static jsd::Image generate(bool grass) { return FoliageAtlas(grass?1024:2048).bake(grass); }
+    static jsd::Image generate(bool grass,CanopyRelief* relief=nullptr) {
+        FoliageAtlas atlas(grass?1024:2048);
+        if (relief) {
+            relief->init(atlas.edge_);
+            atlas.relief_=relief;
+        }
+        return atlas.bake(grass);
+    }
 private:
     jsd::Image bake(bool grass) {
         for (unsigned i=0;i<4;++i) {
@@ -130,6 +170,6 @@ private:
     }
 };
 
-inline jsd::Image canopyAtlas() { return FoliageAtlas::generate(false); }
+inline jsd::Image canopyAtlas(CanopyRelief* relief=nullptr) { return FoliageAtlas::generate(false,relief); }
 inline jsd::Image meadowAtlas() { return FoliageAtlas::generate(true); }
 }

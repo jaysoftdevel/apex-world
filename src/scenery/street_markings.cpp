@@ -86,7 +86,7 @@ void paintStreetStrip(Art& art,const CityLayout& city,const CityStreet& street,u
             split(split,middle,b,inside,last,remaining-1u);
         }
     };
-    const unsigned pieces=unsigned(std::ceil((end-begin)/(street.curved()?.88f:1.55f)));
+    const unsigned pieces=unsigned(std::ceil((end-begin)/(street.curved()?.36f:1.55f)));
     float a=begin;
     bool first=fits(a);
     for (unsigned i=1;i<=pieces;++i) {
@@ -253,9 +253,9 @@ void airportForkMarkings(Art& art,const CityLayout& city,unsigned junction) {
                 result.y=art.pavingGrid.elevation(city,result)+paintLift;
                 return roadPaintVertex(result,up,ink,.26f);
             };
-            for (unsigned i=0;i<36u;++i) {
-                if (through && (i/3u)%2u) continue;
-                const float u=float(i)/36.f,v=float(i+1u)/36.f;
+            for (unsigned i=0;i<72u;++i) {
+                if (through && (i/6u)%2u) continue;
+                const float u=float(i)/72.f,v=float(i+1u)/72.f;
                 art.bucket[RoadPaint].smoothQuad(vertex(-1.f,u),vertex(-1.f,v),vertex(1.f,v),vertex(1.f,u));
             }
         }
@@ -295,7 +295,7 @@ void throughJunctionMarkings(Art& art,const CityLayout& city,unsigned junction) 
             return point;
         };
         const auto fill=[&](float start,float end) {
-            const unsigned steps=std::max(1u,unsigned(std::ceil((end-start)*run/.82f)));
+            const unsigned steps=std::max(1u,unsigned(std::ceil((end-start)*run/.34f)));
             const auto vertex=[&](float side,float t) {
                 return roadPaintVertex(edge(side,t),up,lineA.color,lineA.dashed?.45f:.26f);
             };

@@ -259,25 +259,42 @@ void bowl(Art& a) {
         const auto cap=ring(i,143.00f,130.00f,49.5f+lift),end=ring(j,143.00f,130.00f,49.5f+endLift);
         const auto rim=ring(i,75,60,54.7f+lift*.26f),rimEnd=ring(j,75,60,54.7f+endLift*.26f);
         const auto peak=ring(i+.5f,109.00f,95.00f,54.2f+.31f*(lift+endLift));
-        for (auto [l,r]:std::array{std::pair{cap,end},std::pair{end,rimEnd},std::pair{rimEnd,rim},std::pair{rim,cap}}) {
+        // A shared curved edge for the roof skins, fascia and luminous
+        // band avoids separate bright beads when a bay spans a few pixels.
+        const auto panelFace=[&](V3 l,V3 r) {
             a.bucket[CanopyFabric].triangle(l,r,peak,b%2?pearl:ice,up);
-            a.beam(AnodizedTrim,l+up*.055f,peak+up*.055f,.14f,.16f,pearl);
             a.bucket[PressedSteel].triangle(r,l,peak,steel,up*-1.f);
+        };
+        auto outer=cap,inner=rim;
+        for (unsigned segment=1;segment<=4;++segment) {
+            const float angle=i+float(segment)*.25f;
+            const float wave=3.6f*std::cos(angle*tau*4.f/bays);
+            const auto nextOuter=segment==4?end:ring(angle,143,130,49.5f+wave);
+            const auto nextInner=segment==4?rimEnd:ring(angle,75,60,54.7f+wave*.26f);
+            panelFace(outer,nextOuter);
+            panelFace(nextInner,inner);
+            a.art.rainCover.addQuad(outer,nextOuter,nextInner,inner);
+            a.beam(AnodizedTrim,outer,nextOuter,.95f,1.45f,ink);
+            a.beam(strip,outer+up*.48f,nextOuter+up*.48f,1.16f,.72f,accent);
+            a.beam(NeutralDiffuser,inner,nextInner,.78f,.76f,pearl);
+            outer=nextOuter;
+            inner=nextInner;
         }
-        a.art.rainCover.addQuad(cap,end,rimEnd,rim);
+        panelFace(end,rimEnd);
+        panelFace(rim,cap);
+        for (auto l:std::array{cap,end,rimEnd,rim})
+            a.beam(AnodizedTrim,l+up*.055f,peak+up*.055f,.14f,.16f,pearl);
         a.beam(BridgeSteel,cap,rim,.52f,.81f,pearl);
-        a.beam(AnodizedTrim,cap,end,.95f,1.45f,ink);
-        a.beam(strip,cap+up*.48f,end+up*.48f,1.12f,.47f,accent);
         // Recessed soffit fins and individually spaced segments below the
         // continuous roof light trace each wave around the stadium.
         const auto out=n*.55f;
         for (int k=0;k<4;++k) {
-            const V3 edge=rf::mix(cap,end,(float(k)+.5f)*.25f)+out;
+            const float angle=i+(float(k)+.5f)*.25f;
+            const V3 edge=ring(angle,143,130,49.5f+3.6f*std::cos(angle*tau*4.f/bays))+out;
             const auto toe=edge-n*.59f-up*(1.46f+.26f*float((b+k)%3));
             a.beam(AnodizedTrim,edge, toe,.29f,.22f,steel);
             a.beam(strip,edge+out*.24f-up*.42f,toe+out*.24f,.15f,.14f,pearl);
         }
-        a.beam(NeutralDiffuser,rim,rimEnd,.74f,.66f,pearl);
         a.beam(BridgeSteel,ring(i,stadium::shellX,stadium::shellZ,42),rim,.41f,.45f,steel);
         a.beam(BridgeSteel,ring(i,stadium::shellX,stadium::shellZ,43.2f),cap,.46f,.47f,pearl);
         if (b%5==0) {

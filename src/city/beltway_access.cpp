@@ -59,6 +59,25 @@ void CityLayout::formPortDistrict() {
         s.side={-s.direction.z,0,s.direction.x};
         s.bend(0.f,0.f,0.f,0.f);
     }
+    // Widen the existing sections in place before rebuilding the spatial
+    // index. Keep their published IDs, including the East Boundary crossing.
+    constexpr auto& freightNodes=port::freightRoute;
+    for (unsigned i=1;i<freightNodes.size();++i) {
+        const auto a=freightNodes[i-1],b=freightNodes[i];
+        for (auto id:junctions_[a].streets) {
+            auto& s=streets_[id];
+            if (s.junctions[0]!=b && s.junctions[1]!=b) continue;
+            s.kind=StreetKind::Avenue;
+            s.halfWidth=11.f;
+            s.sidewalk=2.4f;
+            s.plannedNeighborhood=true;
+            for (auto node:s.junctions) {
+                auto& junction=junctions_[node];
+                junction.radius=std::max(junction.radius,s.halfWidth+1.65f);
+                junction.sidewalk=std::max(junction.sidewalk,s.sidewalk);
+            }
+        }
+    }
     for (auto& cell:cells_) {
         cell.roads.clear();
         cell.junctions.clear();
@@ -129,7 +148,12 @@ void CityLayout::addHighlandRoads() {
         return id;
     };
     const auto link=[&](unsigned from,unsigned to,std::string_view name) {
-        indexStreet(addStreet(from,to,name,StreetKind::Local,7.15f,1.8f,0,true,true));
+        // Continue through the cargo terminal so heavy traffic can
+        // circulate without using a residential street to turn around.
+        const bool cargo=name=="Shipwright Lane" || (name=="Southhaven Quay" &&
+            junctions_[from].position.z<=-3475.f && junctions_[to].position.z>=-3800.f);
+        indexStreet(addStreet(from,to,name,cargo?StreetKind::Avenue:StreetKind::Local,
+            cargo?11.f:7.15f,cargo?2.4f:1.8f,0,true,true));
     };
     auto last=node(3780,-3060);
     link(1591u,last,"Breakwater Way");
@@ -147,7 +171,7 @@ void CityLayout::addHighlandRoads() {
         link(turn,back,name);
     };
     pier(-3245,4225,"North Cargo Pier");
-    link(1579u,promenade(-3475),"Customs Road");
+    indexStreet(addStreet(1579u,promenade(-3475),"Customs Road",StreetKind::Avenue,11.f,2.4f,0,true,true));
     pier(-3595,4170,"South Cargo Pier");
     link(1583u,promenade(-3800),"Shipwright Lane");
     const auto corner=promenade(-3898),mid=node(3550,-3898),east=node(3236,-3898);
@@ -180,6 +204,9 @@ void CityLayout::addHighlandRoads() {
         Slip{"Stadium North Exit",gate,{-1681.f,0,1718.f},14419.f,1.f,false,stadium::interchange},
         Slip{"M40 Stadium South",gate,{-1726.f,0,1658.f},14165.f,1.f,true,stadium::interchange}
     }) addBeltwaySlip(slip);
+    // Append the missing links after the published stadium accesses.
+    for (const auto& [from,to]:std::array{std::pair{1707u,1054u},std::pair{1859u,1622u}})
+        indexStreet(addStreet(from,to,"Southhaven Freight Parkway",StreetKind::Avenue,11.f,2.4f,0,true,true));
 }
 
 void CityLayout::addBeltwaySlip(const Slip& slip) {
