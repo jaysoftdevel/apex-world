@@ -2,6 +2,7 @@
 #include "city/port.hpp"
 #include "vegetation.hpp"
 #include "vegetation_maps.hpp"
+#include "grove_maps.hpp"
 #include "roads.hpp"
 #include "signs.hpp"
 #include "coastal_landscape.hpp"
@@ -582,6 +583,25 @@ bool tree(Art& a,V3 p,float height,float seed,bool fruit,SceneryLayer layer) {
     return true;
 }
 
+// Two intersecting, double-sided cutouts retain a silhouette from every
+// horizontal viewing angle. No per-tree draw, sort or camera-facing update.
+static void groveCards(MeshBuilder& cards,V3 root,float h,float spread,V3 lean,float phase,
+                       TreeSpecies species,Color leaf) {
+    const float u=.5f*float(unsigned(species)%2u),v=.5f*float(unsigned(species)/2u);
+    for (unsigned i=0;i<2;++i) {
+        const float turn=phase+float(i)*rf::pi*.5f;
+        const V3 right{std::cos(turn),0.f,std::sin(turn)};
+        const auto corner=[&](float side,float up) {
+            const auto point=root+right*(side*h*spread*1.50f)+lean*up+V3{0,h*(1.105f*up-.022f),0};
+            const auto normal=rf::normalized(right*(side*.46f)+V3{0,.56f,0});
+            auto tint=leaf;
+            tint.a=up*.89f;
+            return gfx::Vertex{point,normal,tint,u+(side<0.f?.001f:.499f),v+(.499f-.498f*up)};
+        };
+        cards.smoothQuad(corner(-1,0),corner(1,0),corner(1,1),corner(-1,1));
+    }
+}
+
 void highwayGroves(Art& art,const CityLayout& city,const Parcels& lots) {
     // Keep the entire branching silhouette and trunk resident. The close
     // mesh reuses those same branches and adds the younger outer growth.
@@ -604,8 +624,37 @@ void highwayGroves(Art& art,const CityLayout& city,const Parcels& lots) {
     };
     planHighwayGroves(city,lots,plant);
     planRidgeGroves(city,lots,plant);
+    gfx::Material wood;
+    auto impostor=art.finish[TreeSprays];
+    if (!groves.empty()) {
+        auto registerMap=[&](jsd::Image image,SurfaceMapChannel channel) {
+            const auto id=art.uploadToRenderer([&](auto& renderer) {
+                return stageSurfaceMap(renderer,std::move(image),channel,256,impostor.alphaCutoff);
+            });
+            art.art.preparedTextures.push_back(id);
+            return id;
+        };
+        auto trims=grove::barkTrims();
+        auto relief=grove::barkRelief(trims);
+        wood.albedoTexture=registerMap(std::move(trims),SurfaceMapChannel::Albedo);
+        wood.albedo={.84f,.84f,.84f,1};
+        wood.projection=gfx::TextureProjection::UV;
+        wood.roughness=.95f;
+        wood.normalTexture=registerMap(std::move(relief.normal),SurfaceMapChannel::Normal);
+        wood.ormTexture=registerMap(std::move(relief.orm),SurfaceMapChannel::Orm);
+        wood.normalScale=.70f;
+        wood.castLocalShadow=false;
+        impostor.albedoTexture=registerMap(grove::crownAtlas(),SurfaceMapChannel::Cutout);
+        impostor.virtualTexture={};
+        impostor.normalTexture={};
+        impostor.ormTexture={};
+        impostor.windStrength=.031f;
+        impostor.castLocalShadow=false;
+    }
+    const auto& bake=grove::sky();
+    int group=0;
     for (const auto& entry:groves) {
-        MeshBuilder bark,leaves,nearLeaves;
+        MeshBuilder bark,leaves,nearLeaves,cards;
         for (const auto& [p,h,seed]:entry.second) {
             const float habit=random01(seed+17u);
             const auto species=habit<.26f?TreeSpecies::Birch:habit<.41f?TreeSpecies::Willow:
@@ -621,6 +670,7 @@ void highwayGroves(Art& art,const CityLayout& city,const Parcels& lots) {
             const auto fork=p+up*join+lean*.33f;
             const auto leader=p+up*(open?.70f:.79f)+lean;
             const auto tint=colored({.67f,.60f,.51f,1},.74f+.22f*random01(seed+41u));
+            const auto stemFirst=bark.vertices.size();
             taperedWood(bark,std::array{p-V3{0,.68f,0},fork,leader},h*(narrow?.015f:.021f),.005f*h,5,tint);
             const float spread=narrow?.205f:open?.352f:.30f;
             const auto first=leaves.vertices.size(),nearFirst=nearLeaves.vertices.size();
@@ -647,33 +697,50 @@ void highwayGroves(Art& art,const CityLayout& city,const Parcels& lots) {
                         colored(color,1.05f+.13f*sign),1);
                 }
             }
+            groveCards(cards,p,h,spread,lean,phase,species,leaf);
+            for (auto& v:std::span(bark.vertices).subspan(stemFirst)) {
+                v.u=grove::trimU(unsigned(species),v.u);
+                v.v*=.42f;
+            }
             const auto core=std::span(leaves.vertices).subspan(first);
-            for (auto& vertex:core) vertex.c.a=treeWindWeight(vertex.p,p,h);
-            for (auto& vertex:std::span(nearLeaves.vertices).subspan(nearFirst)) vertex.c.a=treeWindWeight(vertex.p,p,h);
+            const auto finishLeaf=[&](auto& vertex) {
+                const auto local=(vertex.p-p)/h;
+                const float r=std::sqrt(local.x*local.x+local.z*local.z)/spread;
+                vertex.c=colored(vertex.c,bake.sample(r,local.y));
+                vertex.c.a=treeWindWeight(vertex.p,p,h);
+            };
+            for (auto& vertex:core) finishLeaf(vertex);
+            for (auto& vertex:std::span(nearLeaves.vertices).subspan(nearFirst)) finishLeaf(vertex);
             nearLeaves.vertices.insert(nearLeaves.vertices.end(),core.begin(),core.end());
         }
         const auto [low,high]=Art::limits(nearLeaves.vertices);
         const auto [base,top]=Art::limits(bark.vertices);
-        const V3 lo{std::min(base.x,low.x),std::min(base.y,low.y),std::min(base.z,low.z)};
-        const V3 hi{std::max(top.x,high.x),std::max(top.y,high.y),std::max(top.z,high.z)};
+        const auto [billLow,billHigh]=Art::limits(cards.vertices);
+        // Share the exact bounds, including room for wind displacement.
+        const V3 padding{.25f,.25f,.25f};
+        const auto lo=V3{std::min({base.x,low.x,billLow.x}),std::min({base.y,low.y,billLow.y}),
+                         std::min({base.z,low.z,billLow.z})}-padding;
+        const auto hi=V3{std::max({top.x,high.x,billHigh.x}),std::max({top.y,high.y,billHigh.y}),
+                         std::max({top.z,high.z,billHigh.z})}+padding;
         auto stems=gfx::indexTriangleSoup(bark.vertices),far=gfx::indexTriangleSoup(leaves.vertices),
-             close=gfx::indexTriangleSoup(nearLeaves.vertices);
+             close=gfx::indexTriangleSoup(nearLeaves.vertices),bill=gfx::indexTriangleSoup(cards.vertices);
         const auto handles=art.uploadToRenderer([&](auto& device) {
             return std::array{device.createIndexedMesh(stems.vertices,stems.indices),
                 device.createIndexedMesh(far.vertices,far.indices),
-                device.stageIndexedMesh(std::move(close.vertices),std::move(close.indices))};
+                device.stageIndexedMesh(std::move(close.vertices),std::move(close.indices)),
+                device.createIndexedMesh(bill.vertices,bill.indices)};
         });
-        auto wood=art.finish[PlaneBark];
-        wood.windStrength=0.f;
-        wood.windWeightFromAlpha=false;
         auto canopy=art.finish[TreeSprays];
-        wood.castLocalShadow=canopy.castLocalShadow=false;
-        // The woodland silhouettes on the hills continue beyond
-        // the nearer city tree line. Reuse the resident crown mesh.
+        canopy.castLocalShadow=false;
         const float groveReach=southern::inHills(lo.x,lo.z)?2130.f:1120.f;
-        art.art.batches.push_back({handles[0],wood,(lo+hi)*.5f,(hi-lo)*.5f,{},groveReach});
-        art.art.batches.push_back({handles[2],canopy,(lo+hi)*.5f,(hi-lo)*.5f,handles[1],groveReach,
+        auto& batches=art.art.batches;
+        batches.push_back({handles[0],wood,(lo+hi)*.5f,(hi-lo)*.5f,{},groveReach});
+        batches.back().groveBand=++group;
+        batches.push_back({handles[2],canopy,(lo+hi)*.5f,(hi-lo)*.5f,handles[1],groveReach,
             SceneryLayer::Main,ReflectiveSurface::None,165.f,false,true});
+        batches.back().groveBand=group;
+        batches.push_back({handles[3],impostor,(lo+hi)*.5f,(hi-lo)*.5f,{},groveReach});
+        batches.back().groveBand=-group;
     }
 
     planVergePatches(city,lots,[&](VergePatch patch){

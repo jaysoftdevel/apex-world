@@ -34,6 +34,7 @@ public:
         const int x0=std::max(0,int(std::ceil(rectangle.left))),x1=std::min(columns,int(std::floor(rectangle.right)));
         const int y0=std::max(0,int(std::ceil(rectangle.bottom))),y1=std::min(rows,int(std::floor(rectangle.top)));
         if (x1<=x0 || y1<=y0) return;
+        sealed_=false;
         const float turn=(corners[1].x-corners[0].x)*(corners[2].y-corners[1].y)-
                          (corners[1].y-corners[0].y)*(corners[2].x-corners[1].x);
         if (std::abs(turn)<.001f) return;
@@ -73,6 +74,20 @@ public:
         }
     }
 
+    // Build on the owner thread before the parallel visibility queries.
+    // The minimum includes zero for holes. A partial tile with a weak
+    // minimum must still be checked at cell resolution.
+    void seal() {
+        if (!active_ || sealed_) return;
+        for (int by=0;by<rows;by+=tile) for (int bx=0;bx<columns;bx+=tile) {
+            float depth=inverseDepth_[by*columns+bx];
+            for (int y=by;y<by+tile && depth>0.f;++y)
+                for (int x=bx;x<bx+tile;++x) depth=std::min(depth,inverseDepth_[y*columns+x]);
+            coarse_[(by/tile)*(columns/tile)+bx/tile]=depth;
+        }
+        sealed_=true;
+    }
+
     bool hides(const rf::VisibilityBounds& box) const {
         if (!active_) return false;
         const auto middle=project(box.center);
@@ -90,8 +105,18 @@ public:
         const int x0=std::max(0,int(std::floor(rectangle.left))),x1=std::min(columns-1,int(std::floor(rectangle.right)));
         const int y0=std::max(0,int(std::floor(rectangle.bottom))),y1=std::min(rows-1,int(std::floor(rectangle.top)));
         if (x1<x0 || y1<y0) return false;
-        for (int y=y0;y<=y1;++y) for (int x=x0;x<=x1;++x)
-            if (inverseDepth_[std::size_t(y)*columns+x]<=threshold) return false;
+        const auto covered=[&](int left,int bottom,int right,int top) {
+            for (int y=bottom;y<=top;++y) for (int x=left;x<=right;++x)
+                if (inverseDepth_[std::size_t(y)*columns+x]<=threshold) return false;
+            return true;
+        };
+        if (!sealed_ || (x1-x0+1)*(y1-y0+1)<tile*tile) return covered(x0,y0,x1,y1);
+        for (int by=y0/tile;by<=y1/tile;++by) for (int bx=x0/tile;bx<=x1/tile;++bx) {
+            if (coarse_[by*(columns/tile)+bx]>threshold) continue;
+            const int l=bx*tile,b=by*tile,r=l+tile-1,t=b+tile-1;
+            if (x0<=l && y0<=b && x1>=r && y1>=t) return false;
+            if (!covered(std::max(x0,l),std::max(y0,b),std::min(x1,r),std::min(y1,t))) return false;
+        }
         return true;
     }
 
@@ -102,7 +127,10 @@ private:
     struct Rectangle { float left,right,bottom,top,farDepth; };
     rf::Mat4 viewProjection_;
     std::array<float,columns*rows> inverseDepth_{};
-    bool active_{};
+    static constexpr int tile=8;
+    static_assert(columns%tile==0 && rows%tile==0);
+    std::array<float,(columns/tile)*(rows/tile)> coarse_{};
+    bool active_{},sealed_{};
 
     Point project(rf::V3 p) const {
         const auto& m=viewProjection_.m;

@@ -50,6 +50,7 @@ struct StaticBatch {
     bool motorwayPaint{};
     bool roadMarking{};
     unsigned roofLighting=~0u;
+    int groveBand{}; // shared clump ID: positive for geometry, negative for the crossed cards
 };
 // One entry per illuminated edge, independent of building detail and streaming.
 // The same midpoint samples are used for every frame and every camera.

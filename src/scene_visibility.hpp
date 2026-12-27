@@ -39,6 +39,30 @@ public:
         }
     }
 
+    // A child cannot cross a plane its parent is fully inside. Appended
+    // chunks have independent roots and must start with all six planes.
+    template <class Visit>
+    void queryFrustum(const rf::CullingFrustum& frustum,rf::V3 eye,float range,Visit visit) const {
+        if (range<=0.f) return;
+        const float reach=range*range;
+        const auto walk=[&](auto&& recurse,unsigned index,int mask)->void {
+            const auto& node=nodes_[index];
+            if (node.bounds.distanceSquared(eye)>reach) return;
+            if (mask) mask=frustum.clip(node.bounds,mask);
+            if (mask==rf::CullingFrustum::outside) return;
+            for (unsigned child=index+1;child<node.next;child=nodes_[child].next)
+                recurse(recurse,child,mask);
+            for (unsigned i=node.begin;i<node.end;++i) {
+                const auto& item=items_[i];
+                if (item.bounds.distanceSquared(eye)<=reach &&
+                    (!mask || frustum.clip(item.bounds,mask)!=rf::CullingFrustum::outside))
+                    visit(item.id,item.bounds);
+            }
+        };
+        for (unsigned root=0;root<nodes_.size();root=nodes_[root].next)
+            walk(walk,root,rf::CullingFrustum::allPlanes);
+    }
+
 private:
     struct Item {
         rf::VisibilityBounds bounds;

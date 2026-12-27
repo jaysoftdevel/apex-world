@@ -2,6 +2,7 @@
 
 #include "art.hpp"
 #include "building_design.hpp"
+#include "parcel_light.hpp"
 
 namespace relay::scenery {
 
@@ -70,10 +71,19 @@ void placeParcel(Art& a,const Parcel& plot,SceneryLayer layer,const auto& build,
     std::array<std::size_t,Count> begin{};
     for (unsigned slot=0;slot<Count;++slot) begin[slot]=a.bucket[slot].vertices.size();
     build();
+    const bool architecture=layer==SceneryLayer::Buildings || layer==SceneryLayer::ArchitectureDetail;
+    const auto walls=std::span<const OpaqueFacade>(a.art.opaqueFacades).subspan(firstFacade);
+    const ParcelLight daylight(architecture?walls:std::span<const OpaqueFacade>{});
     for (unsigned slot=0;slot<Count;++slot) {
         auto& vertices=a.bucket[slot].vertices;
+        if (vertices.size()<=begin[slot]) continue;
+        // Never bake window masks, signs, paint, glazing or light emitters.
+        const bool matte=architecture && (slot==Cement || slot==Brick || slot==Stone || slot==Stucco ||
+            slot==Timber || slot==Siding || slot==Roof || slot==RoofTile || slot==CorrugatedMetal ||
+            (slot>=RedBrick && slot<=BattenCladding) || slot==TerracottaRoof || slot==GravelRoof);
         for (std::size_t j=begin[slot];j<vertices.size();++j) {
             auto& vertex=vertices[j];
+            if (matte) vertex.c=daylight.shade(vertex.c,vertex.p,vertex.n);
             vertex.p=plot.center+rf::rotate(vertex.p,yaw);
             vertex.n=rf::rotate(vertex.n,yaw);
         }
