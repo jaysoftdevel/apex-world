@@ -63,6 +63,7 @@ struct CityStreet {
     int oneWay{};
     signed char northstarDirection{}; // Signed route to the circuit along a two-way street.
 
+    unsigned char tunnel{}; // One-based index into tunnels::routes, zero for open roads.
     V3 at(float distance,float offset=0.f) const;
     V3 tangent(float distance) const;
     V3 lateral(float distance) const;

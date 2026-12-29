@@ -329,22 +329,73 @@ struct CityBuild::Impl {
 
     void warm(V3 center,float radius,const LoadingProgress& loading) {
         plan.invalidate();
-        while (!prepared.empty()) publishPrepared(prepared.begin());
-        while (readyTerrain || !preparingTerrain.empty()) {
-            if (!readyTerrain) {
-                readyTerrain.emplace(TerrainUpload{preparingTerrain.front().get(),0u,{}});
-                preparingTerrain.pop_front();
-            }
-            uploadTerrainStep();
-        }
+        // Cold city construction is already on CityPreload's worker. During
+        // a live district change the owner must still pump the camera and
+        // input between terrain, indexing and upload jobs.
+        const bool interactive=loading && !art.renderDispatch;
+        using Clock=std::chrono::steady_clock;
+        auto nextFrame=Clock::now();
         std::size_t total=0, finished=0;
+        const auto pump=[&] {
+            if (!interactive || Clock::now()<nextFrame) return;
+            loading("Loading district",total?float(finished)/float(total):0.f);
+            nextFrame=Clock::now()+std::chrono::milliseconds(1);
+        };
+        const auto wait=[&](auto& future) {
+            if (interactive)
+                while (future.wait_for(std::chrono::milliseconds(1))==std::future_status::timeout) pump();
+        };
+        const auto publish=[&] {
+            wait(prepared.front());
+            publishPrepared(prepared.begin());
+            pump();
+        };
+        const auto terrain=[&] {
+            while (readyTerrain || !preparingTerrain.empty()) {
+                if (!readyTerrain) {
+                    wait(preparingTerrain.front());
+                    readyTerrain.emplace(TerrainUpload{preparingTerrain.front().get(),0u,{}});
+                    preparingTerrain.pop_front();
+                }
+                uploadTerrainStep();
+                pump();
+            }
+        };
+        while (!prepared.empty()) publish();
+        terrain();
         if (loading) {
             for (auto cluster=deferred.cells.begin();cluster!=deferred.cells.end();++cluster)
                 if (cluster==active || CityVisuals::distance(cluster->first,center)<=radius) ++total;
             loading("Loading district",total?0.f:1.f);
         }
         const auto load=[&](Cluster cluster) {
-            finish(cluster);
+            if (!interactive) finish(cluster);
+            else {
+                // Keep all ownership in the live streaming queues, so Esc
+                // leaves a resumable cell even halfway through a transfer.
+                active=cluster;
+                auto& cell=cluster->second;
+                while (!cell.terrain.empty()) {
+                    preparingTerrain.push_back(workers().submit(std::move(cell.terrain.front())));
+                    cell.terrain.pop_front();
+                    if (preparingTerrain.size()>=preparationThreads) terrain();
+                }
+                terrain();
+                while (!cell.jobs.empty()) {
+                    cell.jobs.front()();
+                    cell.jobs.pop_front();
+                    pump();
+                }
+                art.finishPalms();
+                while (!art.clusters.empty()) {
+                    if (prepared.size()>=6u) publish();
+                    stageCluster();
+                    pump();
+                }
+                while (!prepared.empty()) publish();
+                active=deferred.cells.end();
+                deferred.cells.erase(cluster);
+            }
             if (loading) loading("Loading district",float(++finished)/float(total));
         };
         if (active!=deferred.cells.end()) load(active);

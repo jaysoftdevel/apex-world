@@ -1,3 +1,4 @@
+#include "city/tunnels.hpp"
 #include "city/stadium.hpp"
 #include "northstar.hpp"
 #include <iterator>
@@ -105,7 +106,8 @@ float CityLayout::streetElevation(const CityStreet& street,float along,float off
     // M6 deck. Both ramp junctions retain their original height and grade.
     if (street.junctions[0]==1595u && street.junctions[1]==1596u && street.kind==StreetKind::Avenue)
         crossfall-=.16f*arch*arch*fade;
-    return rf::mix(first.position.y,last.position.y,grade)+
+    const float base=rf::mix(first.position.y,last.position.y,grade);
+    return (street.tunnel?tunnels::floor(street,along,base):base)+
         fade*.058f*(1.f-u*u)+verge+crossfall+
         (street.kind==StreetKind::Bridge?.58f*arch*arch*fade:0.f);
 }

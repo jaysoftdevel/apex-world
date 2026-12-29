@@ -30,7 +30,11 @@ unsigned motorwaySpeedLimitKph(const HighwaySection& road) {
 }
 
 unsigned streetApproachPriority(const CityStreet& road) {
-    if (road.circleRadius>0.f) return 4u;
-    return road.rampDirection?0u:road.lanesPerDirection();
+    // A broad two-way collector is still a main road even with a
+    // single marked lane each way. Local access and slip roads yield.
+    if (road.circleRadius>0.f) return 5u;
+    if (road.rampDirection) return 0u;
+    if (road.lanesPerDirection()>1u) return 1u+road.lanesPerDirection();
+    return road.halfWidth>=6.1f || road.tunnel?2u:1u;
 }
 }

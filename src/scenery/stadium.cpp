@@ -1,4 +1,5 @@
 #include "art.hpp"
+#include "city/tunnels.hpp"
 #include "city/stadium.hpp"
 #include "mesh_lettering.hpp"
 #include <array>
@@ -472,7 +473,15 @@ void parkingGate(Art& a,V3 foot,V3 arrival,std::string_view name,Color band) {
 }
 
 void parking(Art& a,const CityLayout& city) {
+    const auto& route=tunnels::routes[0];
+    const auto& tunnelRoad=city.streetBetween(route.from,route.to);
+    const auto inCut=[&](V3 p,float margin) {
+        const auto [t,side]=tunnelRoad.project(p);
+        return std::abs(side)<tunnelRoad.halfWidth+8.f+margin &&
+            std::min(t,tunnelRoad.length-t)<route.portal+margin;
+    };
     const auto mark=[&](V3 p,float w,float d,Color c) {
+        if (inCut(p,.5f*std::hypot(w,d))) return;
         const auto u=east*(w*.5f),v=north*(d*.5f);
         p.y+=.043f;
         a.bucket[RoadPaint].quad(p-u-v,p-u+v,p+u+v,p+u-v,c,up);
@@ -480,12 +489,12 @@ void parking(Art& a,const CityLayout& city) {
     const auto row=[&](V3 start,int spaces) {
         if (spaces<=0) return;
         constexpr float pitch=2.65f;
-        const float span=spaces*pitch;
-        mark(start+east*(span*.5f),span,.13f,pearl);
+        for (int bay=0;bay<spaces;++bay)
+            mark(start+east*((float(bay)+.5f)*pitch),pitch,.13f,pearl);
         for (int i=0;i<=spaces;++i) {
             const auto corner=start+east*(pitch*float(i));
             mark(corner,.108f,10.48f,pearl);
-            if (i==spaces) continue;
+            if (i==spaces || inCut(corner+east*(pitch*.5f),6.f)) continue;
             for (float dir:{-1.f,1.f}) {
                 const auto serial=++a.art.stadiumParkingSpaces;
                 const auto seed=(serial*2654435761u)^(serial<<15u);
@@ -497,6 +506,7 @@ void parking(Art& a,const CityLayout& city) {
         }
     };
     const auto lamp=[&](V3 pos,V3 approach,std::string_view zone,Color band) {
+        if (inCut(pos,2.5f)) return;
         const auto top=pos+up*12.f;
         a.cube(BoardConcrete,pos+up*.54f,{.93f,1.08f,.93f},steel);
         a.cube(BridgeSteel,pos+up*6.f,{.23f,12,.23f},ink);

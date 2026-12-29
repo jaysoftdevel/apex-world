@@ -1,3 +1,4 @@
+#include "city/tunnels.hpp"
 #include <iterator>
 #include <string>
 #include "city_layout.hpp"
@@ -313,6 +314,16 @@ CityLayout::CityLayout() : cells_(columns*rows) {
     // Append commercial lots without moving any previously published driveways.
     placeRegionalServices(true);
     placeDestinations(true);
+    // Append after the survey to preserve every existing street ID. The
+    // south portal feeds the existing split M40 entry and exit interchange.
+    const auto& stadiumPass=tunnels::routes[0];
+    const auto stadiumLink=addStreet(stadiumPass.from,stadiumPass.to,"Stadium Tunnel",
+        StreetKind::Local,6.1f,1.35f,0,true,true);
+    // Keep the central pitch foundation and the two ramp approaches
+    // undisturbed. Bow gently under the eastern half of the stadium.
+    streets_[stadiumLink].bend(stadiumPass.portal,stadiumPass.portal,23.f,0.f);
+    indexStreet(stadiumLink);
+    for (auto& s:streets_) s.tunnel=static_cast<unsigned char>(tunnels::survey(s));
     // Grade after the procedural survey so steeper land cannot delete a
     // residential connection, move a service or renumber roads in old saves.
     for (auto& node:junctions_) {

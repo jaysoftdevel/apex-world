@@ -1,5 +1,7 @@
+#include "city/tunnels.hpp"
 #include "city/stadium.hpp"
 #include "roads.hpp"
+#include "tunnel_art.hpp"
 #include "northstar.hpp"
 #include "street_optics.hpp"
 #include "road_surface.hpp"
@@ -116,6 +118,7 @@ void quaysideRail(Art& a,V3 p,V3 r,V3 inward,V3 forward,float yaw,unsigned span)
 } // namespace
 
 void streetLamps(Art& art,const CityLayout& city,const CityStreet& street,unsigned id,const StreetLampMeshes& lamps) {
+    if (street.tunnel) return;
     if (street.name==northstar::gateName) return; // Checkpoint canopy and lot poles light this approach.
     const float width=street.halfWidth;
     const bool orchard=street.kind==StreetKind::Orchard;
@@ -238,6 +241,7 @@ void streetMesh(Art& art,const CityLayout& city,const CityStreet& street,unsigne
         return p;
     };
     streetLaneMarkings(art,city,street,id);
+    if (street.tunnel) { tunnelArt(art,city,street); return; }
     if (street.kind==StreetKind::Drag) return;
     const bool broad=street.kind==StreetKind::Avenue || street.kind==StreetKind::Bridge;
     const auto middle=street.at(street.length*.5f);

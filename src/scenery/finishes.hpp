@@ -83,7 +83,7 @@ enum Finish { Shoulder, Ground, White, Vermilion, Accent, Charcoal, Steel, Cemen
               SecondFacade, LastSecondFacade=SecondFacade+119,
               SecondRoom, LastSecondRoom=SecondRoom+35,
               SecondDarkRoom, LastSecondDarkRoom=SecondDarkRoom+35,
-              LetterWhite, LetterCharcoal, LetterCastIron, LetterAmber, LetterWarm, LetterNeutral,
+              TunnelLed, LetterWhite, LetterCharcoal, LetterCastIron, LetterAmber, LetterWarm, LetterNeutral,
               LetterFuel, LetterSignWhite, LetterSignBlack, LetterSignYellow, LetterBacklitSign,
               LetterMint, LetterRose, LetterCobalt, LetterHoney, Count };
 inline constexpr std::array letterInks{White,Charcoal,CastIron,AmberLamp,WarmDiffuser,NeutralDiffuser,

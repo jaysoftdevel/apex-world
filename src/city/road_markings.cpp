@@ -238,7 +238,7 @@ std::vector<std::array<ApproachMarkings,2>> buildApproachMarkings(const CityLayo
         // unsigned. Reserve the best through alignment and mark the side arm.
         unsigned sideArm=~0u;
         if (!complete && !node.islandRadius && node.streets.size()==3u && entries.size()==3u &&
-            priority>0u && priority<4u && std::ranges::all_of(node.streets,[&](unsigned id) {
+            priority>0u && priority<5u && std::ranges::all_of(node.streets,[&](unsigned id) {
                 return streetApproachPriority(city.streets()[id])==priority;
             })) {
             float best=1.f,sharpest=-1.f;

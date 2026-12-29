@@ -298,6 +298,8 @@ Art::Art(gfx::Renderer& g,Color highlight) : renderer_(g),accent(highlight) {
     finish[WarmDiffuser].emissive={2.04f,1.38f,.72f,1};
     material(NeutralDiffuser,{.84f,.85f,.81f,1},.39f,false);
     finish[NeutralDiffuser].emissive={1.94f,1.77f,1.48f,1};
+    material(TunnelLed,{.87f,.95f,1.f,1.f},.30f,false);
+    finish[TunnelLed].emissive={2.2f,2.38f,2.5f,1};
     material(CoolDiffuser,{.75f,.84f,.91f,1},.37f,false);
     finish[CoolDiffuser].emissive={1.70f,1.81f,1.99f,1};
     // Coloured tube emission is distinct from the daytime ceramic cover and
@@ -580,7 +582,7 @@ void Art::upload(Mesh& vertices,unsigned i,SceneryLayer layer,V3 lo,V3 hi,bool i
         m.depthBias=ink==CastIron?2.f:3.f;
     }
     if (type==SceneryLayer::CloseDetail || type==SceneryLayer::PublicSpace) m.castShadow=false;
-    const bool fixture=m.emissive.r>0.f || m.emissive.g>0.f || m.emissive.b>0.f;
+    const bool fixture=i!=TunnelLed && (m.emissive.r>0.f || m.emissive.g>0.f || m.emissive.b>0.f);
     const float fromStart=std::hypot(std::max({lo.x-startingDistrict.x,0.f,startingDistrict.x-hi.x}),
         std::max({lo.z-startingDistrict.z,0.f,startingDistrict.z-hi.z}));
     const bool structural=type==SceneryLayer::Ridge || type==SceneryLayer::Main || type==SceneryLayer::Buildings ||

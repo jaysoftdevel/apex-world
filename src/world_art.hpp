@@ -262,6 +262,7 @@ struct WorldArt {
     std::vector<unsigned> fixtureLights;
     std::vector<unsigned> airportFixtureLights;
     std::vector<airport::Lamp> airportLamps;
+    std::vector<gfx::Light> tunnelLights; // always on, independent of outdoor light sensors
     std::vector<gfx::Light> airportSpots;
     unsigned airportGuideSigns{};
     unsigned parkingEntrySigns{},buildingEntryLights{};
