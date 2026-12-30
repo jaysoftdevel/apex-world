@@ -292,7 +292,11 @@ void sampleCarriageway(std::vector<V3>& path,const HighwaySection& road,Carriage
         const float leaveAcceleration=entering?blend((d-auxiliaryLength)/taperLength):blend(d/85.f);
         const float useDeceleration=terminal?blend((d-distance+Highway::terminalTaperLength)/Highway::terminalTaperLength):
             blend((d-distance+auxiliaryLength+taperLength)/taperLength);
-        const float lane=rf::mix(rf::mix(initialLane,outer,leaveAcceleration),departureLane,useDeceleration);
+        // A junction's exact 3D throat anchor belongs at the join only.
+        // Match the traffic lane spacing until the actual merge taper begins.
+        const float incoming=entering?Highway::auxiliaryCenterAt(initialLane,d):initialLane;
+        const float outgoing=terminal?departureLane:Highway::auxiliaryCenterAt(departureLane,distance-d);
+        const float lane=rf::mix(rf::mix(incoming,outer,leaveAcceleration),outgoing,useDeceleration);
         const float available=std::abs(road.edge(at,from.side))-Highway::rampClearance;
         appendDeck(path,at.at(from.side*std::min(lane,available)));
     }

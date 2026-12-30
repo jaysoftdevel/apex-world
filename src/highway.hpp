@@ -158,6 +158,17 @@ public:
         return auxiliaryBufferWidth*std::min(width/auxiliaryLaneWidth,1.f);
     }
     static constexpr float laneCenter(unsigned lane) { return innerLaneEdge+(float(lane)+.5f)*laneWidth; }
+    // The pair of 3.65 m lanes on a connector opens into two 4 m collector
+    // lanes. Match the ramp exactly at the join and the painted lane centres
+    // downstream. Through terminals and single-lane links need no correction.
+    static constexpr float auxiliaryCenterAt(float throatOffset,float distanceFromRamp) {
+        const float target=throatOffset<connectorLaneCenter?auxiliaryLaneCenter:
+            auxiliaryLaneCenter+auxiliaryLaneWidth;
+        const float delta=target-throatOffset;
+        if (delta<-.30f || delta>.30f) return throatOffset;
+        const float t=std::clamp(distanceFromRamp/(2.f*mouthBlendLength),0.f,1.f);
+        return throatOffset+delta*(t*t*(3.f-2.f*t));
+    }
     // Surface offsets use up × tangent to maintain positive mesh winding.
     // Travel along increasing stationing therefore uses the negative carriageway.
     static constexpr float travelSign(float side) { return -side; }

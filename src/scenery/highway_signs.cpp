@@ -1,6 +1,6 @@
 #include "highway_panel.hpp"
 #include "airport.hpp"
-#include "road_rules.hpp"
+#include "speed_signs.hpp"
 #include "roads.hpp"
 
 namespace relay::scenery {
@@ -440,6 +440,7 @@ void highwayGuideSigns(Art& art,const Highway& highway) {
             const float s=ramp.connector()?ramp.portalEnd-58.f:rf::mix(ramp.portalStart,ramp.portalEnd,.54f);
             const auto at=ramp.at(s);
             const float travel=ramp.connector()?1.f:-1.f;
+            mounted[exit.ramp][travel<0.f].push_back(s);
             if (ramp.connector()) tunnelSign(art,at,travel,0.f,targetRoad(ramp),"CONTINUE");
             else tunnelSign(art,at,travel,0.f,exit.destination,"EXIT "+std::to_string(exit.interchange));
             art.art.highwayGuideSigns.push_back({support(ramp,at,-travel),rf::cross(up,at.right)*travel,s,
@@ -535,18 +536,29 @@ void highwayGuideSigns(Art& art,const Highway& highway) {
             break;
         }
     }
-    for (unsigned index=0;index<sections.size();++index) {
+    motorwaySpeedSigns(highway,[&](unsigned index,float station,float side,unsigned kph) {
         const auto& road=sections[index];
-        if (!road.mainline()) continue;
-        for (float distance=208.f;distance<road.length()-82.f;distance+=740.f) {
-            const auto at=road.at(distance);
-            for (const float side:{-1.f,1.f}) {
-                if (!shoulderFits(index,distance,side)) continue;
-                const auto direction=rf::cross(at.right,up)*Highway::travelSign(side);
-                speedBoard(support(road,at,side),direction,motorwaySpeedLimitKph(road),false);
+        const auto at=road.at(station);
+        const auto forward=rf::cross(at.right,up)*Highway::travelSign(side);
+        auto& existing=mounted[index][side>0.f];
+        if (road.stadiumBranch()) {
+            // Centre the suspended roundel between the two ceiling lights.
+            // Keep the full headroom and the line of sight to exit panels.
+            if (std::ranges::any_of(existing,[&](float other){ return std::abs(station-other)<66.f; })) return false;
+            const auto center=at.center+up*(tunnelSignClearance+.65f);
+            const auto back=center+forward*.12f;
+            for (float dx:{-.21f,.21f}) {
+                const auto p=back+at.right*dx;
+                art.beam(Galvanized,p,p+up*1.17f,.076f,.068f);
             }
-        }
-    }
+            speedRoundel(art,center,forward*-1.f,1.25f,kph);
+            ++art.art.highwaySigns;
+            art.flush(SceneryLayer::Infrastructure);
+        } else if (!shoulderFits(index,station,side) || !speedBoard(support(road,at,side),forward,kph,false))
+            return false;
+        existing.push_back(station);
+        return true;
+    });
 }
 
 } // namespace relay::scenery

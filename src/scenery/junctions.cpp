@@ -276,11 +276,21 @@ void junctionMesh(Art& art,const CityLayout& city,unsigned index) {
                 art.pavingGrid.elevation(city,q))+lift;
             return q;
         };
+        // The curb, a driveway cut and the neighbouring road may all
+        // intrude on the nominal verge at a skew junction. Use the same
+        // surveyed pavement envelope as the terrain mesh.
+        const auto flatWalk=[&](float along,float across,float margin) {
+            const auto p=road.at(station(along),facing*across);
+            const auto g=city.paving(p.x,p.z);
+            return !g.driveway && !g.circuit && g.road>=CityStreet::curbRampWidth+margin &&
+                g.verge<=-margin;
+        };
         // Keep service hardware beyond the crossing and in the furnishing strip.
         const float cabinetStation=junctionMouth+8.8f;
         const float cabinetOffset=-width-1.42f;
         if (arm==0 && index%3u!=1u && cabinetStation+4.f<road.length*.5f && !road.rampDirection &&
             road.vergeWidth(station(cabinetStation),facing*cabinetOffset)>2.35f &&
+            flatWalk(cabinetStation,cabinetOffset,.49f) &&
             art.fixtureFits(relative(cabinetStation,cabinetOffset,0.f),.49f,1.19f)) {
             const auto foot=relative(cabinetStation,cabinetOffset,0.f);
             art.reserveFixture(foot,.49f,1.19f);
@@ -316,8 +326,25 @@ void junctionMesh(Art& art,const CityLayout& city,unsigned index) {
                 paint(marks.crossing,marks.depth,center-.29f,.58f);
             }
             for (float sign:{-1.f,1.f}) {
-                const float inset=sign*(width+.39f),border=sign*(width+.99f);
-                const float close=marks.crossing+.20f,far=marks.crossing+marks.depth-.16f;
+                // Keep one contiguous tactile pad, shortened where a
+                // neighbouring carriageway cuts across this approach.
+                constexpr float start=CityStreet::curbRampWidth+.03f;
+                const float nearEnd=marks.crossing+.20f,far=marks.crossing+marks.depth-.16f;
+                const float end=std::min({start+.60f,road.vergeWidth(station(nearEnd),sign*facing)-.04f,
+                    road.vergeWidth(station(far),sign*facing)-.04f});
+                if (end-start<.22f) continue;
+                const float inset=sign*(width+start),border=sign*(width+end);
+                const auto clear=[&](float d) {
+                    return flatWalk(d,inset,.015f) && flatWalk(d,border,.015f);
+                };
+                if (!clear(far)) continue;
+                float close=far;
+                for (int step=1;step<=6;++step) {
+                    const float d=rf::mix(far,nearEnd,float(step)/6.f);
+                    if (!clear(d)) break;
+                    close=d;
+                }
+                if (far-close<.5f) continue;
                 art.bucket[id%3u==1u?RibbedTactile:TactilePaving].smoothQuad(
                     surfaceVertex(relative(close,inset,paintLift),{}),surfaceVertex(relative(far,inset,paintLift),{}),
                     surfaceVertex(relative(far,border,paintLift),{}),surfaceVertex(relative(close,border,paintLift),{}));

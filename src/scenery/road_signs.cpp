@@ -4,7 +4,7 @@
 #include "furniture.hpp"
 #include "props.hpp"
 #include "road_markings.hpp"
-#include "road_rules.hpp"
+#include "speed_signs.hpp"
 #include "roads.hpp"
 
 #include <numbers>
@@ -306,36 +306,6 @@ void streetTrafficSigns(Art& art,const CityLayout& city) {
     const auto& roads=city.streets();
     for (unsigned i=0;i<roads.size();++i) {
         const auto& road=roads[i];
-        const bool avenue=road.kind==StreetKind::Avenue;
-        if (road.rampDirection || road.sidewalk<1.78f || i%(avenue?3u:8u)!=0u || road.length<69.f) continue;
-        for (const bool forward:{true,false}) {
-            const auto& origin=city.junctions()[road.junctions[forward?0u:1u]];
-            const float offset=(forward?1.f:-1.f)*(road.halfWidth+std::min(1.82f,road.sidewalk-.28f));
-            for (float distance:{21.f,27.f,34.f}) {
-                const float along=origin.radius+distance;
-                if (along>road.length*.66f) break;
-                const float station=forward?along:road.length-along;
-                auto foot=road.at(station,offset);
-                if (!streetFixtureFits(art,city,foot,.35f) || city.sidewalkClearance(foot)>-.22f) continue;
-                foot.y=art.pavingGrid.elevation(city,foot);
-                if (!art.fixtureFits(foot,.46f,2.90f)) continue;
-                art.reserveFixture(foot,.46f,2.90f);
-                art.flush();
-                const auto normal=road.heading(station,forward)*-1.f;
-                signPost(art,foot-normal*.119f,2.63f);
-                speedRoundel(art,foot+V3{0.f,2.42f,0.f},normal,
-                    .78f,streetSpeedLimitKph(city,road.at(station)));
-                ++art.art.streetSigns;
-                auto& post=art.art.obstacles.back();
-                post.position=foot-normal*.119f+V3{0,1.44f,0};
-                post.halfExtent.y=1.44f;
-                art.registerRoadsideSign();
-                break;
-            }
-        }
-    }
-    for (unsigned i=0;i<roads.size();++i) {
-        const auto& road=roads[i];
         if (road.length<41.f || road.kind==StreetKind::Drag || road.sidewalk<.8f) continue;
         for (const bool forward:{true,false}) {
             if (road.travelDirection() && forward!=(road.travelDirection()>0)) continue;
@@ -401,6 +371,24 @@ void streetTrafficSigns(Art& art,const CityLayout& city) {
             break;
         }
     }
+    // Give way and no-entry signs have first choice of space. Use the actual
+    // support footprint rather than excluding entire airport and flyover zones.
+    streetSpeedSigns(city,[&](const CityStreet&,float,V3 foot,V3 normal,unsigned kph) {
+        const auto post=foot-normal*.119f;
+        foot.y=art.pavingGrid.elevation(city,post);
+        if (!art.clearOfStreetWalks(post,.37f) || city.occupiesGarage(post,.55f) || city.nearbyFuel(post) ||
+            city.railway().reserves(post,.55f) || city.waterDistance(post.x,post.z)<2.f ||
+            !clearAboveRoad(city.highway(),foot,3.10f) || !art.fixtureFits(foot,.55f,3.0f)) return false;
+        art.reserveFixture(foot,.55f,3.0f);
+        art.flush();
+        signPost(art,foot-normal*.119f,2.63f,false);
+        speedRoundel(art,foot+V3{0.f,2.42f,0.f},normal,.82f,kph);
+        const auto owner=art.roadsideProp(foot-normal*.119f+V3{0.f,1.44f,0.f},{.15f,2.88f,.15f},
+            std::atan2(normal.x,normal.z),RoadsideKind::Sign);
+        art.flushRoadside(owner);
+        ++art.art.streetSigns;
+        return true;
+    });
 }
 
 } // namespace relay::scenery
