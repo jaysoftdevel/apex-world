@@ -347,6 +347,9 @@ using CityRenderDispatch=std::function<void(std::function<void()>)>;
 
 class CityBuild {
 public:
+    // Full cells touching the driving district, with a margin for the chase
+    // camera and the half-width of the terrain samples in neighbouring cells.
+    static constexpr float entryRadius=130.f;
     CityBuild(gfx::Renderer&,const OpenWorld&,V3 start,const LoadingProgress& loading={},
               CityRenderDispatch dispatch={});
     ~CityBuild();

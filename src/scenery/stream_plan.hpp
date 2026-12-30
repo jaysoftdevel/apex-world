@@ -73,6 +73,11 @@ public:
         // The coverage tier keeps a distant view warm independently of the direction
         // of travel. The route tier follows the actual bends, including side streets.
         constexpr float viewReach=3000.f,local=1500.f;
+        // Exact coarse terrain coverage is already resident. Keep a turning
+        // buffer on every side, with more time for refinement at motorway
+        // speed. Long-range trees and skyline geometry keep their own reach.
+        const float localGround=360.f+std::clamp(speed,0.f,110.f)*2.5f;
+        const float forwardGround=localGround+260.f;
         constexpr float half=CityVisuals::cellSize*.5f;
         const float corridor=std::clamp(94.f+.72f*speed,94.f,177.f);
         const scene_detail::ForecastBounds envelope(points,corridor);
@@ -104,7 +109,11 @@ public:
             if (distance>local && !visible && cost>local) continue;
             const Request request{cost-(cell.critical?24.f:0.f),it->first};
             if (!cell.jobs.empty()) geometry_.entries.push_back(request);
-            if (!cell.terrain.empty()) terrain_.entries.push_back(request);
+            // Cost includes the actual curved trajectory and junction exits.
+            // A distant forecasted road may outrank a nearer off-route tile.
+            if (!cell.terrain.empty() &&
+                (distance<=localGround || (visible && distance<=forwardGround) || cost<=localGround))
+                terrain_.entries.push_back(request);
         }
         geometry_.finish();
         terrain_.finish();

@@ -176,9 +176,25 @@ void terrain(Art& art,const CityLayout& city) {
             }
         }
     };
-    const auto workers=std::min(3u,rf::availableHardwareThreads()-1u);
-    if (workers) rf::Jobs(workers).parallelFor(std::size_t(nz),24u,classifyTerrain);
-    else classifyTerrain(0,std::size_t(nz));
+    // Tile-cache hits used to repeat the complete road, river, stadium and
+    // bridge survey before the first tile was read. Keep these two byte grids
+    // with the same build key. No camera or spawn data enters this survey.
+    const terrain_cache::Cache cache(art.deferred && &city==&cityLayout());
+    const terrain_cache::disk::Slot surveyFile(cache.dir,"survey",
+        {cache.build,std::uint64_t(nx),std::uint64_t(nz),finest});
+    const std::array<std::span<unsigned char>,2> fields{resolution,samples->lockedRim};
+    if (!surveyFile.load(fields) ||
+        !std::ranges::all_of(resolution,[=](auto x){ return x==1 || x==3 || x==finest; }) ||
+        !std::ranges::all_of(samples->lockedRim,[](auto x){ return x<=1; })) {
+        // A truncated cache can have written partial grids before failing.
+        std::ranges::fill(resolution,1);
+        std::ranges::fill(samples->lockedRim,0);
+        const auto cpus=rf::availableHardwareThreads();
+        const auto workers=cpus>1u?std::min(3u,cpus-1u):0u;
+        if (workers) rf::Jobs(workers).parallelFor(std::size_t(nz),24u,classifyTerrain);
+        else classifyTerrain(0,std::size_t(nz));
+        if (cache.writable) surveyFile.save(fields);
+    }
     const auto divisions=[samples,index,nx,nz](int x,int z) {
         return int(samples->resolution[index(std::clamp(x,0,nx-1),std::clamp(z,0,nz-1))]);
     };
@@ -246,6 +262,13 @@ void terrain(Art& art,const CityLayout& city) {
         };
         const auto sample=[&](float x,float z) {
             const auto g=survey(x,z);
+            // Startup tiles receive their final mesh during warm(). This pass
+            // only supplies the placement grid. Keep the same height rounding.
+            if (!emitGeometry) {
+                Sample grade{};
+                grade.p={x,g.elevation+.012f,z};
+                return grade;
+            }
             constexpr float normalStep=.75f;
             const V3 normal=rf::normalized({city.elevation(x-normalStep,z)-city.elevation(x+normalStep,z),
                 2.f*normalStep,city.elevation(x,z-normalStep)-city.elevation(x,z+normalStep)});
@@ -765,8 +788,9 @@ void terrain(Art& art,const CityLayout& city) {
 
         std::vector<V3> vents;
         for (const auto& repair:samples->repairs[tile.tile]) {
-            // The distant fallback needs no second copy of near-only geometry.
-            if (repair.inlay() && !full) continue;
+            // Repairs (78 m) and inlays (58 m) are both near-only. Project
+            // each once, onto the final surface when the district approaches.
+            if (!full) continue;
             auto& out=surfaces[repair.inlay()?StreetInlay:RoadRepair];
             const auto first=out.size();
             projectAsphaltRepair(out,surfaces[CityAsphalt],repair);
@@ -839,7 +863,6 @@ void terrain(Art& art,const CityLayout& city) {
     // A group is independent of the spawn except for the exact initial
     // high-detail mask. Moving the spawn invalidates only affected groups.
     const int count=tilesX*tilesZ;
-    const terrain_cache::Cache cache(deferred && &city==&cityLayout());
     const int stride=cache.dir.empty()?1:terrain_cache::groupSize;
     std::atomic_uint reused{};
     const auto prepareGroup=[&](int first) {
@@ -865,42 +888,58 @@ void terrain(Art& art,const CityLayout& city) {
     const int groups=(count+stride-1)/stride;
     std::vector<std::future<Group>> ahead(pool?(stride==1?2*lanes:lanes+1):0);
     int queued=0;
-    Group current;
-    for (int i=0;i<count;++i) {
-        if (art.loadHeartbeat) art.loadHeartbeat();
-        if (i%stride==0) {
-            const int group=i/stride;
-            while (pool && queued<groups && queued-group<int(ahead.size())) {
-                ahead[queued%ahead.size()]=pool->submit([&prepareGroup,first=queued*stride]{return prepareGroup(first);});
-                ++queued;
+    for (int group=0;group<groups;++group) {
+        while (pool && queued<groups && queued-group<int(ahead.size())) {
+            ahead[queued%ahead.size()]=pool->submit([&prepareGroup,first=queued*stride]{return prepareGroup(first);});
+            ++queued;
+        }
+        auto current=pool?ahead[group%ahead.size()].get():prepareGroup(group*stride);
+        // Share one owner wakeup across consecutive small base tiles. Keep the
+        // existing byte and upload ceilings, even for the final partial group.
+        std::array<std::size_t,terrain_cache::groupSize+1> starts{};
+        for (std::size_t first=0;first<current.size();) {
+            if (art.loadHeartbeat) art.loadHeartbeat();
+            std::size_t end=first, corners=0, uploads=0;
+            while (end<current.size()) {
+                std::size_t n=0, passes=0;
+                for (const auto& s:current[end].terrain.surfaces) {
+                    n+=s.vertices.size()+s.fineVertices.size();
+                    passes+=1u+unsigned(!s.fineVertices.empty());
+                }
+                if (end>first && (corners+n>12288u || uploads+passes>16u)) break;
+                corners+=n;
+                uploads+=passes;
+                ++end;
             }
-            current=pool?ahead[group%ahead.size()].get():prepareGroup(i);
+            // An oversized tile yields between individual surfaces as before.
+            art.publishMeshes(corners<=12288u?uploads:0u,[&] {
+                for (auto k=first;k<end;++k) {
+                    starts[k]=art.art.batches.size();
+                    for (auto& surface:current[k].terrain.surfaces) uploadTerrainSurface(art,surface);
+                }
+                starts[end]=art.art.batches.size();
+            });
+            for (auto k=first;k<end;++k) {
+                const auto& item=current[k];
+                const int i=group*stride+int(k),tx=i%tilesX,tz=i/tilesX;
+                for (int z=0;z<sideSamples;++z) for (int x=0;x<sideSamples;++x) {
+                    const float h=item.heights[std::size_t(z)*sideSamples+x];
+                    if (!std::isnan(h)) paving.at(tx*cells*finest+x,tz*cells*finest+z)=h;
+                }
+                if (!item.refine) continue;
+                const auto middle=center(tx*cells+cells/2,tz*cells+cells/2);
+                const unsigned tile=unsigned(i);
+                for (auto batch=starts[k];batch<starts[k+1];++batch) {
+                    auto& fallback=art.art.batches[batch];
+                    fallback.terrainFallbackTile=tile+1u;
+                    art.terrainFallbackMeshes[tile].push_back(fallback.mesh);
+                }
+                art.deferred->addTerrain(middle,[tiled,tx,tz] {
+                    return tiled(tx,tz,true,nullptr,true);
+                });
+            }
+            first=end;
         }
-        auto item=std::move(current[i%stride]);
-        const int tx=i%tilesX,tz=i/tilesX;
-        for (int z=0;z<sideSamples;++z) for (int x=0;x<sideSamples;++x) {
-            const float h=item.heights[std::size_t(z)*sideSamples+x];
-            if (!std::isnan(h)) paving.at(tx*cells*finest+x,tz*cells*finest+z)=h;
-        }
-        const auto first=art.art.batches.size();
-        auto& surfaces=item.terrain.surfaces;
-        std::size_t corners=0;
-        for (const auto& s:surfaces) corners+=s.vertices.size()+s.fineVertices.size();
-        // Keep unusually dense tiles interruptible between material uploads.
-        art.publishMeshes(corners<=12288u?surfaces.size():0u,[&] {
-            for (auto& surface:surfaces) uploadTerrainSurface(art,surface);
-        });
-        if (!item.refine) continue;
-        const auto middle=center(tx*cells+cells/2,tz*cells+cells/2);
-        const unsigned tile=unsigned(tz*tilesX+tx);
-        for (auto batch=first;batch<art.art.batches.size();++batch) {
-            auto& fallback=art.art.batches[batch];
-            fallback.terrainFallbackTile=tile+1u;
-            art.terrainFallbackMeshes[tile].push_back(fallback.mesh);
-        }
-        art.deferred->addTerrain(middle,[tiled,tx,tz] {
-            return tiled(tx,tz,true,nullptr,true);
-        });
     }
     if (!cache.dir.empty())
         std::fprintf(stderr,"Apex Relay terrain  %u/%d startup tiles reused from disk\n",reused.load(),count);

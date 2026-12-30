@@ -52,7 +52,11 @@ public:
     void reserveSpan(V3 from,V3 to,float radius,FixtureMount mount={}) {
         fixtures.reserve(from,to,radius,false,mount);
     }
-    std::map<std::tuple<int,int,SceneryLayer,unsigned,unsigned>,Mesh> clusters;
+    // Distinct sweeps can finish the same cluster key. A serial on queued
+    // batches prevents a later sweep from merging or overwriting them.
+    std::map<std::tuple<int,int,SceneryLayer,unsigned,unsigned,unsigned>,Mesh> clusters;
+    unsigned deferredSerial{};
+    std::size_t deferredDetailBytes{};
     // Per district and lamp finish, shared by both architectural detail levels.
     struct CrownLighting {
         MeshBuilder trim;

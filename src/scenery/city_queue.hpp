@@ -15,7 +15,7 @@ namespace relay::scenery {
 
 struct CityVisuals {
     static constexpr float cellSize=106.f;
-    static constexpr float startupRadius=173.f;
+    static constexpr float startupRadius=CityBuild::entryRadius;
     struct Cell {
         std::deque<std::function<void()>> jobs;
         std::deque<std::function<TerrainTile()>> terrain;

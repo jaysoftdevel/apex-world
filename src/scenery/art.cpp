@@ -1,4 +1,5 @@
 #include "art.hpp"
+#include "city_queue.hpp"
 #include "track_lighting.hpp"
 #include "skyline_windows.hpp"
 #include "materials.hpp"
@@ -416,18 +417,6 @@ void Art::registerRoadsideSign() {
     flushRoadside(roadsideProp(post.position,post.halfExtent*2.f,post.yaw,RoadsideKind::Sign));
 }
 
-void Art::flushRoadside(unsigned appearance,SceneryLayer layer) {
-    for (unsigned i=0;i<bucket.size();++i) {
-        auto& vertices=bucket[i].vertices;
-        if (vertices.empty()) continue;
-        const auto [low,high]=limits(vertices);
-        const auto first=art.batches.size();
-        upload(vertices,i,layer,low,high);
-        for (auto batch=first;batch<art.batches.size();++batch)
-            art.batches[batch].roadsideSign=appearance;
-    }
-}
-
 void Art::roadsideLight(gfx::Light light,unsigned appearance,bool streetLamp) {
     const unsigned index=unsigned(art.lights.size());
     art.roadsideLightOwners.resize(index+1u,~0u);
@@ -504,6 +493,26 @@ public:
         vertices_+=size;
     }
 };
+}
+
+void Art::flushRoadside(unsigned appearance,SceneryLayer layer) {
+    // All parts of one prop carry the same ownership. Reuse the bounded
+    // upload path so each small sign or bench needs only one owner handoff.
+    const auto first=art.batches.size();
+    ClusterUploads uploads(*this);
+    for (unsigned i=0;i<bucket.size();++i) {
+        auto& vertices=bucket[i].vertices;
+        if (vertices.empty()) continue;
+        if (renderDispatch) {
+            uploads.add({std::exchange(vertices,{}),layer,i,~0u});
+        } else {
+            const auto [low,high]=limits(vertices);
+            upload(vertices,i,layer,low,high);
+        }
+    }
+    uploads.flush();
+    for (auto batch=first;batch<art.batches.size();++batch)
+        art.batches[batch].roadsideSign=appearance;
 }
 
 void Art::finishBuildingLods() {
@@ -742,7 +751,7 @@ void Art::flush(SceneryLayer layer,bool terrainTile,unsigned buildingLod) {
             upload(v,i,group,lo,hi,terrainTile,buildingLod);
             continue;
         }
-        auto& batch=clusters[{int(std::floor(center.x/53.f)),int(std::floor(center.z/53.f)),group,i,buildingLod}];
+        auto& batch=clusters[{int(std::floor(center.x/53.f)),int(std::floor(center.z/53.f)),group,i,buildingLod,0u}];
         batch.insert(batch.end(),v.begin(),v.end());
         v.clear();
     }
@@ -764,7 +773,39 @@ void Art::finishClusterBatch() {
 void Art::finishClusters() {
     finishPalms();
     ClusterUploads uploads(*this);
-    while (!clusters.empty()) uploads.add(takeClusterBatch());
+    while (!clusters.empty()) {
+        auto key=clusters.begin()->first;
+        auto batch=takeClusterBatch();
+        const auto layer=batch.layer;
+        const bool detail=layer==SceneryLayer::ArchitectureDetail || layer==SceneryLayer::CloseDetail ||
+            layer==SceneryLayer::VegetationDetail || layer==SceneryLayer::SurfaceDetail || layer==SceneryLayer::Clutter;
+        // During the initial build, park only cheap bounded, non-emissive
+        // detail. Leave facades, silhouettes, lighting and roads on their
+        // original path. Cap retained CPU storage across the whole city.
+        const auto bytes=batch.vertices.capacity()*sizeof(gfx::Vertex);
+        constexpr std::size_t maxHeld=64u<<20;
+        if (deferred && clusterStaticPaving && detail && bytes<=maxHeld-deferredDetailBytes &&
+            batch.vertices.size()<=12288u && batch.finish!=RoadPaint && batch.finish!=MotorwayPaint &&
+            batch.finish!=StandingWater && batch.finish!=HarborWater) {
+            const auto glow=finish[batch.finish].emissive;
+            const V3 center{(float(std::get<0>(key))+.5f)*53.f,0,(float(std::get<1>(key))+.5f)*53.f};
+            // Each cluster contains footprints up to 75 m across. Keep the
+            // startup neighbourhood and a generous look-ahead margin ready.
+            if (glow.r<=0.f && glow.g<=0.f && glow.b<=0.f &&
+                CityVisuals::distanceSquared(CityVisuals::cellAt(center),startingDistrict)>375.f*375.f) {
+                std::get<5>(key)=++deferredSerial;
+                deferredDetailBytes+=bytes;
+                deferred->add(center,[this,key,vertices=std::move(batch.vertices),bytes]() mutable {
+                    // The live queue performs the original bounded worker
+                    // indexing and render-thread staging, including on travel.
+                    clusters.emplace(key,std::move(vertices));
+                    deferredDetailBytes-=bytes;
+                });
+                continue;
+            }
+        }
+        uploads.add(std::move(batch));
+    }
     uploads.flush();
 }
 
