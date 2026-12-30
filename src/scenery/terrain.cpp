@@ -15,6 +15,7 @@
 #include <functional>
 #include <future>
 #include <system_error>
+#include <type_traits>
 #include <limits>
 #include <memory>
 #include <frontier/jobs.hpp>
@@ -358,6 +359,50 @@ void terrain(Art& art,const CityLayout& city) {
             std::array<Sample,14> points{};
             unsigned count{};
         };
+        // Return a single shared edge point for asphalt and sidewalk. Near
+        // bends, junction discs and driveways, the linear estimate can fall
+        // inside a travel lane. Refine the crossover against the same survey
+        // used by tyres and markings without tessellating straight segments.
+        const auto boundaryPoint=[&](const Sample& a,const Sample& b,float da,float db,auto edge,float boundary) {
+            float t=da/(da-db);
+            auto out=interpolate(a,b,t);
+            if constexpr (std::is_same_v<decltype(edge),float Sample::*>) {
+                if (edge==&Sample::road && boundary==0.f) {
+                    auto g=survey(out.p.x,out.p.z);
+                    float left=0.f,right=1.f;
+                    for (int step=0;step<5 && std::abs(g.road)>.003f;++step) {
+                        if (g.road<0.f) { left=t; da=g.road; }
+                        else { right=t; db=g.road; }
+                        t=rf::mix(left,right,da/(da-db));
+                        out=interpolate(a,b,t);
+                        g=survey(out.p.x,out.p.z);
+                    }
+                    // At intersecting driveways the nearest edge can
+                    // change abruptly and stall the secant estimate.
+                    // Bisect only an unresolved cut, retaining the dry
+                    // side of the bracket if there is no exact zero.
+                    if (std::abs(g.road)>.003f) {
+                        for (int i=0;i<14 && std::abs(g.road)>.003f;++i) {
+                            if (g.road<0.f) left=t; else right=t;
+                            t=(left+right)*.5f;
+                            out=interpolate(a,b,t);
+                            g=survey(out.p.x,out.p.z);
+                        }
+                        if (g.road<-.003f) {
+                            out=interpolate(a,b,right);
+                            g=survey(out.p.x,out.p.z);
+                        }
+                    }
+                    out.road=0.f;
+                    // Do not carry a numerical residual into a ramp
+                    // whose verge tapers to zero at the deck joint.
+                    out.kerb=g.kerb;
+                    out.verge=std::min(0.f,g.verge-g.road);
+                    out.p.y=g.elevation+.012f;
+                }
+            }
+            return out;
+        };
         const auto clip=[&](const Polygon& input,auto edge,float boundary,bool inner) {
             Polygon output;
             if (!input.count) return output;
@@ -373,8 +418,8 @@ void terrain(Art& art,const CityLayout& city) {
                 const float current=std::invoke(edge,next)-boundary;
                 // Both faces and adjoining tiles use the same edge order for the cut point.
                 if ((previous<0.f && current>0.f) || (previous>0.f && current<0.f))
-                    output.points[output.count++]=previous<current?interpolate(last,next,previous/(previous-current)):
-                        interpolate(next,last,current/(current-previous));
+                    output.points[output.count++]=previous<current?boundaryPoint(last,next,previous,current,edge,boundary):
+                        boundaryPoint(next,last,current,previous,edge,boundary);
                 if (inner?current<=0.f:current>=0.f) output.points[output.count++]=next;
                 last=next;
                 previous=current;
@@ -577,7 +622,25 @@ void terrain(Art& art,const CityLayout& city) {
                 auto previous=surface(poly.points[1]);
                 for (unsigned i=2;i<poly.count;++i) {
                     const auto next=surface(poly.points[i]);
-                    if (rf::length(rf::cross(previous.p-first.p,next.p-first.p))>1.e-5f) {
+                    if (rf::cross(previous.p-first.p,next.p-first.p).y>0.f) {
+                        // A chord between two valid cuts can still shave the
+                        // inside of a curved slip road or a service entrance.
+                        // Give the sliver to the road once, with the same seam
+                        // positions. Do not layer a second sheet over it.
+                        const auto& a=poly.points[0];
+                        const auto& b=poly.points[i-1];
+                        const auto& c=poly.points[i];
+                        if (finish==FoundryKerb || ((curbFrame || finish==GravelShoulder || finish==CircuitApron) &&
+                            (std::min({a.road,b.road,c.road})<.012f || (curbFrame && curbFrame->driveway)))) {
+                            const auto at=(first.p+previous.p+next.p)/3.f;
+                            if (survey(at.x,at.z).road<0.f) {
+                                auto& road=surfaces[CityAsphalt];
+                                road.insert(road.end(),{vertex(a,CityAsphalt,false),vertex(b,CityAsphalt,false),
+                                                      vertex(c,CityAsphalt,false)});
+                                previous=next;
+                                continue;
+                            }
+                        }
                         coarse.insert(coarse.end(),{first,previous,next});
                         if (ground && terrainLod) {
                             if (refine) {
@@ -701,29 +764,37 @@ void terrain(Art& art,const CityLayout& city) {
             }
             classify(Polygon{{a,b,c},3});
         };
-        // A straight cut through a long terrain triangle can turn a rounded
-        // junction into a series of chords. Split only edges where the actual
-        // pavement differs from the chord. The decision depends solely on the
-        // two endpoints, including where two independently loaded tiles meet.
-        const auto triangle=[&](const Sample& a,const Sample& b,const Sample& c,bool canRefine) {
-            const auto bend=[&](const Sample& p,const Sample& q) {
-                if (p.bridge || q.bridge) return false;
-                const auto crosses=[](float a,float b,float reach) {
-                    return std::min(a,b)<reach && std::max(a,b)>-reach;
-                };
-                if (!crosses(p.road,q.road,1.2f) && !crosses(p.verge,q.verge,.52f)) return false;
-                const auto delta=p.p-q.p;
-                const float squared=delta.x*delta.x+delta.z*delta.z;
-                if (squared>74.f) return false;
-                const auto mid=(p.p+q.p)*.5f;
-                const auto actual=survey(mid.x,mid.z);
-                const float tolerance=squared>20.f?.115f:.025f;
-                return (std::abs(actual.road)<1.65f && std::abs(actual.road-.5f*(p.road+q.road))>tolerance) ||
-                       (std::abs(actual.verge)<1.15f && std::abs(actual.verge-.5f*(p.verge+q.verge))>tolerance*1.6f) ||
-                       (actual.road>-.25f && actual.road<1.1f &&
-                        std::abs(actual.kerb-.5f*(p.kerb+q.kerb))>tolerance*2.f);
+        // A 6 m fallback cell can cross a whole slip road on its diagonal.
+        // Query the actual joint rather than trusting its corners. Subdivide
+        // only non-linear cuts. A shared edge makes the same decision from
+        // either triangle, either tile and either level of detail.
+        const auto bend=[&](const Sample& p,const Sample& q) {
+            const auto delta=p.p-q.p;
+            const float squared=delta.x*delta.x+delta.z*delta.z;
+            if (squared>74.f || squared<.07f) return false;
+            const auto reaches=[&](float a,float b) {
+                if (a*b<=0.f) return true;
+                return (a+b)*(a+b)<squared*1.04f;
             };
-            const bool ab=bend(a,b),bc=bend(b,c),ca=bend(c,a);
+            const bool road=reaches(p.road,q.road);
+            const bool verge=reaches(p.verge,q.verge);
+            if (!(road || verge)) return false;
+            const auto mid=(p.p+q.p)*.5f;
+            const auto actual=survey(mid.x,mid.z);
+            // Long fallback chords can graze an entire inner roll of a
+            // junction even when both ends are on the raised sidewalk.
+            // Include the first curb cut in that case only.
+            const auto curved=[&](float a,float b,float c,float tolerance) {
+                const auto lo=std::min({a,b,c}),hi=std::max({a,b,c});
+                const float reach=actual.junction && squared>20.f?.27f:.06f;
+                return lo<reach && hi>-.06f && std::abs(c-(a+b)*.5f)>tolerance;
+            };
+            return (road && curved(p.road,q.road,actual.road,.022f)) ||
+                   (verge && curved(p.verge,q.verge,actual.verge,.105f));
+        };
+        const auto refineCut=[&](auto&& recurse,const Sample& a,const Sample& b,const Sample& c,
+                                bool canRefine,unsigned depth)->void {
+            const bool ab=depth && bend(a,b),bc=depth && bend(b,c),ca=depth && bend(c,a);
             if (!(ab||bc||ca)) {
                 cutTriangle(a,b,c,canRefine);
                 return;
@@ -731,8 +802,8 @@ void terrain(Art& art,const CityLayout& city) {
             const auto split=[&](const Sample& p,const Sample& q,const Sample& apex) {
                 const auto point=(p.p+q.p)*.5f;
                 const auto half=sample(point.x,point.z);
-                cutTriangle(p,half,apex,false);
-                cutTriangle(half,q,apex,false);
+                recurse(recurse,p,half,apex,false,depth-1u);
+                recurse(recurse,half,q,apex,false,depth-1u);
             };
             if (int(ab)+int(bc)+int(ca)==1) {
                 if (ab) split(a,b,c);
@@ -742,9 +813,12 @@ void terrain(Art& art,const CityLayout& city) {
             }
             const auto center=(a.p+b.p+c.p)/3.f;
             const auto hub=sample(center.x,center.z);
-            if (ab) split(a,b,hub); else cutTriangle(a,b,hub,false);
-            if (bc) split(b,c,hub); else cutTriangle(b,c,hub,false);
-            if (ca) split(c,a,hub); else cutTriangle(c,a,hub,false);
+            if (ab) split(a,b,hub); else recurse(recurse,a,b,hub,false,depth-1u);
+            if (bc) split(b,c,hub); else recurse(recurse,b,c,hub,false,depth-1u);
+            if (ca) split(c,a,hub); else recurse(recurse,c,a,hub,false,depth-1u);
+        };
+        const auto triangle=[&](const Sample& a,const Sample& b,const Sample& c,bool canRefine) {
+            refineCut(refineCut,a,b,c,canRefine,3u);
         };
         const auto cellIndex=[](int column,int row) {
             return std::size_t(row*(finest+1)+column);

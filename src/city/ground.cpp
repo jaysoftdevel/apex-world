@@ -253,7 +253,10 @@ CityPaving CityLayout::paving(float x,float z) const {
         verge=std::min(verge,square.contains(p)?-distance:distance);
     }
     // The curb band fades across an apron while its outer pavement stays part of the same mesh.
-    const float kerb=std::max({location.edge-CityStreet::curbRampWidth,(apron-.34f)*1.3f,.23f-drivingLane});
+    // Express the throat falloff in curb metres. With no driveway the
+    // kerb starts at road zero and finishes at the full physical width.
+    const float apronEdge=CityStreet::curbRampWidth*(apron/.34f-1.f);
+    const float kerb=std::max({location.edge-CityStreet::curbRampWidth,apronEdge,.23f-drivingLane});
     return {std::min(location.edge,drivingLane),verge,kerb,sampleHeight(location,x,z),road?road->kind:StreetKind::Local,
         apron>.5f || stadiumLane<0.f,road && road->circuitWeight(location.along)>.32f,road,location.junction};
 }
