@@ -90,7 +90,7 @@ inline void portal(Art& art,const CityLayout& city,const HighwaySection& road,fl
         const auto apron=base-axis*.62f;
         for (int i=0;i<8;i++)
             art.cube(i%2?Charcoal:Accent,apron+up*(.81f+.25f*i),{.66f,.25f,.07f},i%2?graphite:amber,yaw);
-        art.cube(TunnelLed,apron+up*4.74f,{.07f,3.54f,.05f},white,yaw);
+        art.cube(TunnelLed,apron+up*4.74f,{.07f,3.54f,.05f},Color{1,1,1,1},yaw);
     }
     art.flush(SceneryLayer::Infrastructure);
 }
@@ -112,8 +112,8 @@ inline void fixtures(Art& art,const CityLayout& city,const HighwaySection& road)
             const float dx=(float(lane)+.5f)*Highway::rampLaneWidth-road.laneHalfWidth();
             const auto p=a.at(dx)+up*(ceiling-.16f),q=b.at(dx)+up*(ceiling-.16f);
             art.beam(PressedSteel,p,q,.27f,.27f,graphite);
-            art.beam(TunnelLed,p-up*.15f,q-up*.15f,.14f,.14f,white);
-            auto lamp=stripLight((p+q)*.5f-up*.23f,up*-1.f,(q-p)*.5f,.14f,4250.f,15.5f,.66f,1.12f,white);
+            art.beam(TunnelLed,p-up*.15f,q-up*.15f,.14f,.14f,{1,1,1,1});
+            auto lamp=stripLight((p+q)*.5f-up*.23f,up*-1.f,(q-p)*.5f,.14f,4250.f,15.5f,.66f,1.12f,tunnelTint());
             lamp.castShadow=false;
             lamp.fogScattering=.13f;
             lamp.contactShadowReach=0.f;

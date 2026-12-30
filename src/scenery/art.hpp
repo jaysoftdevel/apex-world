@@ -15,6 +15,13 @@ namespace relay::scenery {
 
 struct CityVisuals;
 
+// One photometric white point for the diffuser, road and sign lighting.
+// The ceiling circuit stays on during daylight.
+inline Color tunnelTint() {
+    static const auto tint=gfx::lightColorTemperature(3200.f);
+    return tint;
+}
+
 struct Art {
 private:
     gfx::Renderer& renderer_;

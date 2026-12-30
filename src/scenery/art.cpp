@@ -300,8 +300,8 @@ Art::Art(gfx::Renderer& g,Color highlight) : renderer_(g),accent(highlight) {
     finish[WarmDiffuser].emissive={2.04f,1.38f,.72f,1};
     material(NeutralDiffuser,{.84f,.85f,.81f,1},.39f,false);
     finish[NeutralDiffuser].emissive={1.94f,1.77f,1.48f,1};
-    material(TunnelLed,{.87f,.95f,1.f,1.f},.30f,false);
-    finish[TunnelLed].emissive={2.2f,2.38f,2.5f,1};
+    material(TunnelLed,{.98f,.90f,.77f,1.f},.30f,false);
+    finish[TunnelLed].emissive=colored(tunnelTint(),2.32f);
     material(CoolDiffuser,{.75f,.84f,.91f,1},.37f,false);
     finish[CoolDiffuser].emissive={1.70f,1.81f,1.99f,1};
     // Coloured tube emission is distinct from the daytime ceramic cover and

@@ -504,6 +504,7 @@ void highwayNetwork(Art& art,const CityLayout& city) {
             for (std::size_t n=1;n<wall.joints.size();++n) {
                 const auto& a=wall.joints[n-1];
                 const auto& b=wall.joints[n];
+                if (a.guard>0.f || b.guard>0.f) continue;
                 if (rf::dot(a.across,b.across)<.96f || stations[n]-stations[n-1]<1.5f ||
                     rf::length(a.across)>1.05f || rf::length(b.across)>1.05f) continue;
                 const auto mid=(a.center+b.center)*.5f;
@@ -548,7 +549,7 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                     base,median?tangent:tangent*-1.f);
             }
             // Ties belong to the ends of the pour, not every mesh split.
-            if (jointFraction>0.f && length>1.3f && wall.joints[n-1].heightScale>.95f &&
+            if (wall.joints[n-1].guard==0.f && wall.joints[n].guard==0.f && jointFraction>0.f && length>1.3f && wall.joints[n-1].heightScale>.95f &&
                 wall.joints[n].heightScale>.95f) {
                 const float age=concreteWeatherField(wall.joints[n].center,.71f,3773u);
                 const float t=(.24f+.15f*age)/length;
@@ -561,6 +562,27 @@ void highwayNetwork(Art& art,const CityLayout& city) {
             for (unsigned face=0;face<faces.size();++face) {
                 const auto& panel=faces[face];
                 const auto& [a,b,c,d]=panel.corners;
+                // Replace the inner panel with a pressed, twin-rib steel
+                // rail. Recess each flute behind the smooth contact plane.
+                // All folds share their end vertices across bends and joins.
+                if (face==6u && (wall.joints[n].guard>0.f || wall.joints[n-1].guard>0.f)) {
+                    const auto rib=[](V3 lo,V3 hi,const HighwayWall::Joint& joint,float fraction,float recess) {
+                        return rf::mix(lo,hi,fraction)-joint.across*(recess*joint.guard);
+                    };
+                    V3 p=a,q=b;
+                    constexpr std::array heights{.10f,.18f,.31f,.45f,.55f,.69f,.82f,.90f,1.f};
+                    constexpr std::array inset{.052f,0.f,0.f,.058f,.058f,0.f,0.f,.052f,0.f};
+                    for (unsigned i=0;i<heights.size();++i) {
+                        const auto nextP=rib(a,d,wall.joints[n],heights[i],inset[i]);
+                        const auto nextQ=rib(b,c,wall.joints[n-1],heights[i],inset[i]);
+                        const auto normal=rf::normalized(rf::cross(q-p,nextP-p)+rf::cross(q-nextP,nextQ-nextP));
+                        const Color steel=i==4u?Color{.25f,.31f,.34f,1}:Color{.77f,.81f,.82f,1};
+                        art.bucket[Galvanized].quad(p,q,nextQ,nextP,steel,normal,length*.38f,.16f);
+                        p=nextP;
+                        q=nextQ;
+                    }
+                    continue;
+                }
                 const bool reverse=face>=4u && face<8u;
                 const auto first=reverse?n:n-1,last=reverse?n-1:n;
                 const auto aJoint=wall.joints[first].center,bJoint=wall.joints[last].center;

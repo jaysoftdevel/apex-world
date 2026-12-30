@@ -26,8 +26,12 @@ constexpr std::array barrierHeights{-.034f,.071f,.344f,.805f,.83f};
 constexpr std::array barrierWidths{1.f,1.f,.63f,.36f,.30f};
 
 V3 wallPoint(const HighwayWall::Joint& joint,float offset,unsigned stepIndex) {
-    const float height=stepIndex==0u?barrierHeights[0]-joint.footingDrop:barrierHeights[stepIndex]*joint.heightScale;
-    return joint.center+joint.across*(offset*barrierWidths[stepIndex])+V3{0,height,0};
+    // The lane-facing side (+across) runs vertically from the footing to
+    // the crown. No collision posts, exposed W-beam edges or wheel ramps.
+    const float width=offset>0.f?rf::mix(barrierWidths[stepIndex],1.f,joint.guard):barrierWidths[stepIndex];
+    const float height=stepIndex==0u?barrierHeights[0]-joint.footingDrop:
+        barrierHeights[stepIndex]*joint.heightScale*(1.f+.25f*joint.guard);
+    return joint.center+joint.across*(offset*width)+V3{0,height,0};
 }
 
 HighwayWallFace wallFace(V3 a,V3 b,V3 c,V3 d) {
@@ -63,12 +67,12 @@ std::array<HighwayWallFace,4> HighwayWall::cap(bool start) const {
     return faces;
 }
 
-void Highway::buildWalls() {
+void Highway::buildWalls(const CityLayout& city) {
     // Trace the exposed perimeter of the united decks. Ramp and beltway cuts
     // meet at shared joints, even when they cross inside a road segment.
     constexpr float joinTolerance=.006f;
     constexpr auto missing=std::numeric_limits<std::size_t>::max();
-    struct Node { V3 point; std::size_t before, after; bool placed; float footingDrop{},heightScale=1.f; };
+    struct Node { V3 point; std::size_t before, after; bool placed; float footingDrop{},heightScale=1.f,guard{}; };
     std::vector<Node> nodes;
     std::map<std::pair<int,int>,std::vector<std::size_t>> buckets;
     const auto joint=[&](V3 p) {
@@ -84,7 +88,7 @@ void Highway::buildWalls() {
         return nodes.size()-1;
     };
     wallRanges_.resize(sections_.size());
-    struct End { float footing{},height=1.f; };
+    struct End { float footing{},height=1.f,guard{}; };
     const auto connect=[&](V3 from,V3 to,End first=End{},End last=End{}) {
         if (rf::distance(from,to)<joinTolerance) return false;
         const auto left=joint(from),right=joint(to);
@@ -93,6 +97,8 @@ void Highway::buildWalls() {
             throw std::logic_error("Beltway wall perimeter branches at a road join");
         nodes[left].after=right;
         nodes[right].before=left;
+        nodes[left].guard=std::max(nodes[left].guard,first.guard);
+        nodes[right].guard=std::max(nodes[right].guard,last.guard);
         nodes[left].footingDrop=std::max(nodes[left].footingDrop,first.footing);
         nodes[right].footingDrop=std::max(nodes[right].footingDrop,last.footing);
         nodes[left].heightScale=std::min(nodes[left].heightScale,first.height);
@@ -104,9 +110,16 @@ void Highway::buildWalls() {
         const bool atGradeStart=!road.mainline() && !road.connector();
         const auto transition=[&](float station) {
             // The pavement blends into surveyed city terrain at the ramp foot.
-            if (!atGradeStart) return End{};
-            const float progress=smoothUnit(station/Highway::rampGroundBlendLength);
-            return End{.18f*(1.f-progress),rf::mix(.22f,1.f,progress)};
+            const float progress=atGradeStart?smoothUnit(station/Highway::rampGroundBlendLength):1.f;
+            End result{.18f*(1.f-progress),rf::mix(.22f,1.f,progress)};
+            if (road.stadiumBranch()) {
+                // Both sides of a merge use the same welded perimeter. Slip
+                // stationing ends inside the bore, so only ease at its mouth.
+                const float d=road.connector()?std::min(station-road.portalStart,road.portalEnd-station):
+                    station-road.portalStart;
+                result.guard=smoothUnit((d+80.f)/40.f);
+            }
+            return result;
         };
         for (std::size_t i=1;i<road.stations.size();++i) {
             const auto& a=road.stations[i-1];
@@ -147,8 +160,34 @@ void Highway::buildWalls() {
             const auto outgoing=at.after==missing?incoming:rightOf(after-at.point);
             const auto bisector=rf::normalized(incoming+outgoing);
             const auto across=bisector/std::max(.36f,rf::dot(bisector,outgoing));
-            // The broad concrete foot leaves the full paved safety clearance inside the wall.
-            path.joints.push_back({at.point+across*roadWallInset,across,at.footingDrop,at.heightScale});
+            if (at.guard==1.f && rf::dot(incoming,outgoing)<-.70f) {
+                // A miter at a fork produces a collision spear. Turn the
+                // continuous rail around the end of the dividing wall. Hold
+                // its lane-facing radius and narrow the back of the casting
+                // so the inside of the arc cannot fold over itself.
+                constexpr float scale=.68f;
+                constexpr float radius=roadWallInset+roadWallHalfWidth*(1.f-scale);
+                const float sweep=std::atan2(rf::cross(incoming,outgoing).y,rf::dot(incoming,outgoing));
+                const auto steps=unsigned(std::ceil(std::abs(sweep)/.16f));
+                for (unsigned j=0;j<=steps;++j) {
+                    const float t=sweep*float(j)/float(steps);
+                    const auto normal=incoming*std::cos(t)+rightOf(incoming)*std::sin(t);
+                    path.joints.push_back({at.point+normal*radius,normal*scale,at.footingDrop,at.heightScale,at.guard});
+                }
+            } else {
+                // A short sliver at the edge of a welded slip can leave a
+                // kink. Blend the rail toward its chord, never the lane.
+                auto center=at.point;
+                if (at.guard==1.f && at.before!=missing && at.after!=missing) {
+                    const float a=rf::flatDistance(before,at.point),b=rf::flatDistance(at.point,after);
+                    if (std::min(a,b)<.85f && a+b>.01f) {
+                        auto delta=rf::mix(before,after,a/(a+b))-at.point;
+                        delta.y=0.f;
+                        center+=delta*std::min(.53f,.09f/std::max(.001f,rf::length(delta)));
+                    }
+                }
+                path.joints.push_back({center+across*roadWallInset,across,at.footingDrop,at.heightScale,at.guard});
+            }
             at.placed=true;
             here=at.after;
         }
@@ -162,6 +201,29 @@ void Highway::buildWalls() {
         if (nodes[i].before==missing) walk(i);
     for (std::size_t i=0;i<nodes.size();++i)
         if (!nodes[i].placed) walk(i);
+
+    // The street cuts used one box per wall panel. Put a single welded
+    // collision ribbon in front of those joints, following the local road
+    // frame. Ease both ends below the verge before the junctions.
+    for (const auto& street:city.streets()) if (street.tunnel) {
+        constexpr float start=12.f;
+        const float run=street.length-2.f*start;
+        if (run<=0.f) continue;
+        const auto count=unsigned(std::ceil(run/2.5f));
+        for (const float side:{-1.f,1.f}) {
+            HighwayWall path{{},roadWallHalfWidth};
+            path.joints.reserve(count+1u);
+            for (unsigned j=0;j<=count;++j) {
+                const float d=run*float(j)/float(count);
+                const float at=side>0.f?start+d:street.length-start-d;
+                const float fade=smoothUnit(std::min(d,run-d)/7.f);
+                auto center=street.at(at,side*(street.halfWidth+.39f+.55f*(1.f-fade)));
+                center.y=city.streetElevation(street,at,0.f)-.22f*(1.f-fade);
+                path.joints.push_back({center,street.lateral(at)*(-side),.08f,.05f+.95f*fade,1.f});
+            }
+            walls_.push_back(std::move(path));
+        }
+    }
 
     medianOpenings_.clear();
     constexpr float halfOpening=12.f;

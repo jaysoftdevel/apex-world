@@ -247,7 +247,7 @@ struct WorldArt {
     std::vector<StaticNode> visibility;
     std::vector<unsigned> visibilityRoots;
     std::vector<unsigned> planarWaterBatches;
-    SceneVisibility ventVisibility;
+    SceneVisibility ventVisibility,tunnelLightVisibility;
     SceneVisibility facadeVisibility,lampVisibility,walkwayLightVisibility,plazaLightVisibility,monumentLightVisibility,
         signalVisibility,fixtureVisibility,airportLampVisibility,airportSpotVisibility,entryLightVisibility;
     std::vector<OpaqueFacade> opaqueFacades;

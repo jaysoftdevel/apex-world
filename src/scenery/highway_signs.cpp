@@ -58,7 +58,7 @@ static void tunnelSign(Art& art,const HighwayStation& station,float travel,float
     const auto lamp=hood-up*.065f;
     art.beam(TunnelLed,lamp-right*1.85f,lamp+right*1.85f,.04f,.04f);
     auto light=stripLight(lamp-up*.035f,rf::normalized(center-lamp),right*1.82f,.043f,
-                           185.f,2.4f,.49f,1.13f,{.88f,.95f,1,1});
+                           185.f,2.4f,.49f,1.13f,tunnelTint());
     light.castShadow=false;
     light.contactShadowReach=light.fogScattering=0.f;
     art.art.tunnelLights.push_back(light);

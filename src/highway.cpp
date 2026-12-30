@@ -781,7 +781,7 @@ void Highway::build(const CityLayout& city,bool reserveOnly) {
             }
         }
     }
-    buildWalls();
+    buildWalls(city);
     const auto append=[&](const HighwayWallFace& face) {
         const auto& [a,b,c,d]=face.corners;
         quad(triangles_,a,b,c,d);

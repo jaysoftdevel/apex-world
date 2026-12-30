@@ -91,13 +91,13 @@ inline void tunnelArt(Art& a,const CityLayout& city,const CityStreet& s) {
             if (i%4u==2u) {
                 const auto door=(foot+last)*.5f-n*.045f+up*1.47f;
                 a.cube(PressedSteel,door,{.10f,2.52f,1.65f},stripe,heading);
-                a.cube(TunnelLed,door+up*1.36f,{.15f,.19f,1.f},led,heading);
+                a.cube(TunnelLed,door+up*1.36f,{.15f,.19f,1.f},{1,1,1,1},heading);
             }
             const auto lamp=(u+v)*.5f+n*(s.halfWidth*.53f)-up*.16f;
             a.cube(PressedSteel,lamp+up*.07f,{.62f,.21f,4.26f},graphite,heading);
-            a.cube(TunnelLed,lamp-up*.065f,{.39f,.08f,3.98f},led,heading);
+            a.cube(TunnelLed,lamp-up*.065f,{.39f,.08f,3.98f},{1,1,1,1},heading);
             auto light=stripLight(lamp-up*.14f,up*(-1.f)-n*.12f,axis*1.95f,.16f,
-                                  4650.f,15.5f,.64f,1.12f,led);
+                                  4650.f,15.5f,.64f,1.12f,tunnelTint());
             light.fogScattering=.18f;
             a.art.tunnelLights.push_back(light);
         }

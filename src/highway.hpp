@@ -75,6 +75,7 @@ struct HighwayWall {
         V3 center, across;
         float footingDrop{};
         float heightScale=1.f;
+        float guard{}; // smooth transition from cast parapet to tunnel rail
     };
     std::vector<Joint> joints;
     float halfWidth{};
@@ -201,7 +202,7 @@ private:
     };
     std::map<std::pair<int,int>,std::vector<IndexedSegment>> cells_;
     void gradeSections(const CityLayout&,const std::vector<Joins>& joins);
-    void buildWalls();
+    void buildWalls(const CityLayout& city);
     bool sharesDeck(unsigned ramp,unsigned segment,unsigned trunk) const;
     bool sharesSurface(unsigned a,unsigned spanA,unsigned b,unsigned spanB) const;
 };
