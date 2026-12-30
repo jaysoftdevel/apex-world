@@ -51,6 +51,7 @@ struct StaticBatch {
     bool roadMarking{};
     unsigned roofLighting=~0u;
     int groveBand{}; // shared clump ID: positive for geometry, negative for the crossed cards
+    float detailReveal{}; // camera-only weight for arriving facade trim
 };
 // One entry per illuminated edge, independent of building detail and streaming.
 // The same midpoint samples are used for every frame and every camera.
@@ -82,6 +83,8 @@ struct BuildingLod {
     float detailHoldSeconds{};
     // Weight of the full wall behind the resident skyline during a handoff.
     float detailBlend{};
+    // Primary wall colours take precedence over mouldings and interior finishes.
+    std::vector<gfx::TextureId> facadePreviews{};
 };
 struct SignalHead { V3 position; float yaw; unsigned junction; bool alternate; unsigned roadsideSign=~0u; bool overnightFlash{}; unsigned stage{},stageCount{2},street=~0u,lane{}; float station{}; bool horizontal{}; };
 struct IntersectionLamp { unsigned junction; V3 foot; unsigned light; };

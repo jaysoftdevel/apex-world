@@ -13,6 +13,7 @@ namespace relay::scenery {
 namespace {
 
 void integrateLight(gfx::PreparedMipChain& levels,int edge) {
+    if (levels.size()==1u) return;
     auto& top=levels.front();
     // Keep exact linear sums between levels. Rounding each level into the next
     // otherwise builds up an artificial night glow across a distant facade.
@@ -116,12 +117,34 @@ void maskFacadeLighting(gfx::PreparedMipChain& levels,int edge,FacadeOccupancy l
 struct FinishUpload {
     jsd::MaterialMipmaps primary;
     gfx::PreparedMipChain alternateDay,alternateNight,dayBlocks;
+    int lightEdge{};
 };
+
+// A facade uses one immutable linear night map. Resolve the same authored
+// level as before, integrating only as far as the upload will read. The
+// independently streamed room textures still need every level.
+void finishFacadeLight(gfx::PreparedMipChain& night,const gfx::PreparedMipChain& day,
+                       int edge,FacadeOccupancy layout,int lightCap) {
+    const auto level=static_cast<std::size_t>(facadeLightLevel(edge,layout.rows,lightCap));
+    if (night.size()<=level) throw std::runtime_error("Missing night facade mip");
+    night.resize(level+1u);
+    maskFacadeLighting(night,edge,layout);
+    bakeFacadeBounce(night.back(),day.at(level));
+    if (level) night.erase(night.begin(),night.end()-1);
+}
+
+// Read effective settings on the render thread once for the whole atlas
+// set, so both tenants in every facade use the same quality limit.
+int facadeLightCap(Art& art) {
+    return art.uploadToRenderer([](auto& renderer) {
+        return gfx::textureEdgeLimit(renderer.settings().effective.textureQuality);
+    });
+}
 
 // Paint a second tenant in the same openings. Keep changes inside authored
 // glazing, including for arched masonry. A room backdrop fills its own bay.
 // The same silhouette attenuates transmitted light and tints the daylight view.
-void furnishWindows(FinishUpload& upload,FinishTexture request) {
+void furnishWindows(FinishUpload& upload,FinishTexture request,int lightCap) {
     auto& primary=upload.primary;
     const int edge=primary.edge;
     const bool room=request.roomId!=0;
@@ -133,7 +156,13 @@ void furnishWindows(FinishUpload& upload,FinishTexture request) {
     auto& day=upload.alternateDay;
     auto& night=upload.alternateNight;
     day=primary.maps.at(0);
-    night=primary.maps.at(3);
+    const auto& sourceNight=primary.maps.at(3);
+    if (room) night=sourceNight;
+    else {
+        const int level=facadeLightLevel(edge,layout.rows,lightCap);
+        if (int(sourceNight.size())<=level) throw std::runtime_error("Missing night facade mip");
+        night.assign(sourceNight.begin(),sourceNight.begin()+level+1);
+    }
     if (day.empty() || night.empty() || day.front().size()!=4ull*edge*edge ||
         night.front().size()!=day.front().size()) throw std::runtime_error("Missing window planes");
     auto& color=day.front();
@@ -200,13 +229,10 @@ void furnishWindows(FinishUpload& upload,FinishTexture request) {
         n=std::max(1,n/2);
     }
     if (room) integrateLight(night,edge);
-    else {
-        maskFacadeLighting(night,edge,layout);
-        for (std::size_t i=0;i<night.size();++i) bakeFacadeBounce(night[i],day.at(i));
-    }
+    else finishFacadeLight(night,day,edge,layout,lightCap);
 }
 
-FinishUpload loadFinish(const std::filesystem::path& materials,FinishTexture texture,int sourceLimit) {
+FinishUpload loadFinish(const std::filesystem::path& materials,FinishTexture texture,int sourceLimit,int lightCap) {
     // These finishes repeat across roads and façades. Keep their authored
     // compressed mip chains available for look-ahead on both renderers.
     const bool compress=texture.compressColor && !residentTurf(texture.name);
@@ -222,12 +248,10 @@ FinishUpload loadFinish(const std::filesystem::path& materials,FinishTexture tex
     // BC5 reconstructs normal length.
     if (!prepared.compressedNormal.empty())
         preserveCompressedNormalRoughness(levels[2],levels[1],prepared.edge);
-    if (texture.occupancy.columns || texture.roomId) furnishWindows(upload,texture);
+    if (texture.occupancy.columns || texture.roomId) furnishWindows(upload,texture,lightCap);
     if (texture.emissive && texture.occupancy.columns) {
-        maskFacadeLighting(levels[3],prepared.edge,texture.occupancy);
-        // Keep the area-integrated occupancy mips, including dark rooms.
-        for (std::size_t i=0;i<levels[3].size();++i)
-            bakeFacadeBounce(levels[3][i],levels[0].at(i));
+        finishFacadeLight(levels[3],levels[0],prepared.edge,texture.occupancy,lightCap);
+        upload.lightEdge=prepared.edge>>facadeLightLevel(prepared.edge,texture.occupancy.rows,lightCap);
     }
     if (compress && prepared.compressedAlbedo.empty()) {
         prepared.albedoBlocks=gfx::TextureBlocks::BC1;
@@ -244,45 +268,48 @@ FinishUpload loadFinish(const std::filesystem::path& materials,FinishTexture tex
 
 PreparedFinish registerFinish(Art& art,FinishTexture request,FinishUpload data) {
     auto& prepared=data.primary;
-    const auto upload=[&](int edge,gfx::PreparedMipChain levels,unsigned channel,gfx::PreparedMipChain blocks={}) {
-        auto format=gfx::TextureBlocks::None;
-        const bool resident=channel==0 && residentTurf(request.name);
-        if (channel==0 && !resident && request.compressColor) format=prepared.albedoBlocks;
-        if (channel==1 && !blocks.empty()) format=gfx::TextureBlocks::BC5Normal;
-        if (format==gfx::TextureBlocks::None) blocks.clear();
-        // Only surface detail streams independently of the light mask.
-        // Leave unmasked interior sets and other luminaires on their usual path.
-        const int baseEdge=facadeResidentEdge(request.coarseEdge,request.occupancy.rows,channel);
-        const auto texture=art.uploadToRenderer([&](auto& renderer) {
-            if (channel==3u && request.occupancy.rows>0) {
-                // A fixed linear texture never participates in row promotions,
-                // descriptor replacement or idle trimming on a motorway approach.
-                const int cap=gfx::textureEdgeLimit(renderer.settings().effective.textureQuality);
-                const int level=facadeLightLevel(edge,request.occupancy.rows,cap);
-                const int size=edge>>level;
-                return renderer.createTexture(size,size,levels.at(level),false);
-            }
-            if (resident) {
-                if (levels.empty() || levels.front().size()!=4ull*edge*edge)
-                    throw std::runtime_error("Incomplete turf colour map");
-                return renderer.createTexture(edge,edge,levels.front(),true);
-            }
-            return renderer.stageTextureMips(edge,edge,std::move(levels),channel==0,format,
-                baseEdge,std::move(blocks));
-        });
-        art.art.preparedTextures.push_back(texture);
-        return texture;
-    };
     auto& levels=prepared.maps;
-    PreparedFinish result;
     const int edge=prepared.edge;
-    result.surface={upload(edge,std::move(levels[0]),0,std::move(prepared.compressedAlbedo)),
-        upload(edge,std::move(levels[1]),1,std::move(prepared.compressedNormal)),upload(edge,std::move(levels[2]),2)};
-    if (request.emissive) result.emission=upload(prepared.edge,std::move(levels[3]),3);
-    if (!data.alternateDay.empty()) {
-        prepared.albedoBlocks=gfx::TextureBlocks::BC1;
-        result.alternateColor=upload(edge,std::move(data.alternateDay),0,std::move(data.dayBlocks));
-        result.alternateLight=upload(edge,std::move(data.alternateNight),3);
+    PreparedFinish result;
+    const auto publish=[&](gfx::Renderer& renderer,unsigned slot) {
+        const unsigned channel=slot==4u?0u:slot==5u?3u:slot;
+        const bool resident=channel==0u && residentTurf(request.name);
+        auto& pixels=slot==4u?data.alternateDay:slot==5u?data.alternateNight:levels[slot];
+        if (channel==3u && data.lightEdge)
+            return renderer.createTexture(data.lightEdge,data.lightEdge,pixels.front(),false);
+        if (resident) {
+            if (pixels.empty() || pixels.front().size()!=4ull*edge*edge)
+                throw std::runtime_error("Incomplete turf colour map");
+            return renderer.createTexture(edge,edge,pixels.front(),true);
+        }
+        auto format=gfx::TextureBlocks::None;
+        gfx::PreparedMipChain blocks;
+        if (channel==0u && request.compressColor) {
+            format=slot==4u?gfx::TextureBlocks::BC1:prepared.albedoBlocks;
+            if (format!=gfx::TextureBlocks::None)
+                blocks=std::move(slot==4u?data.dayBlocks:prepared.compressedAlbedo);
+        } else if (channel==1u && !prepared.compressedNormal.empty()) {
+            format=gfx::TextureBlocks::BC5Normal;
+            blocks=std::move(prepared.compressedNormal);
+        }
+        const int base=facadeResidentEdge(request.coarseEdge,request.occupancy.rows,channel);
+        return renderer.stageTextureMips(edge,edge,std::move(pixels),channel==0u,format,base,std::move(blocks));
+    };
+    // Small paired transfers avoid an extra loader/renderer rendezvous.
+    // Keep larger maps separate so a loading frame can intervene at any
+    // expensive upload. Limit fixed light pairs to 128 px, as the driver
+    // builds the mip chain. Room textures already have all their mips.
+    const std::array outputs{&result.surface.color,&result.surface.normal,&result.surface.orm,
+        &result.emission,&result.alternateColor,&result.alternateLight};
+    const unsigned slots=!data.alternateDay.empty()?6u:request.emissive?4u:3u;
+    const unsigned group=slots==6u && edge<=(data.lightEdge?128:256)?2u:1u;
+    for (unsigned first=0;first<slots;first+=group) {
+        art.uploadToRenderer([&](auto& renderer) {
+            for (unsigned slot=first;slot<first+group;++slot) {
+                *outputs[slot]=publish(renderer,slot);
+                art.art.preparedTextures.push_back(*outputs[slot]);
+            }
+        });
     }
     return result;
 }
@@ -293,18 +320,21 @@ PreparedFinish preparedFinish(Art& art,const std::filesystem::path& materials,st
                               FacadeOccupancy occupancy) {
     if (art.loadHeartbeat) art.loadHeartbeat();
     const FinishTexture texture{name,emissive,coarseEdge,compressColor,occupancy};
-    return registerFinish(art,texture,loadFinish(materials,texture,art.textureSourceLimit));
+    return registerFinish(art,texture,loadFinish(materials,texture,art.textureSourceLimit,
+        occupancy.columns?facadeLightCap(art):0));
 }
 
 std::vector<PreparedFinish> preparedFinishes(Art& art,const std::filesystem::path& materials,
                                              std::span<const FinishTexture> textures) {
     const int sourceLimit=art.textureSourceLimit;
-    const auto prepare=[&](FinishTexture texture) { return loadFinish(materials,texture,sourceLimit); };
+    const bool facades=std::ranges::any_of(textures,[](auto& t) { return t.occupancy.columns!=0; });
+    const int lightCap=facades?facadeLightCap(art):0;
+    const auto prepare=[&](FinishTexture texture) { return loadFinish(materials,texture,sourceLimit,lightCap); };
     std::vector<PreparedFinish> results;
     results.reserve(textures.size());
 
     // Keep room for rendering and city construction. Bound decoded assets in RAM
-    // by feeding a worker slot only after its previous result has been registered.
+    // by refilling large slots only after registration.
     constexpr unsigned maxWorkers=4;
     const unsigned cores=rf::availableHardwareThreads();
     const auto count=std::min<std::size_t>(cores>2u?std::min(maxWorkers,cores-2u):1u,textures.size());
@@ -323,8 +353,11 @@ std::vector<PreparedFinish> preparedFinishes(Art& art,const std::filesystem::pat
     for (std::size_t i=0;i<count;++i) schedule(i);
     for (std::size_t i=0;i<textures.size();++i) {
         if (art.loadHeartbeat) art.loadHeartbeat();
-        results.push_back(registerFinish(art,textures[i],pending[i%count].get()));
-        if (i+count<textures.size()) schedule(i+count);
+        auto ready=pending[i%count].get();
+        const bool overlap=ready.primary.edge<=(ready.lightEdge?128:256) && !ready.alternateDay.empty();
+        if (overlap && i+count<textures.size()) schedule(i+count);
+        results.push_back(registerFinish(art,textures[i],std::move(ready)));
+        if (!overlap && i+count<textures.size()) schedule(i+count);
     }
     return results;
 }

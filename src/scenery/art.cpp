@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <stdexcept>
+#include <utility>
 
 namespace relay::scenery {
 
@@ -460,6 +461,51 @@ unsigned Art::buildingTile(V3 position) {
     return it->second;
 }
 
+namespace {
+// Mesh IDs are returned synchronously. Group small, independent clusters
+// before handing them to the render thread, retaining the exact upload order.
+// Bounds, indexing, large allocations and oversized batches stay on the
+// existing worker path. No queued references outlive the dispatch.
+class ClusterUploads {
+    struct Entry {
+        Art::ClusterMesh mesh;
+        V3 low,high;
+        gfx::IndexedTriangles indexed;
+    };
+    Art& art_;
+    std::array<Entry,16> entries_;
+    std::size_t count_{},vertices_{};
+    static constexpr std::size_t maxVertices=12288; // 576 KiB of input
+public:
+    explicit ClusterUploads(Art& art) : art_(art) {}
+
+    void flush() {
+        if (!count_) return;
+        art_.publishMeshes(count_,[&] {
+            for (std::size_t n=0;n<count_;++n) {
+                auto& entry=entries_[n];
+                auto& m=entry.mesh;
+                art_.upload(m.vertices,m.finish,m.layer,entry.low,entry.high,false,m.buildingLod,&entry.indexed);
+            }
+        });
+        count_=vertices_=0;
+    }
+
+    void add(Art::ClusterMesh mesh) {
+        const auto size=mesh.vertices.size();
+        if (size+vertices_>maxVertices || count_==entries_.size()) flush();
+        const auto [low,high]=Art::limits(mesh.vertices);
+        if (!art_.renderDispatch || size>maxVertices) {
+            art_.upload(mesh.vertices,mesh.finish,mesh.layer,low,high,false,mesh.buildingLod);
+            return;
+        }
+        auto indexed=art_.clusterBatches && size>=96u?gfx::indexTriangleSoup(mesh.vertices):gfx::IndexedTriangles{};
+        entries_[count_++]={std::move(mesh),low,high,std::move(indexed)};
+        vertices_+=size;
+    }
+};
+}
+
 void Art::finishBuildingLods() {
     for (auto& [key,lighting]:crownLights) {
         auto& trim=lighting.trim;
@@ -475,12 +521,13 @@ void Art::finishBuildingLods() {
     crownLights.clear();
     // Building placement flushes its other clusters in small sweeps. Keep the
     // inexpensive façade panels together until all buildings in a cell are known.
+    ClusterUploads uploads(*this);
     while (!facadeClusters_.empty()) {
         if (loadHeartbeat) loadHeartbeat();
         auto entry=facadeClusters_.extract(facadeClusters_.begin());
-        const auto [low,high]=limits(entry.mapped());
-        upload(entry.mapped(),std::get<2>(entry.key()),SceneryLayer::Buildings,low,high,false,std::get<3>(entry.key()));
+        uploads.add({std::move(entry.mapped()),SceneryLayer::Buildings,std::get<2>(entry.key()),std::get<3>(entry.key())});
     }
+    uploads.flush();
     gfx::Material material;
     material.roughness=.79f;
     material.indirectSpecular=.16f;
@@ -716,16 +763,19 @@ void Art::finishClusterBatch() {
 
 void Art::finishClusters() {
     finishPalms();
-    while (!clusters.empty()) finishClusterBatch();
+    ClusterUploads uploads(*this);
+    while (!clusters.empty()) uploads.add(takeClusterBatch());
+    uploads.flush();
 }
 
 void Art::finishRoadMeshes() {
+    ClusterUploads uploads(*this);
     while (!roadClusters_.empty()) {
         if (loadHeartbeat) loadHeartbeat();
         auto entry=roadClusters_.extract(roadClusters_.begin());
-        const auto [low,high]=limits(entry.mapped());
-        upload(entry.mapped(),std::get<3>(entry.key()),std::get<2>(entry.key()),low,high);
+        uploads.add({std::move(entry.mapped()),std::get<2>(entry.key()),std::get<3>(entry.key()),~0u});
     }
+    uploads.flush();
 }
 
 void Art::indexStreetWalks() {

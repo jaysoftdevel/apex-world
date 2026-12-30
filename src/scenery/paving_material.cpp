@@ -1,10 +1,15 @@
 #include "paving_material.hpp"
+#include <jsd/texture_build_cache.hpp>
 #include "city_layout.hpp"
 #include "art.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <frontier/jobs.hpp>
+#include <optional>
 #include <stdexcept>
+#include <system_error>
+#include <vector>
 
 namespace relay::scenery {
 namespace {
@@ -12,34 +17,55 @@ struct Grain {
     float cover{},mineral{},tilt{};
 };
 
-// Scatter irregular, slightly flattened chips. Search both sides of each
-// cell boundary so stones that straddle the wrap are never cut in half.
-Grain crushedStone(float u,float v,int cells,uint32_t seed) {
-    const float x=u*float(cells),y=v*float(cells);
-    const int ix=int(std::floor(x-.5f)),iy=int(std::floor(y-.5f));
-    Grain nearest;
-    for (int j=iy;j<=iy+1;++j) for (int i=ix;i<=ix+1;++i) {
-        const auto key=seed+uint32_t((i+cells)%cells)*747796405u+uint32_t((j+cells)%cells)*2891336453u;
-        const float dx=x-float(i)-.23f-.54f*random01(key);
-        const float dy=y-float(j)-.23f-.54f*random01(key+41u);
-        const float tilt=random01(key+71u)-.5f;
-        const float ax=dx+tilt*dy,ay=dy-tilt*dx;
-        const float radius=.19f+.27f*random01(key+137u);
-        const float q=(ax*ax+ay*ay*(.83f+random01(key+79u))+.52f*std::abs(ax*ay))/(radius*radius);
-        const float cover=1.f-smooth((q-.26f)*1.32f);
-        if (cover>nearest.cover) nearest={cover,random01(key+173u),tilt};
+// A stone spans many texels. Compute its seed-dependent values once per
+// lattice cell and share this read-only table for the duration of this bake.
+struct StoneField {
+    struct Stone { float offsetX,offsetY,tilt,radius,aspect,mineral; };
+    int cells;
+    std::vector<Stone> data;
+
+    StoneField(int size,uint32_t seed) : cells(size) {
+        data.reserve(std::size_t(size)*size);
+        for (int j=0;j<size;++j) for (int i=0;i<size;++i) {
+            const auto key=seed+uint32_t(i)*747796405u+uint32_t(j)*2891336453u;
+            data.push_back({.54f*random01(key),.54f*random01(key+41u),random01(key+71u)-.5f,
+                .19f+.27f*random01(key+137u),.83f+random01(key+79u),random01(key+173u)});
+        }
     }
-    return nearest;
-}
+
+    Grain sample(float u,float v) const {
+        const float x=u*float(cells),y=v*float(cells);
+        const int ix=int(std::floor(x-.5f)),iy=int(std::floor(y-.5f));
+        Grain nearest;
+        // Search both sides of each cell boundary and preserve the original
+        // subtraction order so the texture stays identical at the seams.
+        for (int j=iy;j<=iy+1;++j) for (int i=ix;i<=ix+1;++i) {
+            const auto& stone=data[((j+cells)%cells)*cells+(i+cells)%cells];
+            const float dx=x-float(i)-.23f-stone.offsetX;
+            const float dy=y-float(j)-.23f-stone.offsetY;
+            const float ax=dx+stone.tilt*dy,ay=dy-stone.tilt*dx;
+            const float q=(ax*ax+ay*ay*stone.aspect+.52f*std::abs(ax*ay))/(stone.radius*stone.radius);
+            const float cover=1.f-smooth((q-.26f)*1.32f);
+            if (cover>nearest.cover) nearest={cover,stone.mineral,stone.tilt};
+        }
+        return nearest;
+    }
+};
+
+struct Aggregate {
+    StoneField chips,grit,ballast;
+    explicit Aggregate(bool asphalt) :
+        chips(asphalt?198:119,asphalt?1787u:19801u),grit(asphalt?383:0,7109u),ballast(asphalt?107:0,37819u) {}
+};
 
 struct MixSample {
     V3 srgb;
     float height,roughness,occlusion,retention;
 };
 
-MixSample materialSample(PavingMix mix,float u,float v,float grit,float footprint) {
+MixSample materialSample(const Aggregate& field,PavingMix mix,float u,float v,float grit,float footprint) {
     const bool asphalt=mix==PavingMix::Asphalt;
-    const auto mineral=crushedStone(u,v,asphalt?198:119,asphalt?1787u:19801u);
+    const auto mineral=field.chips.sample(u,v);
     const float sand=tileNoise(u,v,433,467,33113u)-.5f;
     const float fines=tileNoise(u,v,93,127,7211u)-.5f;
     const float pore=smooth((tileNoise(u,v,271,249,371u)-.72f)*4.5f);
@@ -47,12 +73,12 @@ MixSample materialSample(PavingMix mix,float u,float v,float grit,float footprin
         // Fill the voids around the 10–16 mm stones with smaller chips.
         // Each stone carries its own mineral tint and surface response.
         // Both pitches close at the tile edge, including the offset course.
-        const auto gritStone=crushedStone(u+.193f,v+.087f,383,7109u);
+        const auto gritStone=field.grit.sample(u+.193f,v+.087f);
         const float cluster=tileNoise(u,v,37,43,6217u)-.5f;
         // Slightly larger angular fragments collect in open-graded
         // patches. Reuse the slow binder field for all three maps, so
         // the roughness, exposed mineral colour and drainage coincide.
-        const auto ballast=crushedStone(u+.409f,v+.263f,107,37819u);
+        const auto ballast=field.ballast.sample(u+.409f,v+.263f);
         // Warp the binder distribution at a slower, periodic scale. The
         // aggregate itself stays fixed, so its physical size is unchanged.
         const float weather=tileNoise(u,v,3,4,16273u)-.5f;
@@ -129,11 +155,30 @@ PavingMaps makePavingMaps(PavingMix mix,int edge,const std::function<void()>& he
     PavingMaps maps{image(),image(),image()};
     std::vector<float> height(count);
     const float step=1.f/float(edge);
-    for (int y=0;y<edge;++y) {
-        if (heartbeat && y%128==0) heartbeat();
+    // Leave room for the loading scene and asset worker. The calling
+    // thread takes one lane and remains the only caller of heartbeat.
+    std::optional<rf::Jobs> workers;
+    const unsigned cores=rf::availableHardwareThreads();
+    if (edge>=512 && cores>=4u) {
+        try { workers.emplace(std::min(3u,cores-3u)); }
+        catch (const std::system_error&) { /* Thread exhaustion: run locally. */ }
+    }
+    const auto rows=[&](auto row) {
+        for (int start=0;start<edge;start+=128) {
+            if (heartbeat) heartbeat();
+            const auto run=[&](std::size_t first,std::size_t last) {
+                for (auto y=first;y<last;++y) row(start+int(y));
+            };
+            const int countRows=std::min(128,edge-start);
+            if (workers) workers->parallelFor(countRows,16,run);
+            else run(0,countRows);
+        }
+    };
+    const Aggregate field(mix==PavingMix::Asphalt);
+    rows([&](int y) {
         for (int x=0;x<edge;++x) {
             const auto i=std::size_t(y)*edge+x;
-            const auto q=materialSample(mix,(float(x)+.5f)*step,(float(y)+.5f)*step,random01(uint32_t(i)+48539u)-.5f,step*CityPaving::tileAlong);
+            const auto q=materialSample(field,mix,(float(x)+.5f)*step,(float(y)+.5f)*step,random01(uint32_t(i)+48539u)-.5f,step*CityPaving::tileAlong);
             height[i]=q.height;
             auto* color=maps.color.rgba.data()+4*i;
             color[0]=surfaceByte(q.srgb.x/255.f);
@@ -146,7 +191,8 @@ PavingMaps makePavingMaps(PavingMix mix,int edge,const std::function<void()>& he
             orm[2]=0;
             orm[3]=surfaceByte(q.retention);
         }
-    }
+    });
+    // All height rows, including the wraparound neighbours, are complete.
     const bool flags=mix==PavingMix::Sidewalk || mix==PavingMix::Kerb;
     const float metres=mix==PavingMix::Asphalt?aggregateMetres:3.54f;
     const float scale=.5f/((flags?CityPaving::tileAlong:metres)*step);
@@ -155,8 +201,7 @@ PavingMaps makePavingMaps(PavingMix mix,int edge,const std::function<void()>& he
     const auto at=[&](int x,int y) {
         return height[std::size_t(unsigned(y)&mask)*edge+(unsigned(x)&mask)];
     };
-    for (int y=0;y<edge;++y) {
-        if (heartbeat && y%128==0) heartbeat();
+    rows([&](int y) {
         for (int x=0;x<edge;++x) {
             const auto i=std::size_t(y)*edge+x;
             const float l=at(x-1,y),r=at(x+1,y),t=at(x,y-1),b=at(x,y+1);
@@ -185,13 +230,37 @@ PavingMaps makePavingMaps(PavingMix mix,int edge,const std::function<void()>& he
             orm[1]=surfaceByte(float(orm[1])/255.f+.072f*relief);
             orm[3]=surfaceByte(float(orm[3])/255.f+.12f*relief);
         }
+    });
+    return maps;
+}
+
+// One slot per material at production resolution. Increment this revision
+// whenever the procedural recipe, tile scale or surface encoding changes.
+static PavingMaps loadPaving(PavingMix mix,int edge,const std::function<void()>& heartbeat) {
+    if (edge!=(mix==PavingMix::Asphalt?2048:1024)) return makePavingMaps(mix,edge,heartbeat);
+    const auto dir=jsd::texture_build::directory();
+    if (dir.empty()) return makePavingMaps(mix,edge,heartbeat);
+    const jsd::texture_build::Slot slot(dir,"paving-"+std::to_string(unsigned(mix)),
+        {0x4150455850415601ull,unsigned(mix),unsigned(edge),4});
+    const auto channels=[](PavingMaps& maps) {
+        using Channel=std::span<unsigned char>;
+        return std::array<Channel,3>{maps.color.rgba,maps.normal.rgba,maps.orm.rgba};
+    };
+    if (heartbeat) heartbeat();
+    if (slot.present()) {
+        const auto map=[&] { return jsd::Image{edge,edge,4,std::vector<unsigned char>(std::size_t(edge)*edge*4)}; };
+        PavingMaps result{map(),map(),map()};
+        if (slot.load(channels(result))) return result;
     }
+    auto maps=makePavingMaps(mix,edge,heartbeat);
+    if (heartbeat) heartbeat();
+    slot.save(channels(maps));
     return maps;
 }
 
 SurfaceMaps stagePaving(Art& art,PavingMix mix) {
     const int edge=std::min(art.textureSourceLimit,mix==PavingMix::Asphalt?2048:1024);
-    auto maps=makePavingMaps(mix,edge,art.loadHeartbeat);
+    auto maps=loadPaving(mix,edge,art.loadHeartbeat);
     // The projected aggregate repeats obliquely on both city and motorway
     // meshes. Keep the three channels at the same preset-capped resolution.
     // In particular a BC5 edge or a late normal mip can cut a dark line

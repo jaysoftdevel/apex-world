@@ -5,6 +5,7 @@
 #include "city_queue.hpp"
 #include "sign_atlas.hpp"
 #include "signs.hpp"
+#include "obstacle_grid.hpp"
 
 #include <cstdio>
 #include <memory>
@@ -456,6 +457,7 @@ void sidewalkFurniture(Art& a,const CityLayout& city) {
 }
 
 void sidewalkWalks(Art& a,const CityLayout& city) {
+    ObstacleGrid obstacles(a.art.obstacles);
     std::vector<bool> shoppingStreet(city.streets().size());
     for (const auto& building:a.art.mapBuildings)
         if (building.commercial && building.sourceStreet) shoppingStreet[*building.sourceStreet]=true;
@@ -491,7 +493,8 @@ void sidewalkWalks(Art& a,const CityLayout& city) {
                 for (unsigned step=0;step<=6 && clear;++step) clear=safe(rf::mix(start,end,float(step)/6.f));
                 if (!clear) continue;
                 const V3 center=(start+end)*.5f;
-                const bool blocked=std::any_of(a.art.obstacles.begin(),a.art.obstacles.end(),[&](const WorldObstacle& obstacle) {
+                const float reach=length*.5f+.45f;
+                const bool blocked=obstacles.any(center,reach,reach,[&](const WorldObstacle& obstacle) {
                     const V3 delta=center-obstacle.position;
                     const float extent=length*.5f+std::hypot(obstacle.halfExtent.x,obstacle.halfExtent.z)+.45f;
                     if (std::abs(delta.x)>extent || std::abs(delta.z)>extent) return false;

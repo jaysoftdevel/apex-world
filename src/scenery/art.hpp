@@ -9,6 +9,7 @@
 #include <map>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 
 namespace relay::scenery {
 
@@ -82,6 +83,24 @@ public:
     uint32_t storefrontDesigns{};
     Art(gfx::Renderer& g,Color highlight);
     const gfx::Capabilities& capabilities() const { return renderer_.capabilities(); }
+    // A CityRenderDispatch acknowledges its callback before returning. Lend
+    // this private construction batch to the owner for a single bounded
+    // handoff. Nested uploadToRenderer calls are already on the right thread.
+    template<class Operation>
+    void publishMeshes(std::size_t count,Operation operation) {
+        if (!renderDispatch || count<2u || count>16u) return operation();
+        auto& batches=art.batches;
+        if (batches.capacity()-batches.size()<count)
+            batches.reserve(std::max(batches.size()+count,batches.capacity()*2));
+        auto dispatch=std::exchange(renderDispatch,{});
+        try {
+            dispatch(operation);
+        } catch (...) {
+            renderDispatch=std::move(dispatch);
+            throw;
+        }
+        renderDispatch=std::move(dispatch);
+    }
     template<class Operation>
     auto uploadToRenderer(Operation operation) -> std::invoke_result_t<Operation,gfx::Renderer&> {
         if (!renderDispatch) return operation(renderer_);

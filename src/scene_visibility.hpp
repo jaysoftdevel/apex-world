@@ -14,15 +14,31 @@ public:
         nodes_.clear();
         items_.clear();
         items_.reserve(count);
-        append(0u,count,bounds);
+        tailItem_=tailNode_=0;
+        append(0u,count,bounds,true);
     }
 
     template <class Bounds>
-    void append(unsigned first,unsigned last,Bounds bounds) {
+    void append(unsigned first,unsigned last,Bounds bounds,bool seal=false) {
         if (first==last) return;
-        const auto begin=static_cast<unsigned>(items_.size());
+        auto begin=static_cast<unsigned>(items_.size());
         for (unsigned id=first;id<last;++id) items_.push_back({bounds(id),id});
-        index(begin,static_cast<unsigned>(items_.size()));
+        const auto end=static_cast<unsigned>(items_.size());
+        // Repack only the newest small trees. Once sealed, a root is never
+        // sorted again on the driving thread. Large appends stand alone.
+        constexpr unsigned maxTail=512u;
+        const unsigned size=end-tailItem_;
+        if (size>=maxTail) seal=true;
+        if (seal && begin>tailItem_) {
+            nodes_.resize(tailNode_);
+            if (size<=maxTail) begin=tailItem_;
+            else index(tailItem_,begin);
+        }
+        index(begin,end);
+        if (seal) {
+            tailItem_=end;
+            tailNode_=static_cast<unsigned>(nodes_.size());
+        }
     }
 
     template <class Test, class Visit>
@@ -74,6 +90,7 @@ private:
     };
     std::vector<Item> items_;
     std::vector<Node> nodes_;
+    unsigned tailItem_{},tailNode_{};
 
     void index(unsigned begin,unsigned end) {
         auto lower=items_[begin].bounds.center-items_[begin].bounds.halfExtent;

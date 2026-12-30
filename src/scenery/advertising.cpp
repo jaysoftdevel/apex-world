@@ -5,6 +5,7 @@
 #include "roads.hpp"
 #include "furniture.hpp"
 #include "workshop_advertising.hpp"
+#include "obstacle_grid.hpp"
 
 #include <limits>
 
@@ -182,11 +183,11 @@ void commercialBoard(Art& art,const CityLayout& city,const Parcel& site,float he
     art.flush(large?SceneryLayer::Billboard:SceneryLayer::Advertising);
 }
 
-bool boardVisibleFrom(const Art& art,V3 eye,V3 target) {
+bool boardVisibleFrom(ObstacleGrid& obstacles,V3 eye,V3 target) {
     const auto middle=(eye+target)*.5f;
     const auto delta=target-eye;
     const float halfX=std::abs(delta.x)*.50f,halfZ=std::abs(delta.z)*.50f;
-    return std::ranges::none_of(art.art.obstacles,[&](const WorldObstacle& obstacle) {
+    return !obstacles.any(middle,halfX,halfZ,[&](const WorldObstacle& obstacle) {
         const auto relative=obstacle.position-middle;
         const float reach=obstacle.halfExtent.x+obstacle.halfExtent.z;
         if (std::abs(relative.x)>halfX+reach || std::abs(relative.z)>halfZ+reach) return false;
@@ -199,6 +200,7 @@ bool boardVisibleFrom(const Art& art,V3 eye,V3 target) {
 } // namespace
 
 void cityAdvertising(Art& art,const CityLayout& city,const Parcels& lots) {
+    ObstacleGrid obstacles(art.art.obstacles);
     std::vector<V3> posters,boards,largeBoards;
     WorkshopCampaigns workshops(city);
     const auto spaced=[](const auto& points,V3 p,float distance) {
@@ -246,7 +248,7 @@ void cityAdvertising(Art& art,const CityLayout& city,const Parcels& lots) {
                     constexpr float width=10.4f,signHeight=4.84f,bottom=4.62f;
                     const Parcel plot{p,front,rf::cross({0,1,0},front),width,2.38f};
                     const auto center=p+V3{0,bottom+signHeight*.5f,0};
-                    if (!vacant(plot,.65f,true) || !boardVisibleFrom(art,eye,center) ||
+                    if (!vacant(plot,.65f,true) || !boardVisibleFrom(obstacles,eye,center) ||
                         rf::dot(rf::normalized(eye-center),front)<.45f) continue;
                     const unsigned seed=i*7751u+unsigned(station)+unsigned(bank>0.f);
                     if (!reserveBoard(art,city,plot,signHeight,bottom)) continue;
@@ -290,7 +292,7 @@ void cityAdvertising(Art& art,const CityLayout& city,const Parcels& lots) {
                     const float bottom=rf::mix(3.42f,5.68f,density);
                     const Parcel plot{p,front,rf::cross({0,1,0},front),width,2.44f};
                     const auto face=p+V3{0,bottom+width*.25f,0}+front*.22f;
-                    if (!vacant(plot,.76f) || !boardVisibleFrom(art,eye,face)) continue;
+                    if (!vacant(plot,.76f) || !boardVisibleFrom(obstacles,eye,face)) continue;
                     if (!reserveBoard(art,city,plot,width*.50f,bottom)) continue;
                     commercialBoard(art,city,plot,width*.50f,bottom,
                         districtCampaign(district,seed+count),CitySignType::IlluminatedBillboard,workshops.pick(p,seed+count),eye);
@@ -378,7 +380,7 @@ void cityAdvertising(Art& art,const CityLayout& city,const Parcels& lots) {
                     const Parcel plot{p,front,right,width,2.25f};
                     const float bottom=std::max(width>12.f?6.28f:5.21f,station.center.y-p.y+2.25f);
                     const float height=width*(width>12.f?.295f:.315f);
-                    if (!vacant(plot,3.35f) || !boardVisibleFrom(art,eye,p+V3{0,bottom+height*.5f,0})) continue;
+                    if (!vacant(plot,3.35f) || !boardVisibleFrom(obstacles,eye,p+V3{0,bottom+height*.5f,0})) continue;
                     const bool clear=std::ranges::all_of(std::array{-.52f,0.f,.52f},[&](float x) {
                         return !highway.reserves(plot.at(x*width,0),5.2f);
                     });

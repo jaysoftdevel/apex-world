@@ -36,17 +36,24 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
     NeighborhoodModels neighborhoodModels(a);
     struct Rooftop { Parcel plot; float height; unsigned seed; };
     std::vector<Rooftop> advertisingRoofs;
-    const auto streetSide=[&](const CityStreet& road,float distance,float side,float width,float depth,float setback=2.6f) {
+    const auto streetFootprint=[](const CityStreet& road,float distance,float side,float width,float depth,float setback) {
         const V3 front=road.lateral(distance)*(-side);
-        auto p=road.at(distance,side*(road.halfWidth+road.vergeWidth(distance,side)+setback+depth*.5f));
-        p.y=city.elevation(p.x,p.z)-.20f;
+        const auto p=road.at(distance,side*(road.halfWidth+road.vergeWidth(distance,side)+setback+depth*.5f));
         return Parcel{p,front,rf::cross({0,1,0},front),width,depth};
     };
-    const auto fits=[&](const Parcel& parcel,float edgePad=.84f,float vergeGap=.61f) {
+    const auto survey=[&](Parcel& plot) {
+        plot.center.y=city.elevation(plot.center.x,plot.center.z)-.20f;
+    };
+    const auto streetSide=[&](const CityStreet& road,float distance,float side,float width,float depth,float setback=2.6f) {
+        auto plot=streetFootprint(road,distance,side,width,depth,setback);
+        survey(plot);
+        return plot;
+    };
+    const auto clearance=[&](const Parcel& parcel,float edgePad=.84f,float vergeGap=.61f) {
         const float reach=std::hypot(parcel.width,parcel.depth)*.5f;
         if (port::reserved(parcel.center.x,parcel.center.z,reach) || northstar::reserved(parcel.center,reach) ||
             std::hypot(parcel.center.x-southern::signX,parcel.center.z-southern::signZ)<235.f+reach ||
-            airport::contains(parcel.center,airport::residentialSetback+reach) || lots.occupied(parcel) ||
+            airport::contains(parcel.center,airport::residentialSetback+reach) ||
             city.railway().reserves(parcel.center,reach+.6f) ||
             city.highway().reserves(parcel.center,reach+2.6f))
             return false;
@@ -60,8 +67,11 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         }
         return true;
     };
-    const auto accessFor=[&](const Parcel& plot,const CityStreet& road,float doorOffset,
-                             float maxLength=19.f,float halfWidth=.63f) -> std::optional<Frontage> {
+    const auto fits=[&](const Parcel& parcel,float edgePad=.84f,float vergeGap=.61f) {
+        return !lots.occupied(parcel) && clearance(parcel,edgePad,vergeGap);
+    };
+    const auto projectAccess=[&](const Parcel& plot,const CityStreet& road,float doorOffset,
+                                 float maxLength,float halfWidth) -> std::optional<Frontage> {
         auto door=plot.at(doorOffset,plot.depth*.50f+.07f);
         const auto [along,offset]=road.project(door);
         const float side=offset<0.f?-1.f:1.f;
@@ -77,7 +87,13 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         const auto right=rf::cross(V3{0,1,0},forward);
         const Parcel walk{(door+curb)*.5f,forward,right,halfWidth*2.f,length};
         if (lots.occupied(walk) || northstar::reserved(walk.center,std::hypot(walk.depth,walk.width)*.5f)) return {};
-        const auto sections=unsigned(std::max(2.f,std::ceil(length/1.85f)));
+        return Frontage{{door,curb},walk};
+    };
+    const auto finishAccess=[&](const Parcel& plot,Frontage access) -> std::optional<Frontage> {
+        auto& [door,curb]=access.line;
+        const auto right=access.walk.right;
+        const float halfWidth=access.walk.width*.5f;
+        const auto sections=unsigned(std::max(2.f,std::ceil(access.walk.depth/1.85f)));
         for (unsigned step=0;step<=sections;++step) {
             const auto center=rf::mix(door,curb,float(step)/float(sections));
             const auto left=center-right*halfWidth,rightEdge=center+right*halfWidth;
@@ -87,7 +103,13 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         }
         door.y=std::max(city.elevation(door.x,door.z)+.032f,plot.center.y+BuildingDesign::base);
         curb.y=a.pavingGrid.elevation(city,curb)+.021f;
-        return Frontage{{door,curb},walk};
+        return access;
+    };
+    const auto accessFor=[&](const Parcel& plot,const CityStreet& road,float doorOffset,
+                             float maxLength=19.f,float halfWidth=.63f) -> std::optional<Frontage> {
+        const auto approach=projectAccess(plot,road,doorOffset,maxLength,halfWidth);
+        if (!approach) return {};
+        return finishAccess(plot,*approach);
     };
     const auto paveAccess=[&](const Frontage& access,Finish surface=CityWalk,bool levelEntrance=true) {
         lots.insert(access.walk);
@@ -1098,14 +1120,21 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         return !road.rampDirection && road.kind!=StreetKind::Bridge && road.kind!=StreetKind::Drag &&
             road.circuit==CircuitSection::None;
     };
-    const auto parkFits=[&](const Parcel& plot,LandUse use) {
-        if (city.landUse(plot.center)!=use || !fits(plot)) return false;
+    // Infill tests millions of candidates along already developed streets.
+    // Reject occupied footprints in the horizontal parcel index before sampling
+    // terrain. Reject blocked paths before surveying nine points and four corners.
+    const auto parkAccess=[&](Parcel& plot,LandUse use,const CityStreet& road,float maxLength,
+                              float halfWidth) -> std::optional<Frontage> {
+        if (lots.occupied(plot) || city.landUse(plot.center)!=use) return {};
+        survey(plot);
+        const auto approach=projectAccess(plot,road,0.f,maxLength,halfWidth);
+        if (!approach || !clearance(plot)) return {};
         for (const float x:{-1.f,1.f}) for (const float z:{-1.f,1.f}) {
             const auto corner=plot.at(x*plot.width*.5f,z*plot.depth*.5f);
             if (city.landUse(corner)!=use ||
-                std::abs(city.elevation(corner.x,corner.z)-plot.center.y)>3.75f) return false;
+                std::abs(city.elevation(corner.x,corner.z)-plot.center.y)>3.75f) return {};
         }
-        return true;
+        return finishAccess(plot,*approach);
     };
     for (unsigned i=0;i<city.streets().size();++i) {
         const auto& road=city.streets()[i];
@@ -1127,9 +1156,8 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                     if (size[0]>width+1.f) continue;
                     for (const float shift:{0.f,-.20f,.20f}) for (const float setback:{2.2f,9.1f,20.2f}) {
                         const float station=std::clamp(along+shift*width,first,last);
-                        const auto plot=streetSide(road,station,side,size[0],size[1],setback);
-                        if (!parkFits(plot,use)) continue;
-                        if (const auto access=accessFor(plot,road,0.f,25.f,.96f))
+                        auto plot=streetFootprint(road,station,side,size[0],size[1],setback);
+                        if (const auto access=parkAccess(plot,use,road,25.f,.96f))
                             return std::pair{plot,*access};
                     }
                 }
@@ -1160,9 +1188,8 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                 const auto pocket=[&]() -> std::optional<std::pair<Parcel,Frontage>> {
                     for (const float setback:{1.86f,8.7f,15.2f,22.3f}) {
                         for (const auto& size:pocketSizes) {
-                            const auto plot=streetSide(road,station,side,size[0],size[1],setback);
-                            if (!parkFits(plot,use)) continue;
-                            if (const auto access=accessFor(plot,road,0.f,24.f,.72f))
+                            auto plot=streetFootprint(road,station,side,size[0],size[1],setback);
+                            if (const auto access=parkAccess(plot,use,road,24.f,.72f))
                                 return std::pair{plot,*access};
                         }
                     }
@@ -1209,9 +1236,8 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                 const auto pocket=[&]() -> std::optional<std::pair<Parcel,Frontage>> {
                     for (const float shift:{0.f,-2.1f,2.1f}) for (const float setback:{2.2f,9.1f,14.4f,22.3f}) {
                         const float along=std::clamp(station+shift,first,last);
-                        const auto plot=streetSide(road,along,side,5.7f,7.2f,setback);
-                        if (!parkFits(plot,use)) continue;
-                        if (const auto access=accessFor(plot,road,0.f,24.f,.72f))
+                        auto plot=streetFootprint(road,along,side,5.7f,7.2f,setback);
+                        if (const auto access=parkAccess(plot,use,road,24.f,.72f))
                             return std::pair{plot,*access};
                     }
                     return {};

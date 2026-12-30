@@ -115,3 +115,19 @@ target_link_libraries(relay-world PUBLIC JSD::GameEngineStatic)
 
 
 relay_warnings(relay-world)
+
+# Glassport is generated from code and compiled survey data. Invalidate the
+# baked terrain even on local edits that don't change the release version.
+file(GLOB_RECURSE terrain_inputs CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/*.inc" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h"
+    "${RACE_ENGINE}/include/frontier/*.hpp" "${RACE_ENGINE}/src/mesh_tools.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${terrain_inputs})
+set(terrain_identity "${CMAKE_SYSTEM_NAME}|${CMAKE_SYSTEM_PROCESSOR}|${CMAKE_CXX_COMPILER_ID}|${CMAKE_CXX_COMPILER_VERSION}|${CMAKE_CXX_FLAGS}|${CMAKE_CXX_FLAGS_RELEASE}|${CMAKE_CXX_FLAGS_DEBUG}|${APEX_RELAY_ENGINE_VERSION}")
+foreach(input IN LISTS terrain_inputs)
+    file(SHA256 "${input}" digest)
+    string(APPEND terrain_identity "|${digest}")
+endforeach()
+string(SHA256 terrain_digest "${terrain_identity}")
+set_property(SOURCE src/scenery/terrain.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+    "RELAY_TERRAIN_BUILD=\"${terrain_digest}-$<CONFIG>\"")

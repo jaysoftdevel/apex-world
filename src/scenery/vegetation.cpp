@@ -9,6 +9,7 @@
 #include "highway_groves.hpp"
 #include "materials.hpp"
 #include "city_queue.hpp"
+#include "obstacle_grid.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -995,6 +996,7 @@ void waterfrontGardens(Art& art,const CityLayout& city) {
 } // namespace
 
 void downtownTrees(Art& a,const CityLayout& city) {
+    ObstacleGrid obstacles(a.art.obstacles);
     const Color grille{.51f,.60f,.60f,1}, limestone{.76f,.75f,.70f,1};
     for (const auto& road:city.streets()) {
         const bool avenue=road.kind==StreetKind::Avenue;
@@ -1021,7 +1023,8 @@ void downtownTrees(Art& a,const CityLayout& city) {
                 const auto forward=road.heading(station,true);
                 const float yaw=std::atan2(forward.x,forward.z);
                 if (!a.clearOfStreetWalks(center,1.f) || city.highway().reserves(center,6.7f)) continue;
-                const bool blocked=std::any_of(a.art.obstacles.begin(),a.art.obstacles.end(),[&](const WorldObstacle& item) {
+                // Bound the rotated local margins in both horizontal axes.
+                const bool blocked=obstacles.any(center,1.8f,1.8f,[&](const WorldObstacle& item) {
                     const auto relative=rf::rotate(center-item.position,-item.yaw);
                     return std::abs(relative.x)<item.halfExtent.x+1.21f &&
                         std::abs(relative.z)<item.halfExtent.z+1.26f;
