@@ -1,5 +1,6 @@
 #include "airport_art.hpp"
 #include "entries.hpp"
+#include "parking_design.hpp"
 
 namespace relay::scenery {
 namespace {
@@ -15,6 +16,7 @@ class GarageArt {
     const airport::Rectangle footprint=site.building;
     const float halfWidth=footprint.width()*.5f,halfDepth=footprint.depth()*.5f;
     const float rampEdge=halfWidth-13.4f,rampEnd=halfDepth-13.f;
+    const float coreX=halfWidth-3.1f,coreZ=halfDepth-1.8f;
     const Color accent;
 
     V3 place(float x,float y,float z) const {
@@ -59,7 +61,7 @@ class GarageArt {
 
     void arrow(float x,float y,float z,float direction) {
         a.bucket[RoadPaint].triangle(place(x,y+.031f,z+direction*.9f),
-            place(x-.46f,y+.031f,z+direction*.10f),place(x+.46f,y+.031f,z+direction*.10f),yellow,up);
+            place(x+.46f*direction,y+.031f,z+direction*.10f),place(x-.46f*direction,y+.031f,z+direction*.10f),yellow,up);
         paint(x,y,z-direction*.48f,.17f,1.20f,yellow);
     }
 
@@ -88,8 +90,8 @@ class GarageArt {
             a.bucket[RoadPaint].quad(p,q,q+east*.146f,p+east*.146f,yellow,up);
         }
         const float x=(x0+x1)*.5f;
-        arrow(x+heading*2.6f,y,-heading*27.f,heading);
-        arrow(x-heading*2.6f,y+deckSpacing,heading*27.f,-heading);
+        arrow(x-heading*2.6f,y,-heading*(rampEnd+4.f),heading);
+        arrow(x+heading*2.6f,y+deckSpacing,heading*(rampEnd+4.f),-heading);
         a.flush(SceneryLayer::Buildings);
     }
 
@@ -97,22 +99,42 @@ class GarageArt {
         constexpr float width=3.13f;
         const int limit=static_cast<int>(std::floor((rampEdge-4.2f)/width));
         const float outside=rampEnd-4.5f;
+        // A 12.52 m central two-way spine runs uninterrupted from the
+        // portal to the back aisle, perpendicular to two parking streets.
+        constexpr int clear=2;
         for (float row:{-outside,-3.45f,3.45f,outside}) {
-            for (int bay=-limit;bay<=limit;++bay) {
-                paint(float(bay)*width,y,row,.085f,5.62f);
-                if (bay==limit || (bay+limit)%3==1) continue;
-                const auto center=place((float(bay)+.5f)*width,y,row);
-                const auto seed=0x6dc8041u+level*503u+unsigned(bay+limit)*29u+unsigned((row+outside+1.f)*17.f)+unsigned(footprint.west);
-                a.art.parkingBays.push_back({center,north*(row>0.f?1.f:-1.f),width,5.58f,seed,covered});
+            for (float side:{-1.f,1.f}) {
+                for (int bay=clear;bay<=limit;++bay) {
+                    paint(side*float(bay)*width,y,row,.085f,5.62f);
+                    if (bay==limit) continue;
+                    const auto center=place(side*(float(bay)+.5f)*width,y,row);
+                    const auto seed=0x6dc8041u+level*503u+unsigned(bay)*29u+unsigned(side>0.f)*277u+
+                        unsigned((row+outside+1.f)*17.f)+unsigned(footprint.west);
+                    const auto forward=north*(std::abs(row)>5.f?std::copysign(1.f,row):-std::copysign(1.f,row));
+                    a.art.parkingBays.push_back({center,forward,width-.085f,5.58f,seed,covered});
+                }
+                const auto back=std::abs(row)>5.f?2.81f:-2.81f;
+                paint(side*.5f*float(limit+clear)*width,y,row+(row>0.f?back:-back),
+                    float(limit-clear)*width,.099f);
             }
-            paint(0,y,row+std::copysign(2.81f,row),2.f*float(limit)*width,.099f);
         }
         const float lane=(outside+3.45f)*.5f;
+        const int ends=static_cast<int>((rampEdge-6.f)/4.7f);
         for (const float z:{-lane,lane}) {
-            const int ends=static_cast<int>((rampEdge-6.f)/4.7f);
-            for (int i=-ends;i<=ends;++i) paint(float(i)*4.70f,y,z,1.61f,.090f,yellow);
-            arrow(-rampEdge+4.2f,y,z,1.f);
-            arrow(rampEdge-4.2f,y,z,-1.f);
+            for (int i=-ends;i<=ends;++i) if (std::abs(i)>1) paint(float(i)*4.70f,y,z,1.61f,.090f,yellow);
+            for (float bank:{-1.f,1.f}) for (float dir:{-1.f,1.f}) {
+                const float x=bank*(rampEdge*.56f),line=z+dir*2.35f;
+                const auto head=place(x+dir*.9f,y+.031f,line);
+                const auto stem=place(x+dir*.1f,y+.031f,line);
+                a.bucket[RoadPaint].triangle(head,stem-north*(.46f*dir),stem+north*(.46f*dir),yellow,up);
+                paint(x-dir*.48f,y,line,1.2f,.17f,yellow);
+            }
+        }
+        for (float side:{-1.f,1.f}) {
+            arrow(side*3.55f,y,side*(rampEnd+4.f),-side);
+            for (int i=-6;i<=6;++i) paint(.9f*float(i),y,side*(rampEnd+.85f),.44f,1.65f);
+            for (float z=2.2f;z<rampEnd-1.f;z+=4.4f)
+                if (std::abs(z-lane)>4.4f) paint(0,y,side*z,.11f,1.76f,yellow);
         }
     }
 
@@ -123,16 +145,29 @@ class GarageArt {
             drivingSlab(x0,x1,z0,z1,y,y,raised,covered);
         };
         slab(-rampEdge,rampEdge,-rampEnd,rampEnd);
-        slab(-halfWidth,halfWidth,-halfDepth,-rampEnd);
-        slab(-halfWidth,halfWidth,rampEnd,halfDepth);
+        // Open the slabs above both switchback stairs, retaining the
+        // full width of the vehicle ramps and 9.4 m of turning apron.
+        for (float side:{-1.f,1.f}) {
+            const auto half=[&](float x0,float x1,float z0,float z1) {
+                if (side>0.f) slab(x0,x1,z0,z1);
+                else slab(-x1,-x0,-z1,-z0);
+            };
+            if (!raised) half(-halfWidth,halfWidth,rampEnd,halfDepth);
+            else {
+                half(-halfWidth,halfWidth,rampEnd,coreZ-1.8f);
+                half(-halfWidth,coreX-2.8f,coreZ-1.8f,halfDepth);
+                half(coreX+2.8f,halfWidth,coreZ-1.8f,halfDepth);
+            }
+        }
         // Construction voids give each ramp full headroom to its upper landing.
         const bool eastRamp=raised && covered;
         if (!eastRamp) slab(rampEdge,halfWidth,-rampEnd,rampEnd);
-        rail(place(-halfWidth+.14f,y,-halfDepth+.14f),place(halfWidth-.14f,y,-halfDepth+.14f),concrete,true);
-        if (raised) rail(place(-halfWidth+.14f,y,halfDepth-.14f),place(halfWidth-.14f,y,halfDepth-.14f),concrete,true);
-        else for (float side:{-1.f,1.f})
-            rail(place(side*(halfWidth-.14f),y,halfDepth-.14f),place(side*8.15f,y,halfDepth-.14f),concrete,true);
         for (float side:{-1.f,1.f}) {
+            const auto edge=[&](float x0,float x1) {
+                rail(place(side*x0,y,side*(halfDepth-.14f)),place(side*x1,y,side*(halfDepth-.14f)),concrete,true);
+            };
+            if (raised || side<0.f) edge(-halfWidth+.14f,coreX-2.8f);
+            else { edge(-halfWidth+.14f,-8.15f); edge(8.15f,coreX-2.8f); }
             for (float end:{-1.f,1.f})
                 rail(place(side*(halfWidth-.14f),y,end*halfDepth),place(side*(halfWidth-.14f),y,end*rampEnd),concrete,true);
             const bool closedRamp=side<0.f || eastRamp;
@@ -143,6 +178,7 @@ class GarageArt {
         if (covered) {
             for (float x=-rampEdge+8.0f;x<rampEdge-5.f;x+=16.8f) {
                 for (float z:{-rampEnd+.3f,0.f,rampEnd-.3f}) {
+                    if (std::abs(x)<6.65f) continue;
                     const auto base=place(x,y,z);
                     boxWithCollision(a,BoardConcrete,base+up*1.78f,{.60f,3.56f,.64f},concrete);
                     a.cube(AnodizedTrim,base+up*.48f,{.621f,.94f,.66f},level%2u?accent:yellow);
@@ -152,32 +188,47 @@ class GarageArt {
             }
         }
         constexpr std::array names{"LEVEL 1  /  STREET","LEVEL 2","LEVEL 3","LEVEL 4","LEVEL 5","LEVEL 6  /  ROOF"};
-        sign(a,names[level],place(-18.5f,y+1.52f,halfDepth+.145f),13.3f,.93f,.139f,false);
+        const auto signAt=place(-18.5f,y+1.52f,halfDepth+.85f);
+        for (float side:{-1.f,1.f})
+            a.cube(BridgeSteel,signAt+east*(side*5.9f)-north*.47f,{.1f,.12f,.84f},steel);
+        sign(a,names[level],signAt,13.3f,.93f,.139f,false);
         a.flush(SceneryLayer::Buildings);
     }
 
     void facade() {
         const float top=foot+float(decks-1u)*deckSpacing;
-        for (float x=-halfWidth+3.f;x<halfWidth;x+=12.f) {
-            for (float side:{-1.f,1.f}) {
-                const float edge=side*(halfDepth+.13f);
-                if (std::abs(x)>8.9f || side<0.f) {
-                    a.cube(PressedSteel,place(x,top*.5f,edge),{.52f,top,.43f},steel);
-                    a.obstacle(place(x,top*.5f,edge),{.52f,top,.43f});
-                }
-                for (unsigned level=1;level<decks;++level) {
-                    const float y=float(level)*deckSpacing;
-                    a.beam(AnodizedTrim,place(x-3.f,y-.38f,edge),place(x+6.f,y-.38f,edge),.24f,.44f,
-                        level%2u?accent:steel);
-                }
-            }
-            a.flush(SceneryLayer::Buildings);
-        }
         for (float side:{-1.f,1.f}) {
-            const float x=side*(halfWidth-3.1f),z=side*(halfDepth-4.1f);
-            boxWithCollision(a,BoardConcrete,place(x,top*.5f,z),{4.2f,top,5.8f});
-            for (unsigned i=0;i<decks-1u;++i)
-                a.cube(InteriorCool,place(x,1.84f+float(i)*deckSpacing,z+side*2.93f),{2.1f,1.7f,.092f},blue);
+            const auto base=place(side*coreX,foot,side*coreZ);
+            parking_design::stairTower(a,base,north*side,decks,deckSpacing,accent);
+            coverRoof(a,base+up*(top-foot+3.05f),6.f,4.18f);
+            parking_design::screen(a,place(side*(halfWidth+.42f),.36f,0),east*side,
+                halfDepth*2.f,top+.83f,accent,side);
+            a.flush(SceneryLayer::Buildings);
+            const auto section=[&](float x0,float x1,float bottom) {
+                // Short batches keep each section independently cullable.
+                const int parts=int(std::ceil((x1-x0)/24.f));
+                const float span=(x1-x0)/float(parts);
+                for (int i=0;i<parts;++i) {
+                    const float x=x0+(float(i)+.5f)*span;
+                    const auto mid=place(side*x,bottom,side*(halfDepth+.42f));
+                    parking_design::screen(a,mid,north*side,span,top+1.19f-bottom,accent,x*.32f);
+                    for (int post:{-1,1}) {
+                        const auto support=place(side*(x+float(post)*span*.25f),.5f*(top+bottom),side*(halfDepth+.07f));
+                        a.cube(PressedSteel,support,{.35f,top-bottom,.21f},steel);
+                    }
+                    for (unsigned level=1;level<decks;++level) {
+                        const float y=foot+float(level)*deckSpacing-.21f;
+                        if (y<bottom) continue;
+                        const auto edge=place(side*x,y,side*(halfDepth+.09f));
+                        a.cube(TowerBand,edge,{span,.43f,.19f},level%2u?accent:steel);
+                        a.cube(NeutralDiffuser,edge-up*.24f+north*(side*.10f),{span*.54f,.042f,.08f});
+                    }
+                    a.flush(SceneryLayer::Buildings);
+                }
+            };
+            section(-halfWidth,-10.65f,.36f);
+            section(-10.65f,10.65f,side>0.f?4.6f:.36f);
+            section(10.65f,coreX-2.8f,.36f);
         }
         coverRoof(a,place(0,4.355f,halfDepth+3.6f),21.f,9.3f);
         a.cube(StandingSeamRoof,place(0,4.14f,halfDepth+3.6f),{21.f,.43f,9.3f},steel);
@@ -189,6 +240,16 @@ class GarageArt {
             a.beam(BridgeSteel,foot+up*.43f,foot+up*4.09f,.31f,.42f,steel);
             a.obstacle(foot+up*1.89f,{.34f,3.86f,.45f});
             scenicSpot(a,foot+up*3.86f,place(side*4.9f,.082f,halfDepth+13.8f),1080.f,18.f,4000.f);
+        }
+        for (float side:{-1.f,1.f}) {
+            // Angled braces and illuminated lane edges stop short of the opening.
+            const float edge=side*9.57f;
+            a.beam(BridgeSteel,place(edge,2.1f,halfDepth+6.78f),place(edge,3.99f,halfDepth+2.1f),.21f,.31f,steel);
+            a.cube(AnodizedTrim,place(edge,1.35f,halfDepth+6.78f),{.39f,1.57f,.49f},accent);
+            a.cube(NeutralDiffuser,place(side*7.33f,3.89f,halfDepth+3.6f),{.105f,.068f,8.44f});
+            arrow(side*3.55f,foot,halfDepth+4.4f,-side);
+            for (float dx:{-1.75f,1.75f})
+                a.cube(BridgeSteel,place(side*3.55f+dx,3.74f,halfDepth+6.06f),{.07f,.42f,.07f},steel);
         }
         sign(a,site.name,place(0,4.11f,halfDepth+8.28f),21.1f,1.03f,.172f,false);
         sign(a,"P  /  LEVELS 1-6",place(3.55f,3.24f,halfDepth+6.06f),5.9f,.62f,.089f,false);

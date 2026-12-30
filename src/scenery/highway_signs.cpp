@@ -32,6 +32,41 @@ void lightHighwaySign(Art& art,const RoadPanel& panel,bool overhead,unsigned own
     else art.flushRoadside(owner);
 }
 
+// A low-profile suspended cassette replaces the outdoor gantry. Its light
+// belongs to the always-on tunnel circuit, including during daylight.
+static constexpr float tunnelSignClearance=5.20f;
+static void tunnelSign(Art& art,const HighwayStation& station,float travel,float offset,
+                       std::string_view title,std::string_view caption,bool turn=false) {
+    constexpr V3 up{0,1,0};
+    constexpr float width=4.28f,height=1.32f;
+    const auto normal=rf::cross(up,station.right)*travel;
+    const auto foot=station.at(-offset*travel);
+    const auto center=foot+up*(tunnelSignClearance+height*.5f);
+    HighwayPanel panel(art,center,normal,width,height);
+    const auto right=panel.face().right;
+    panel.text(title,0,.25f,.40f);
+    if (turn) panel.rectangle(SignYellow,0,-.303f,width-.22f,.53f);
+    const auto ink=turn?SignBlack:SignWhite;
+    panel.text(caption,-.26f,-.30f,.29f,ink);
+    panel.arrow(1.63f,-.30f,turn?rf::normalized(up+right):up,.44f,ink);
+    for (float x:{-1.42f,1.42f}) {
+        const auto anchor=center+right*x-normal*.105f;
+        art.beam(Galvanized,anchor,anchor+up*1.20f,.089f,.072f);
+    }
+    const auto hood=center+up*.67f+normal*.38f;
+    art.beam(PressedSteel,hood-right*1.90f,hood+right*1.90f,.09f,.09f);
+    const auto lamp=hood-up*.065f;
+    art.beam(TunnelLed,lamp-right*1.85f,lamp+right*1.85f,.04f,.04f);
+    auto light=stripLight(lamp-up*.035f,rf::normalized(center-lamp),right*1.82f,.043f,
+                           185.f,2.4f,.49f,1.13f,{.88f,.95f,1,1});
+    light.castShadow=false;
+    light.contactShadowReach=light.fogScattering=0.f;
+    art.art.tunnelLights.push_back(light);
+    ++art.art.highwaySigns;
+    panel.publish();
+    art.flush(SceneryLayer::Infrastructure);
+}
+
 void highwayGuideSigns(Art& art,const Highway& highway) {
     const auto& sections=highway.sections();
     const V3 up{0,1,0};
@@ -50,7 +85,8 @@ void highwayGuideSigns(Art& art,const Highway& highway) {
         const unsigned host=connector?ramp.sourceHighway:ramp.mergeHighway;
         const float side=connector?ramp.sourceMergeSide:ramp.mergeSide;
         std::string destination;
-        if (connector) {
+        if (connector && ramp.stadiumBranch()) destination="M45 Stadium";
+        else if (connector) {
             const auto& target=sections[ramp.mergeHighway];
             // Use names on the ring so a driver can identify the branch before
             // turning. On the way back identify the exact M40 carriageway.
@@ -164,8 +200,28 @@ void highwayGuideSigns(Art& art,const Highway& highway) {
         }
         return true;
     };
+    const auto targetRoad=[&](const HighwaySection& road) {
+        return highwayDestination(sections[road.mergeHighway],road.mergeDistance,road.mergeSide);
+    };
+    // Mark the through lanes separately from the local exit. The exit board
+    // stays over the right lane on both one-way carriageways.
+    const auto stadiumExit=[&](const HighwaySection& road,float station,const Exit& exit,unsigned metres) {
+        const auto at=road.at(station);
+        tunnelSign(art,at,1.f,-2.24f,targetRoad(road),"CONTINUE");
+        const auto legend=metres?std::to_string(metres)+" M":"EXIT "+std::to_string(exit.interchange);
+        tunnelSign(art,at,1.f,2.24f,exit.destination,legend,true);
+        mounted[exit.highway][0].push_back(station);
+    };
     for (const auto& exit:exits) {
         const auto& road=sections[exit.highway];
+        if (road.stadiumBranch()) {
+            const float s=std::clamp(exit.opening-38.f,road.portalStart+6.f,road.portalEnd-6.f);
+            stadiumExit(road,s,exit,0u);
+            const auto at=road.at(s);
+            art.art.highwayGuideSigns.push_back({support(road,at,-1.f),rf::cross(up,at.right),s,
+                tunnelSignClearance,exit.ramp,HighwayGuideKind::Departure});
+            continue;
+        }
         const float side=exit.side,travel=Highway::travelSign(side);
         const float nominal=road.ring()?36.f:24.f;
         constexpr float furthest=160.f;
@@ -267,6 +323,19 @@ void highwayGuideSigns(Art& art,const Highway& highway) {
         const bool overlap=std::ranges::any_of(mounted[warning.section][side>0.f],[&](float prev) {
             return std::abs(road.ring()?std::remainder(prev-station,road.length()):prev-station)<12.f;
         });
+        if (road.covered(station)) {
+            if (overlap || station<road.portalStart+4.f || station>road.portalEnd-4.f) return false;
+            if (exit.highway==warning.section) stadiumExit(road,station,exit,warning.metres);
+            else {
+                // A downstream exit reached after this tunnel. Do not mark
+                // the stadium slip lane as the turn for a different motorway.
+                const auto via="VIA "+std::string(highwayRouteNumber(sections[exit.highway]));
+                tunnelSign(art,at,1.f,0.f,exit.destination,via+"  "+std::to_string(warning.metres)+" M");
+                mounted[warning.section][side>0.f].push_back(station);
+            }
+            art.art.countdowns.push_back({warning,ledge,normal,false});
+            return true;
+        }
         const bool divider=road.mainline() && std::ranges::none_of(highway.medianOpenings(),[&](const auto& opening) {
             return opening.section==warning.section && station>opening.start-1.f && station<opening.end+1.f;
         });
@@ -367,6 +436,16 @@ void highwayGuideSigns(Art& art,const Highway& highway) {
 
     for (const auto& exit:exits) {
         const auto& ramp=sections[exit.ramp];
+        if (ramp.stadiumBranch()) {
+            const float s=ramp.connector()?ramp.portalEnd-58.f:rf::mix(ramp.portalStart,ramp.portalEnd,.54f);
+            const auto at=ramp.at(s);
+            const float travel=ramp.connector()?1.f:-1.f;
+            if (ramp.connector()) tunnelSign(art,at,travel,0.f,targetRoad(ramp),"CONTINUE");
+            else tunnelSign(art,at,travel,0.f,exit.destination,"EXIT "+std::to_string(exit.interchange));
+            art.art.highwayGuideSigns.push_back({support(ramp,at,-travel),rf::cross(up,at.right)*travel,s,
+                tunnelSignClearance,exit.ramp,HighwayGuideKind::Confirmation});
+            continue;
+        }
         const float travel=ramp.connector()?1.f:-1.f;
         const float outerSide=-travel;
         const float split=ramp.stations[ramp.connector()?ramp.sourceLevelEnd:ramp.levelStart].distance;
@@ -419,6 +498,14 @@ void highwayGuideSigns(Art& art,const Highway& highway) {
         const auto& ramp=sections[index];
         if (!ramp.entryRamp()) continue;
         const auto& host=sections[ramp.mergeHighway];
+        if (ramp.stadiumBranch()) {
+            const float s=ramp.portalStart+25.f;
+            const auto at=ramp.at(s);
+            tunnelSign(art,at,1.f,0.f,targetRoad(host),"M45 ENTRANCE");
+            art.art.highwayGuideSigns.push_back({support(ramp,at,-1.f),rf::cross(up,at.right),s,
+                tunnelSignClearance,index,HighwayGuideKind::Entrance});
+            continue;
+        }
         const auto route=highwayRouteNumber(host);
         const auto destination=highwayDestination(host,ramp.mergeDistance,ramp.mergeSide);
         const auto direction=std::string_view(destination).substr(route.size()+1u);

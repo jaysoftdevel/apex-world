@@ -42,7 +42,10 @@ struct HighwaySection {
     bool ring() const { return mainline() && closed; }
     bool connector() const { return sourceHighway!=noHighway; }
     // A motorway link has both ends. Only its source is a departure.
-    bool regionalLink() const { return connector() && interchange>=56u && interchange<=59u; }
+    float portalStart{},portalEnd{};
+    bool stadiumBranch() const { return interchange==70u || interchange==71u; }
+    bool covered(float d) const { return stadiumBranch() && d>=portalStart && d<=portalEnd; }
+    bool regionalLink() const { return connector() && ((interchange>=56u && interchange<=59u) || stadiumBranch()); }
     bool hasDeparture() const { return !mainline() && (!entrance || connector()); }
     bool entryRamp() const { return !mainline() && entrance && !connector(); }
     unsigned lanes() const;
@@ -171,6 +174,8 @@ public:
     // Broad-phase deck spans ordered by section and start station.
     std::vector<Segment> nearby(V3 lo,V3 hi) const;
     std::optional<HighwayContact> contact(V3 position,float tolerance=.55f) const;
+    // Signed lateral distance to the uncovered section of a retained cut.
+    float cutDistance(V3 p) const;
     bool reserves(V3 center,float radius=0.f) const;
     bool hasBarrier(unsigned section,float station,float side) const;
     HighwayBridgePlan bridgePlan(const CityLayout&) const;

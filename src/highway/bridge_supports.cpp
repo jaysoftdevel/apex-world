@@ -67,7 +67,9 @@ HighwayBridgePlan Highway::bridgePlan(const CityLayout& city) const {
         };
         const auto elevated=[&](float distance) {
             const auto station=road.atRouteDistance(distance);
-            if (joined(station)) return false;
+            // A bore is self-supporting. Its above-ground approaches still
+            // need the ordinary supports, particularly over the river.
+            if (road.covered(station.distance) || joined(station)) return false;
             unsigned raised=0;
             for (float part:{-.50f,0.f,.50f}) {
                 const auto p=station.at(part*std::abs(road.edge(station,part<0.f?-1.f:1.f)));
@@ -117,6 +119,7 @@ HighwayBridgePlan Highway::bridgePlan(const CityLayout& city) const {
                 for (float across:{-half,0.f,half}) for (float along:{-half,0.f,half}) {
                     const auto corner=p+station.right*across+forward*along;
                     const float ground=city.elevation(corner.x,corner.z);
+                    if (cutDistance({corner.x,ground,corner.z})<.6f) return {};
                     lowest=std::min(lowest,ground);
                     highest=std::max(highest,ground);
                     const auto belowDeck=contact({corner.x,station.center.y-deckThickness-.05f,corner.z},0.f);

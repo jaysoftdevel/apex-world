@@ -57,6 +57,8 @@ void appendQuintic(HighwaySection& road,V3 start,V3 a,V3 b,V3 c,V3 d,V3 end,unsi
     }
 }
 
+#include "highway/stadium_express.inc"
+
 void buildBeltway(HighwaySection& ring) {
     struct Corner { V3 entry, exit, incoming, outgoing; float trim; };
     constexpr auto count=std::size(survey::beltway);
@@ -238,6 +240,23 @@ void buildLocalRamp(HighwaySection& ramp,const HighwaySection& trunk,V3 foot,V3 
     const auto at=trunk.at(ramp.mergeDistance);
     const auto join=at.at(ramp.mergeSide*(trunk.regionalLink()?Highway::linkAuxiliaryCenter:Highway::auxiliaryLaneCenter));
     const auto direction=tangent(at,Highway::travelSign(ramp.mergeSide)*(ramp.entrance?1.f:-1.f));
+    if (ramp.interchange==70u && ramp.entrance) {
+        const V3 middle{-2209,0,2382},axis=rf::normalized(V3{.41f,0,1});
+        appendQuintic(ramp,foot,foot+approach*30.f,foot+approach*60.f,
+            middle-axis*49.f,middle-axis*24.f,middle,48u,true);
+        appendQuintic(ramp,middle,middle+axis*51.f,middle+axis*102.f,
+            join-direction*76.f,join-direction*38.f,join,88u,false);
+        return;
+    }
+    if (ramp.interchange==71u && !ramp.entrance) {
+        // Follow the north gate median until clear of the surface junction.
+        const V3 middle{-1954,0,2250},axis{0,0,1};
+        appendQuintic(ramp,foot,foot+approach*22.f,foot+approach*44.f,
+            middle-axis*49.f,middle-axis*24.f,middle,48u,true);
+        appendQuintic(ramp,middle,middle+axis*51.f,middle+axis*102.f,
+            join-direction*76.f,join-direction*38.f,join,88u,false);
+        return;
+    }
     if (ramp.interchange==airport::interchange && ramp.mergeSide>0.f) {
         // Cross the Beltway away from the gore. The final curve approaches
         // the receiving lane from the outer shoulder on both flyovers.
@@ -571,7 +590,7 @@ void Highway::build(const CityLayout& city,bool reserveOnly) {
         const std::array<unsigned,8> hosts{base+2u,base,base+1u,portway,
             unsigned(sections_.size()-4),unsigned(sections_.size()-3),
             unsigned(sections_.size()-2),unsigned(sections_.size()-1)};
-        for (const auto& a:city.motorwayApproaches()) if (a.appendedBeltway && a.interchange>=60u)
+        for (const auto& a:city.motorwayApproaches()) if (a.appendedBeltway && a.interchange>=60u && a.interchange<70u)
             localAccess(city.streets()[a.street].name,a.street,a.trunk?hosts.at(a.interchange-60u):0u,
                         a.mergeAt,a.side,a.entrance,a.interchange);
     }
@@ -618,47 +637,76 @@ void Highway::build(const CityLayout& city,bool reserveOnly) {
     // collision triangles and walls once, after its access roads exist.
     if (reserveOnly) return;
     std::vector<Joins> joins(sections_.size());
-    for (unsigned index=trunkCount;index<sections_.size();++index) {
-        auto& ramp=sections_[index];
-        if (ramp.mainline()) continue;
-        const unsigned count=unsigned(ramp.stations.size()-1u);
-        ramp.levelStart=count;
-        const auto record=[&](unsigned crossing,unsigned trunk,std::vector<unsigned>& joined) {
-            const auto& road=sections_[trunk];
-            joined.push_back(crossing);
-            joined.push_back(crossing+1u);
-            joined.push_back(crossing?crossing-1u:(road.ring()?unsigned(road.stations.size()-2u):0u));
-            joined.push_back(crossing+2u<road.stations.size()?crossing+2u:(road.ring()?1u:crossing+1u));
-        };
-        // Connect only the contiguous ramp mouth. A flyover can cross the same
-        // highway again farther along, where it needs full vertical separation.
-        const auto connectMouth=[&](unsigned trunk,bool source,std::vector<unsigned>& joined) {
-            for (unsigned offset=0;offset<count;++offset) {
-                const unsigned span=source?offset:count-offset-1u;
-                const auto face=footprint(ramp,span);
-                const auto [lo,hi]=bounds(face);
-                bool touching=false;
-                for (const auto crossing:nearby(lo,hi)) {
-                    if (crossing.road!=trunk || !jsd::footprintsOverlap(face,footprint(sections_[trunk],crossing.from)))
-                        continue;
-                    touching=true;
-                    record(crossing.from,trunk,joined);
+    const auto resolveMouths=[&](unsigned begin) {
+        for (unsigned index=begin;index<sections_.size();++index) {
+            auto& ramp=sections_[index];
+            if (ramp.mainline()) continue;
+            const unsigned count=unsigned(ramp.stations.size()-1u);
+            ramp.levelStart=count;
+            const auto record=[&](unsigned crossing,unsigned trunk,std::vector<unsigned>& joined) {
+                const auto& road=sections_[trunk];
+                joined.push_back(crossing);
+                joined.push_back(crossing+1u);
+                joined.push_back(crossing?crossing-1u:(road.ring()?unsigned(road.stations.size()-2u):0u));
+                joined.push_back(crossing+2u<road.stations.size()?crossing+2u:(road.ring()?1u:crossing+1u));
+            };
+            // Connect only the contiguous ramp mouth. A flyover can cross the same
+            // highway again farther along, where it needs full vertical separation.
+            const auto connectMouth=[&](unsigned trunk,bool source,std::vector<unsigned>& joined) {
+                for (unsigned offset=0;offset<count;++offset) {
+                    const unsigned span=source?offset:count-offset-1u;
+                    const auto face=footprint(ramp,span);
+                    const auto [lo,hi]=bounds(face);
+                    bool touching=false;
+                    for (const auto crossing:nearby(lo,hi)) {
+                        if (crossing.road!=trunk || !jsd::footprintsOverlap(face,footprint(sections_[trunk],crossing.from)))
+                            continue;
+                        touching=true;
+                        record(crossing.from,trunk,joined);
+                    }
+                    if (!touching) break;
+                    if (source) ramp.sourceLevelEnd=span+1u;
+                    else ramp.levelStart=span;
                 }
-                if (!touching) break;
-                if (source) ramp.sourceLevelEnd=span+1u;
-                else ramp.levelStart=span;
+            };
+            if (ramp.connector()) connectMouth(ramp.sourceHighway,true,joins[index].source);
+            connectMouth(ramp.mergeHighway,false,joins[index].merge);
+            for (auto* joined:{&joins[index].source,&joins[index].merge}) {
+                std::ranges::sort(*joined);
+                joined->erase(std::ranges::unique(*joined).begin(),joined->end());
             }
-        };
-        if (ramp.connector()) connectMouth(ramp.sourceHighway,true,joins[index].source);
-        connectMouth(ramp.mergeHighway,false,joins[index].merge);
-        for (auto* joined:{&joins[index].source,&joins[index].merge}) {
-            std::ranges::sort(*joined);
-            joined->erase(std::ranges::unique(*joined).begin(),joined->end());
+            if (joins[index].merge.empty() || (ramp.connector() && joins[index].source.empty()))
+                throw std::logic_error(std::string(ramp.name)+" has no merge footprint");
         }
-        if (joins[index].merge.empty() || (ramp.connector() && joins[index].source.empty()))
-            throw std::logic_error(std::string(ramp.name)+" has no merge footprint");
-    }
+    };
+    resolveMouths(trunkCount);
     gradeSections(city,joins);
+
+    // Keep the baked profiles and all existing section IDs intact. The bores
+    // have a separate vertical alignment below the surface survey.
+    if (outerNetwork) {
+        const auto m5=std::ranges::find(sections_,std::string_view{"M5 Northstar"},&HighwaySection::name);
+        if (m5==sections_.end()) throw std::logic_error("Stadium Express requires M5");
+        const auto northstar=unsigned(m5-sections_.begin()),first=unsigned(sections_.size());
+        for (const bool north:{true,false}) {
+            auto connector=stadiumExpress(sections_,northstar,north);
+            addAuxiliary(connector.sourceHighway,connector.sourceMergeDistance,connector.sourceMergeSide,false,2u);
+            addAuxiliary(connector.mergeHighway,connector.mergeDistance,connector.mergeSide,true,2u);
+            sections_.push_back(std::move(connector));
+        }
+        for (const auto& a:city.motorwayApproaches()) if (a.interchange==70u || a.interchange==71u) {
+            const auto host=first+(a.interchange-70u);
+            const auto& road=sections_[host];
+            const float distance=closestStation(road,{a.interchange==70u?-2048.f:-1994.f,0,a.mergeAt});
+            localAccess(city.streets()[a.street].name,a.street,host,distance,a.side,a.entrance,a.interchange);
+            addAuxiliary(host,distance,a.side,a.entrance,1u);
+        }
+        cells_.clear();
+        for (unsigned i=0;i<sections_.size();++i) indexSection(i);
+        joins.resize(sections_.size());
+        resolveMouths(first);
+        for (unsigned i=first;i<sections_.size();++i) gradeStadium(sections_,sections_[i],city);
+    }
     const auto findGap=[&](const HighwaySection& ramp,unsigned first,unsigned end,unsigned trunk,float side,float merge,
                            float& gapStart,float& gapEnd) {
         const auto& road=sections_[trunk];
@@ -858,12 +906,46 @@ std::optional<HighwayContact> Highway::contact(V3 p,float tolerance) const {
             height=face[0].y*(*second)[0]+face[2].y*(*second)[1]+face[3].y*(*second)[2];
         } else continue;
         t=rf::clamp(t);
+        if (link.stadiumBranch() && p.y>height+7.f && link.covered(rf::mix(a.distance,b.distance,t))) continue;
         if (p.y<height-tolerance || (result && result->height>=height)) continue;
         const auto right=rf::normalized(rf::mix(a.right,b.right,t));
         result=HighwayContact{height,rf::mix(a.distance,b.distance,t),lateral,
             rf::normalized(b.center-a.center),right,rf::normalized(rf::mix(a.normal,b.normal,t)),road};
     }
     return result;
+}
+
+float Highway::cutDistance(V3 p) const {
+    // Clip only terrain at a portal or in a descending open approach. The
+    // surface survey stays intact above the bore and below elevated spans.
+    float value=36.f;
+    if (p.z<500.f || p.z>3220.f || p.x<-3000.f || p.x>-1250.f) return value;
+    const auto found=cells_.find({cell(p.x),cell(p.z)});
+    if (found==cells_.end()) return value;
+    for (const auto& segment:found->second) {
+        const auto [road,from]=segment.span;
+        const auto& section=sections_[road];
+        if (!section.stadiumBranch()) continue;
+        const auto& a=section.stations[from];
+        const auto& b=section.stations[from+1];
+        if (a.distance>=section.portalStart+6.f && b.distance<=section.portalEnd-6.f) continue;
+        auto delta=b.center-a.center;
+        delta.y=0.f;
+        const float u=rf::dot(p-a.center,delta)/rf::dot(delta,delta);
+        const float t=rf::clamp(u);
+        const auto c=rf::mix(a.center,b.center,t);
+        const float side=rf::dot(p-c,a.right)<0.f?-1.f:1.f;
+        const float width=side*rf::mix(section.edge(a,side),section.edge(b,side),t);
+        const float station=rf::mix(a.distance,b.distance,u);
+        const float end=section.connector()?section.portalEnd-station:1.e6f;
+        const float portal=std::min(station-section.portalStart,end)-.19f;
+        const float wall=rf::flatDistance(p,c)-width-.13f;
+        // Beyond an endpoint, cap against the flat portal plane. Do not
+        // continue a semicircular hole into the adjoining street.
+        const float cut=std::max({portal,wall,-station,station-section.length(),c.y-p.y-.22f});
+        value=std::min(value,cut);
+    }
+    return value;
 }
 
 bool Highway::reserves(V3 p,float radius) const {
@@ -876,6 +958,7 @@ bool Highway::reserves(V3 p,float radius) const {
                 const auto& section=sections_[road];
                 const auto& a=section.stations[from];
                 const auto& b=section.stations[from+1];
+                if (section.covered(a.distance) && section.covered(b.distance)) continue;
                 const V3 v{b.center.x-a.center.x,0,b.center.z-a.center.z},
                     d{p.x-a.center.x,0,p.z-a.center.z};
                 const float t=rf::clamp(rf::dot(d,v)/rf::dot(v,v));

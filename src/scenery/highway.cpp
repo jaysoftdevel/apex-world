@@ -3,6 +3,7 @@
 #include "bridge_structure.hpp"
 #include "highway_concrete.hpp"
 #include "highway_dressing.hpp"
+#include "motorway_tunnel.hpp"
 #include "signs.hpp"
 #include "props.hpp"
 
@@ -247,6 +248,19 @@ void highwayNetwork(Art& art,const CityLayout& city) {
         for (std::size_t i=1;i<section.stations.size();++i) {
             const auto& a=section.stations[i-1];
             const auto& b=section.stations[i];
+            const bool tunnel=section.covered((a.distance+b.distance)*.5f);
+            if (tunnel) {
+                // Clip the two faces of the lid to the same shared deck as
+                // the asphalt. No coplanar sheets across the exit throat.
+                constexpr float height=motorway_tunnel::ceiling;
+                const std::array start{section.edge(a,-1.f),section.edge(a,1.f)};
+                const std::array end{section.edge(b,-1.f),section.edge(b,1.f)};
+                span(HighwayCast,a,b,start,end,height,motorway_tunnel::graphite,true);
+                span(HighwayCast,a,b,start,end,height+motorway_tunnel::lidThickness,concrete);
+                const V3 rise{0,height+motorway_tunnel::lidThickness,0};
+                art.art.rainCover.addQuad(a.at(start[0])+rise,b.at(end[0])+rise,
+                    b.at(end[1])+rise,a.at(start[1])+rise);
+            }
             // Same footprint as the structural deck, including ramp flares,
             // extra merging lanes and the actual crossfall at each end.
             art.art.rainCover.addQuad(a.at(section.edge(a,-1.f)),b.at(section.edge(b,-1.f)),
@@ -269,6 +283,8 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                     const float edgePhase=side*1.37f,lower=edgePhase-Highway::deckThickness;
                     const auto fromNormal=rf::normalized(rf::mix(a.right,b.right,first))*side;
                     const auto toNormal=rf::normalized(rf::mix(a.right,b.right,last))*side;
+                    if (section.stadiumBranch())
+                        motorway_tunnel::lining(art,city,start,end,fromNormal,toNormal,tunnel);
                     if (rf::flatDistance(start,end)>.12f)
                         deckFlashing(art.bucket[Galvanized],start,end,fromNormal,toNormal,concretePhase);
                     highwayConcreteQuad(art.bucket[HighwayCast],{start,end,end-thickness,start-thickness},
@@ -327,6 +343,8 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                 }
                 if (dash%12u==11u) art.flush();
             }
+        }
+        if (section.mainline() || (section.stadiumBranch() && section.connector())) {
             // Short, wide dots mark the traversable boundary of the speed-change lane.
             const float mergePitch=dashPitch(4.5f);
             for (unsigned dash=0;1.f+float(dash)*mergePitch<section.length()-1.25f;++dash) {
@@ -374,7 +392,8 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                 }
                 if (unsigned(s/5.5f)%32u==0u) art.flush();
             }
-        } else {
+        }
+        if (!section.mainline()) {
             for (float s=3.f;section.lanes()>1u && s<section.length()-4.8f;s+=13.f) {
                 for (unsigned lane=1;lane<section.lanes();++lane) {
                     const float mark=float(lane)*laneWidth-crown;
@@ -627,7 +646,8 @@ void highwayNetwork(Art& art,const CityLayout& city) {
     for (unsigned index=0;index<road.sections().size();++index) {
         const auto& section=road.sections()[index];
         if (!section.mainline()) {
-            rampChevrons(art,road,index);
+            if (section.stadiumBranch()) motorway_tunnel::fixtures(art,city,section);
+            else rampChevrons(art,road,index);
             const V3 up{0,1,0};
             const float side=section.entrance?-1.f:1.f;
             // Leave room for the bottom of the case and the distant
@@ -639,10 +659,11 @@ void highwayNetwork(Art& art,const CityLayout& city) {
             const unsigned poles=std::max(1u,unsigned(length/41.f));
             for (unsigned pole=0;pole<poles;++pole) {
                 const float s=(float(pole)+.5f)*length/float(poles);
-                if (!road.hasBarrier(index,s,side)) continue;
+                if (section.covered(s) || !road.hasBarrier(index,s,side)) continue;
                 const auto station=section.at(s);
                 const auto outward=station.right*side;
                 const auto foot=station.at(section.edge(station,side)+side*Highway::barrierCenterOffset);
+                if (section.stadiumBranch() && city.elevation(foot.x,foot.z)>foot.y+.18f) continue;
                 const auto head=foot+up*height-outward*.82f;
                 if (!clearAboveRoad(road,foot,height+.14f,index) ||
                     !clearAboveRoad(road,head-up*height,height+.14f,index)) continue;

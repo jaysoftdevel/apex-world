@@ -1,6 +1,7 @@
 #include "city_destinations.hpp"
 #include "entries.hpp"
 #include "parcels.hpp"
+#include "parking_design.hpp"
 
 namespace relay::scenery {
 namespace {
@@ -8,6 +9,8 @@ namespace {
 constexpr float parkingX=26.5f,parkingZ=-33.f,deckSpacing=3.35f;
 constexpr float wall=25.f,lane=16.f,rampEnd=15.f,thickness=.27f,floorLift=.024f;
 constexpr unsigned floorCount=4;
+constexpr float coreX=12.7f,coreZ=wall-1.8f;
+constexpr float coreStart=coreX-2.8f,coreEnd=coreX+2.8f;
 constexpr Color concrete{.72f,.73f,.70f,1}, steel{.67f,.73f,.75f,1};
 constexpr Color stripe{.89f,.90f,.83f,1}, amber{.94f,.66f,.28f,1};
 
@@ -51,8 +54,8 @@ void guard(Art& a,V3 from,V3 to,Color color) {
 }
 
 void parkingDirection(Art& a,float x,float y,float z,float direction) {
-    const V3 tip{x,y+.025f,z+direction*.81f},left{x-.42f,y+.025f,z+direction*.20f};
-    const V3 right{x+.42f,y+.025f,z+direction*.20f};
+    const V3 tip{x,y+.025f,z+direction*.81f},left{x+.42f*direction,y+.025f,z+direction*.20f};
+    const V3 right{x-.42f*direction,y+.025f,z+direction*.20f};
     a.bucket[RoadPaint].triangle(tip,left,right,amber,{0,1,0});
     lanePaint(a,x,y,z-direction*.21f,.16f,.92f,amber);
 }
@@ -84,8 +87,9 @@ void parkingRamp(Art& a,const CityDestination& site,unsigned lower) {
         a.bucket[RoadPaint].quad(mark(middle-.059f,z0,h0),mark(middle-.059f,z1,h1),
             mark(middle+.059f,z1,h1),mark(middle+.059f,z0,h0),amber,{0,1,0});
     }
-    parkingDirection(a,x0+2.42f,y,direction*18.2f,-direction);
-    parkingDirection(a,x1-2.42f,y+deckSpacing,-direction*18.2f,direction);
+    const float center=(x0+x1)*.5f;
+    parkingDirection(a,center+direction*2.08f,y,direction*18.2f,-direction);
+    parkingDirection(a,center-direction*2.08f,y+deckSpacing,-direction*18.2f,direction);
 }
 
 void parkingDeck(Art& a,const CityDestination& site,unsigned level) {
@@ -95,37 +99,57 @@ void parkingDeck(Art& a,const CityDestination& site,unsigned level) {
         drivingSlab(a,site,x0,x1,z0,z1,y,y,covered,!ground,!ground);
     };
     slab(-lane,lane,-rampEnd,rampEnd);
-    slab(-wall,wall,-wall,-rampEnd);
-    slab(-wall,wall,rampEnd,wall);
+    // A diagonal pair of real stair wells leaves 6.4 m of turning
+    // space between the landings and the ends of the vehicle ramps.
+    for (float end:{-1.f,1.f}) {
+        const auto half=[&](float x0,float x1,float z0,float z1) {
+            if (end>0) slab(x0,x1,z0,z1);
+            else slab(-x1,-x0,-z1,-z0);
+        };
+        if (ground) half(-wall,wall,rampEnd,wall);
+        else {
+            half(-wall,wall,rampEnd,coreZ-1.8f);
+            half(-wall,coreStart,coreZ-1.8f,wall);
+            half(coreEnd,wall,coreZ-1.8f,wall);
+        }
+        const auto edge=[&](float x0,float x1) {
+            guard(a,{end*x0,y,end*24.87f},{end*x1,y,end*24.87f},concrete);
+        };
+        if (ground && end>0.f) { edge(-24.9f,-8.2f); edge(8.2f,coreStart); }
+        else edge(-24.9f,coreStart);
+        edge(coreEnd,24.9f);
+    }
     // Intermediate decks bridge only the unused ramp corridor. The hole on each active side reaches both landings.
     if (level==0u || level+1u==floorCount) slab(lane,wall,-rampEnd,rampEnd);
-    if (!ground) {
-        for (float end:{-1.f,1.f}) guard(a,{-24.9f,y,24.87f*end},{24.9f,y,24.87f*end},concrete);
-        for (float side:{-1.f,1.f}) for (float end:{-1.f,1.f})
-            guard(a,{side*24.87f,y,15.f*end},{side*24.87f,y,24.9f*end},concrete);
-        if (level+1u==floorCount) guard(a,{24.87f,y,-15.f},{24.87f,y,15.f},concrete);
-    }
+    for (float side:{-1.f,1.f}) for (float end:{-1.f,1.f})
+        guard(a,{side*24.87f,y,15.f*end},{side*24.87f,y,24.9f*end},concrete);
+    if (ground || level+1u==floorCount) guard(a,{24.87f,y,-15.f},{24.87f,y,15.f},concrete);
     guard(a,{-15.88f,y,-rampEnd},{-15.88f,y,rampEnd},steel);
     if (level>0u && level+1u<floorCount) guard(a,{15.88f,y,-rampEnd},{15.88f,y,rampEnd},steel);
-    // Two rows of stalls, a central traffic aisle and generous turning heads at both ends.
-    for (float side:{-1.f,1.f}) {
-        for (int bay=-5;bay<=5;++bay) {
-            lanePaint(a,side*12.98f,y,float(bay)*2.68f,5.08f,.106f);
+    // Two banks per row, divided at the columns by a pedestrian aisle.
+    constexpr float pitch=2.58f,walk=1.f;
+    for (float side:{-1.f,1.f}) for (float end:{-1.f,1.f}) {
+        const float x=side*12.98f;
+        for (unsigned bay=0;bay<=5;++bay) {
+            const float z=end*(walk+float(bay)*pitch);
+            lanePaint(a,x,y,z,5.08f,.106f);
             if (bay==5) continue;
-            const V3 position{side*12.98f,y,(float(bay)+.5f)*2.68f};
-            const unsigned seed=0x4654f12bu+site.design*257u+level*37u+unsigned(bay+5)+unsigned(side>0.f)*11u;
-            a.art.parkingBays.push_back({worldPoint(site,position),site.right*side,2.574f,5.08f,seed,covered});
+            const V3 position{x,y,z+end*.5f*pitch};
+            const unsigned seed=0x4654f12bu+site.design*257u+level*37u+bay+unsigned(end>0.f)*5u+unsigned(side>0.f)*11u;
+            a.art.parkingBays.push_back({worldPoint(site,position),site.right*side,pitch-.106f,5.08f,seed,covered});
         }
-        lanePaint(a,side*10.51f,y,0,.104f,26.8f);
+        lanePaint(a,side*10.51f,y,end*(walk+2.5f*pitch),.104f,5.f*pitch);
     }
-    for (int dash=-3;dash<=3;++dash) lanePaint(a,0,y,4.62f*float(dash),.087f,1.67f,amber);
+    for (int i=-11;i<=11;++i) lanePaint(a,.9f*float(i),y,0,.45f,1.72f);
+    for (int dash=-3;dash<=3;++dash) if (dash) lanePaint(a,0,y,4.62f*float(dash),.087f,1.67f,amber);
     for (float end:{-1.f,1.f}) {
         const float z=end*18.12f;
         parkingDirection(a,end*3.65f,y,z,-end);
         if (level==0u) lanePaint(a,0,y,z+end*4.f,7.85f,.12f);
     }
     if (!covered) return;
-    for (float x:{-13.32f,13.32f}) for (float z:{-23.6f,-13.93f,0.f,13.93f,23.6f}) {
+    for (float x:{-13.32f,13.32f}) for (float z:{-23.6f,-14.5f,0.f,14.5f,23.6f}) {
+        if (std::abs(z)>21.f && x*z>0.f) continue; // stair tower
         a.rounded(BoardConcrete,{x,y+1.55f,z},{.57f,3.10f,.57f},concrete);
         a.cube(BridgeSteel,{x,y+.42f,z},{.60f,.84f,.60f},level==0u?amber:steel);
         a.obstacle({x,y+1.55f,z},{.57f,3.10f,.57f});
@@ -138,33 +162,45 @@ void parkingDeck(Art& a,const CityDestination& site,unsigned level) {
 }
 
 void garageEnvelope(Art& a,const CityDestination& site) {
-    constexpr std::array letters{"LEVEL 1","LEVEL 2","LEVEL 3","ROOF"};
-    const Color tone=site.design==0u?Color{.61f,.74f,.79f,1}:Color{.75f,.63f,.51f,1};
+    const Color tone=site.design==0u?Color{.11f,.56f,.58f,1}:Color{.87f,.39f,.17f,1};
+    constexpr float top=floorLift+float(floorCount-1u)*deckSpacing;
     for (float side:{-1.f,1.f}) {
-        for (float z:{-24.65f,-15.0f,-5.f,5.f,15.f,24.65f}) {
-            a.rounded(BoardConcrete,{side*24.61f,5.37f,z},{.74f,10.74f,.61f},concrete);
-            a.obstacle({side*24.61f,5.37f,z},{.74f,10.74f,.61f});
+        const V3 face{0,0,side};
+        const V3 core{side*coreX,floorLift,side*coreZ};
+        parking_design::stairTower(a,core,face,floorCount,deckSpacing,tone);
+        const auto cap=worldPoint(site,core+V3{0,top-floorLift+3.05f,0});
+        a.art.rainCover.addRoof(cap,site.right*3.f,site.outward*2.09f);
+        for (float z:{-24.65f,-15.f,-5.f,5.f,15.f,24.65f}) {
+            a.cube(BoardConcrete,{side*24.76f,top*.5f,z},{.46f,top,.64f},concrete);
+            a.obstacle({side*24.76f,top*.5f,z},{.46f,top,.64f});
         }
+        parking_design::screen(a,{side*25.39f,.16f,0},{side,0,0},49.95f,top+.95f,tone,side);
+        const auto elevation=[&](float from,float to,float bottom) {
+            parking_design::screen(a,{side*(from+to)*.5f,bottom,side*25.39f},face,
+                to-from,top+1.11f-bottom,tone,side);
+        };
+        elevation(-wall,-8.5f,.16f);
+        elevation(coreEnd,wall,.16f);
+        elevation(-8.5f,coreStart,side>0.f?4.1f:.16f);
         for (unsigned level=1u;level<floorCount;++level) {
-            const float y=float(level)*deckSpacing;
-            a.rounded(TowerBand,{side*25.05f,y-.14f,0},{.49f,.81f,50.2f},tone);
-            a.beam(BridgeSteel,{side*25.13f,y+.89f,-24.95f},{side*25.13f,y+.89f,24.95f},.12f,.15f,steel);
-            for (float z:{-22.0f,-11.f,0.f,11.f,22.f})
-                a.rounded(BridgeSteel,{side*25.23f,y-.20f,z},{.18f,.18f,4.5f},tone);
+            const float y=floorLift+float(level)*deckSpacing-.13f;
+            for (float x:{-.5f*(wall-coreStart),.5f*(wall+coreEnd)}) {
+                const float width=x<0.f?wall+coreStart:wall-coreEnd;
+                a.cube(TowerBand,{side*x,y,side*25.02f},{width,.44f,.14f},steel);
+            }
         }
     }
-    for (unsigned level=0u;level<floorCount;++level) {
-        const float y=float(level)*deckSpacing;
-        if (level>0u) a.rounded(TowerBand,{0,y-.10f,25.05f},{50.25f,.73f,.45f},tone);
-        a.rounded(GuideBoard,{7.55f,y+1.02f,25.1f},{4.66f,.65f,.13f},tone);
-        lettering(a,SignWhite,letters[level],{7.55f,y+1.02f,25.175f},{1,0,0},{0,1,0},.077f);
-    }
-    a.rounded(BridgeSteel,{0,3.58f,25.73f},{17.85f,.67f,1.75f},tone);
-    lettering(a,SignWhite,"PARKING  /  4 LEVELS",{0,3.56f,26.63f},{1,0,0},{0,1,0},.084f);
-    a.cube(NeutralDiffuser,{0,3.223f,25.65f},{10.25f,.039f,.18f});
+    // Projected canopy, suspended lane blades and recessed light strips.
+    a.rounded(BridgeSteel,{0,3.55f,26.17f},{17.f,.75f,2.52f},parking_design::graphite);
+    lettering(a,SignWhite,"PARKING  /  4 LEVELS",{0,3.55f,27.45f},{1,0,0},{0,1,0},.089f);
+    a.cube(NeutralDiffuser,{0,3.16f,27.19f},{16.5f,.042f,.16f});
     for (float side:{-1.f,1.f}) {
-        a.rounded(GuideBoard,{side*3.3f,2.77f,25.23f},{3.68f,.47f,.16f},tone);
-        lettering(a,SignWhite,side>0.f?"ENTRY":"EXIT",{side*3.3f,2.77f,25.32f},{1,0,0},{0,1,0},.065f);
+        const float x=side*3.3f;
+        a.rounded(GuideBoard,{x,2.79f,26.1f},{3.68f,.49f,.16f},tone);
+        for (float dx:{-1.3f,1.3f}) a.cube(BridgeSteel,{x+dx,3.11f,26.1f},{.058f,.23f,.058f},steel);
+        lettering(a,SignWhite,side>0.f?"ENTRY":"EXIT",{x,2.79f,26.195f},{1,0,0},{0,1,0},.059f);
+        a.cube(AnodizedTrim,{side*8.34f,1.6f,25.08f},{.26f,3.2f,.37f},tone);
+        a.obstacle({side*8.34f,1.6f,25.08f},{.26f,3.2f,.37f});
     }
 }
 

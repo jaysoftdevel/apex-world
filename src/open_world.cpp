@@ -157,8 +157,9 @@ OpenWorld::OpenWorld() {
     };
     // Keep previous pin indices stable. Both directions of each new
     // regional interchange go after the last published Northstar event.
-    enum class RampGroup { Original, Regional, Beltway, Highlands, Expressways, Additional };
+    enum class RampGroup { Original, Regional, Beltway, Highlands, Expressways, Additional, Stadium };
     const auto group=[&](const HighwaySection& r) {
+        if (r.stadiumBranch()) return RampGroup::Stadium;
         if (r.interchange>=60u) return RampGroup::Additional;
         if (appended(r.street)) {
             if (r.mergeHighway!=0u) return RampGroup::Expressways;
@@ -240,6 +241,7 @@ OpenWorld::OpenWorld() {
     stadiumPin.name="Glassport Stadium";
     stadiumPin.destination=DestinationKind::Stadium;
     waypoints_.push_back(stadiumPin);
+    ramps(RampGroup::Stadium);
 }
 Waypoint OpenWorld::facilityWaypoint(Facility kind) const {
     return facilityWaypoint(cityLayout().facility(kind));

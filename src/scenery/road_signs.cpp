@@ -279,6 +279,8 @@ std::string_view highwayRouteNumber(const HighwaySection& highway) {
 
 std::string highwayDestination(const HighwaySection& road,float station,float side) {
     std::string destination(highwayRouteNumber(road));
+    if (road.stadiumBranch() && road.connector())
+        return destination+(road.interchange==70u?" TO M5":" TO M40");
     if (road.ring()) {
         destination+=side>0.f?" INNER":" OUTER";
         return destination;

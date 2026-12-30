@@ -18,8 +18,7 @@ inline void tunnelArt(Art& a,const CityLayout& city,const CityStreet& s) {
     };
     const auto top=[&](float t) {
         auto p=road(t);
-        // Fit the slab under the pitch. The linear parks follow the native grade.
-        p.y=s.tunnel==1?tunnels::stadiumDeck:p.y+route.cut;
+        p.y+=route.cut;
         return p;
     };
     a.flush(SceneryLayer::Infrastructure);
@@ -50,7 +49,7 @@ inline void tunnelArt(Art& a,const CityLayout& city,const CityStreet& s) {
         }
         const auto sign=cap-axis*.48f+up*.18f;
         a.cube(PressedSteel,sign,{wall*2.f+2.f,1.35f,.83f},graphite,yaw);
-        lettering(a,NeutralDiffuser,route.name,sign-axis*.44f,right*dir,up,.68f,led);
+        lettering(a,NeutralDiffuser,route.name,sign-axis*.44f,right*dir,up,.68f/7.f,led);
         a.flush(SceneryLayer::Infrastructure);
     }
     const float run=s.length-2.f*route.portal;
@@ -66,21 +65,18 @@ inline void tunnelArt(Art& a,const CityLayout& city,const CityStreet& s) {
         const auto w0=x0*edge,w1=x1*edge;
         a.art.rainCover.addQuad(p-w0,p+w0,q+w1,q-w1);
         a.art.promenade.addStackedQuad(p-w0,p+w0,q+w1,q-w1,false,tunnels::slab);
-        a.bucket[s.tunnel==1?Cement:Lawn].quad(p-w0,p+w0,q+w1,q-w1,
-            s.tunnel==1?porcelain:Color{.34f,.49f,.25f,1},up);
+        a.bucket[Lawn].quad(p-w0,p+w0,q+w1,q-w1,{.34f,.49f,.25f,1},up);
         a.bucket[BoardConcrete].quad(u-w0,v-w1,v+w1,u+w0,graphite,up*(-1.f));
         if (i==0 || i+1==spans) {
             const auto cap=i==0?p:q;
             a.cube(BoardConcrete,cap-up*(tunnels::slab*.5f),{2.f*edge,tunnels::slab,.29f},porcelain,yaw);
         }
-        if (s.tunnel!=1) {
-            const auto walk=right*1.72f;
-            a.bucket[Cement].quad(p-walk+up*.035f,p+walk+up*.035f,q+walk+up*.035f,q-walk+up*.035f,porcelain,up);
-            const auto bed=(p+q)*.5f+right*(i%2?4.f:-4.f);
-            a.cube(BoardConcrete,bed+up*.18f,{1.9f,.40f,4.6f},porcelain,yaw);
-            a.rounded(Foliage,bed+up*.67f,{1.66f,.68f,4.32f},{.18f,.38f,.16f,1},yaw);
-            a.obstacle(bed+up*.44f,{1.9f,.9f,4.6f},yaw);
-        }
+        const auto walk=right*1.72f;
+        a.bucket[Cement].quad(p-walk+up*.035f,p+walk+up*.035f,q+walk+up*.035f,q-walk+up*.035f,porcelain,up);
+        const auto bed=(p+q)*.5f+right*(i%2?4.f:-4.f);
+        a.cube(BoardConcrete,bed+up*.18f,{1.9f,.40f,4.6f},porcelain,yaw);
+        a.rounded(Foliage,bed+up*.67f,{1.66f,.68f,4.32f},{.18f,.38f,.16f,1},yaw);
+        a.obstacle(bed+up*.44f,{1.9f,.9f,4.6f},yaw);
         for (float side:{-1.f,1.f}) {
             const auto n=across*side;
             const auto r0=x0*((wall-.22f)*side),r1=x1*((wall-.22f)*side);

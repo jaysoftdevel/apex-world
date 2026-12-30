@@ -1,5 +1,4 @@
 #include "art.hpp"
-#include "city/tunnels.hpp"
 #include "city/stadium.hpp"
 #include "mesh_lettering.hpp"
 #include <array>
@@ -426,24 +425,6 @@ void entries(Art& a) {
     }
 }
 
-void parked(Art& a,V3 p,unsigned seed) {
-    constexpr std::array paints{pearl,ink,blue,steel,Color{.55f,.041f,.029f,1},
-        Color{.32f,.39f,.39f,1},Color{.67f,.55f,.47f,1}};
-    const auto paint=paints[seed%paints.size()];
-    const float h=seed%5==1?1.69f:1.41f;
-    const float sign=seed%3==0?1.f:-1.f;
-    a.rounded(AnodizedTrim,p+up*.64f,{1.9f,.81f,4.48f},paint);
-    a.rounded(SpandrelGlass,p+up*(h*.5f+.45f)-north*(.17f*sign),{1.71f,h-.85f,2.45f},ink);
-    a.rounded(AnodizedTrim,p+up*h-north*(.28f*sign),{1.51f,.12f,1.91f},paint);
-    for (float dx:{-.91f,.91f}) {
-        for (float dz:{-1.42f,1.42f})
-            a.cube(Rubber,p+V3{dx,.34f,dz},{.21f,.66f,.66f},ink);
-        a.cube(White,p+V3{dx*.74f,.85f,2.24f*sign},{.43f,.16f,.06f},pearl);
-        a.cube(White,p+V3{dx*.74f,.85f,-2.24f*sign},{.48f,.16f,.06f},coral);
-    }
-    a.obstacle(p+up*h*.5f,{1.94f,h,4.52f});
-}
-
 void parkingGate(Art& a,V3 foot,V3 arrival,std::string_view name,Color band) {
     const auto face=arrival*-1.f,along=rf::cross(up,face);
     const auto angle=yaw(face);
@@ -473,15 +454,7 @@ void parkingGate(Art& a,V3 foot,V3 arrival,std::string_view name,Color band) {
 }
 
 void parking(Art& a,const CityLayout& city) {
-    const auto& route=tunnels::routes[0];
-    const auto& tunnelRoad=city.streetBetween(route.from,route.to);
-    const auto inCut=[&](V3 p,float margin) {
-        const auto [t,side]=tunnelRoad.project(p);
-        return std::abs(side)<tunnelRoad.halfWidth+8.f+margin &&
-            std::min(t,tunnelRoad.length-t)<route.portal+margin;
-    };
     const auto mark=[&](V3 p,float w,float d,Color c) {
-        if (inCut(p,.5f*std::hypot(w,d))) return;
         const auto u=east*(w*.5f),v=north*(d*.5f);
         p.y+=.043f;
         a.bucket[RoadPaint].quad(p-u-v,p-u+v,p+u+v,p+u-v,c,up);
@@ -494,19 +467,19 @@ void parking(Art& a,const CityLayout& city) {
         for (int i=0;i<=spaces;++i) {
             const auto corner=start+east*(pitch*float(i));
             mark(corner,.108f,10.48f,pearl);
-            if (i==spaces || inCut(corner+east*(pitch*.5f),6.f)) continue;
+            if (i==spaces) continue;
             for (float dir:{-1.f,1.f}) {
                 const auto serial=++a.art.stadiumParkingSpaces;
                 const auto seed=(serial*2654435761u)^(serial<<15u);
-                const auto slot=corner+V3{pitch*.5f,.024f,dir*2.7f};
-                if (random01(seed)>.967f) parked(a,slot,seed);
-                else if (i%6==0)
-                    a.cube(Cement,slot-north*(dir*2.16f)+up*.09f,{1.66f,.18f,.18f},steel);
+                // Record the actual stall. The common parking pass selects
+                // the street vehicle, its paint, LODs and collision shape.
+                const auto slot=corner+V3{pitch*.5f,0.f,dir*2.66f};
+                const auto forward=north*((seed&16u)?dir:-dir);
+                a.art.parkingBays.push_back({slot,forward,pitch-.11f,5.14f,seed,false});
             }
         }
     };
     const auto lamp=[&](V3 pos,V3 approach,std::string_view zone,Color band) {
-        if (inCut(pos,2.5f)) return;
         const auto top=pos+up*12.f;
         a.cube(BoardConcrete,pos+up*.54f,{.93f,1.08f,.93f},steel);
         a.cube(BridgeSteel,pos+up*6.f,{.23f,12,.23f},ink);

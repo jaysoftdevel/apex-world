@@ -148,7 +148,8 @@ void terrain(Art& art,const CityLayout& city) {
             const auto p=center(x,static_cast<int>(row));
             const auto g=city.paving(p.x,p.z);
             const auto cell=row*std::size_t(nx)+x;
-            if (stadium::reserved(p,diagonal+2.f)) {
+            if (stadium::reserved(p,diagonal+2.f) ||
+                city.highway().cutDistance({p.x,g.elevation+diagonal,p.z})<diagonal+4.f) {
                 // Both terrain tiers follow the same paved boundary at all stadium entrances.
                 resolution[cell]=finest;
                 samples->lockedRim[cell]=1;
@@ -221,6 +222,10 @@ void terrain(Art& art,const CityLayout& city) {
         // Query the highway grid once per tile. The same field survives clipping and refinement.
         const V3 margin{reach+26.f,0,reach+26.f};
         const auto above=city.highway().nearby(mid-margin,mid+margin);
+        const bool portals=std::ranges::any_of(above,[&](auto span) {
+            const auto& road=city.highway().sections()[span.road];
+            return road.stadiumBranch() && !road.covered(road.stations[span.from].distance);
+        });
         const auto shelter=[&](V3 p) {
             float result=0.f;
             for (const auto& segment:above) {
@@ -627,7 +632,13 @@ void terrain(Art& art,const CityLayout& city) {
                     groundFace(clip(face,&Sample::forecourt,0.f,false),refine);
                 }
             };
-            const auto classify=[&](const Polygon& face) {
+            const auto classify=[&](const Polygon& uncut) {
+                // Both LODs cut the same openings. Keep the terrain on the
+                // roof, so a car on the street above can cross the tube.
+                const auto edge=[&](const Sample& p) { return city.highway().cutDistance(p.p); };
+                Polygon clipped;
+                if (portals) clipped=clip(uncut,edge,0.f,false);
+                const auto& face=portals?clipped:uncut;
                 if (face.count<3) return;
                 const auto points=std::span(face.points).first(face.count);
                 if (std::ranges::all_of(points,[](const Sample& p){return p.verge>=0.f;})) {
