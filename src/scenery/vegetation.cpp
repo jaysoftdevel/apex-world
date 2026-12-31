@@ -16,6 +16,7 @@
 #include <jsd/assets.hpp>
 #include <limits>
 #include <memory>
+#include <type_traits>
 
 namespace relay::scenery {
 
@@ -436,7 +437,50 @@ void taperedWood(MeshBuilder& mesh,std::span<const V3> spine,float root,float ti
     shapedWood(mesh,spine,std::span(radii).first(spine.size()),sides,color);
 }
 
-void leafSpray(MeshBuilder& mesh,V3 base,V3 end,float width,TreeSpecies species,unsigned seed,Color tint,unsigned cards) {
+// Highway groves and verges use only two strip lengths with authored
+// normals. Emit their indices once instead of expanding a triangle soup,
+// baking the repeated corners and then welding it back down. No indices
+// cross a card seam. Reuse the buffers for the next tile after upload.
+namespace {
+struct PlantCards {
+    Mesh vertices;
+    std::vector<unsigned> indices;
+
+    void reset(std::size_t vertexCount,std::size_t indexCount) {
+        vertices.clear();
+        indices.clear();
+        vertices.reserve(vertexCount);
+        indices.reserve(indexCount);
+    }
+    void face(unsigned a,unsigned b,unsigned c) {
+        const auto& p=vertices[a];
+        const auto& q=vertices[b];
+        const auto& r=vertices[c];
+        const auto area=rf::cross(q.p-p.p,r.p-p.p);
+        if (rf::length(area)<1e-8f) return;
+        if (rf::dot(area,p.n+q.n+r.n)<0) std::swap(b,c);
+        indices.insert(indices.end(),{a,b,c});
+    }
+    void quad(unsigned i) {
+        face(i,i+1,i+3);
+        face(i,i+3,i+2);
+    }
+    void smoothQuad(gfx::Vertex a,gfx::Vertex b,gfx::Vertex c,gfx::Vertex d) {
+        const auto start=unsigned(vertices.size());
+        vertices.insert(vertices.end(),{a,b,d,c});
+        quad(start);
+    }
+    void append(const PlantCards& other,std::size_t firstVertex,std::size_t firstIndex) {
+        const auto start=vertices.size();
+        vertices.insert(vertices.end(),other.vertices.begin()+firstVertex,other.vertices.end());
+        for (auto index:std::span(other.indices).subspan(firstIndex))
+            indices.push_back(unsigned(start+(index-firstVertex)));
+    }
+};
+}
+
+template<class Builder>
+static void leafSpray(Builder& mesh,V3 base,V3 end,float width,TreeSpecies species,unsigned seed,Color tint,unsigned cards) {
     const auto axis=rf::normalized(end-base);
     const auto cross=rf::normalized(rf::cross(axis,std::abs(axis.y)<.88f?V3{0,1,0}:V3{1,0,0}));
     const auto up=rf::cross(axis,cross);
@@ -457,8 +501,16 @@ void leafSpray(MeshBuilder& mesh,V3 base,V3 end,float width,TreeSpecies species,
                 colored(tint,.73f+.24f*t),u0+((side<0.f)!=mirror?.012f:.488f),v0+rf::mix(.494f,.006f,t)};
         };
         const auto left=point(.54f,-1.f),rightMid=point(.54f,1.f);
-        mesh.smoothQuad(point(0.f,-1.f),point(0.f,1.f),rightMid,left);
-        mesh.smoothQuad(left,rightMid,point(1.f,1.f),point(1.f,-1.f));
+        if constexpr (std::is_same_v<Builder,PlantCards>) {
+            const auto start=unsigned(mesh.vertices.size());
+            mesh.vertices.insert(mesh.vertices.end(),{point(0.f,-1.f),point(0.f,1.f),left,rightMid,
+                point(1.f,-1.f),point(1.f,1.f)});
+            mesh.quad(start);
+            mesh.quad(start+2);
+        } else {
+            mesh.smoothQuad(point(0.f,-1.f),point(0.f,1.f),rightMid,left);
+            mesh.smoothQuad(left,rightMid,point(1.f,1.f),point(1.f,-1.f));
+        }
     }
 }
 
@@ -586,7 +638,7 @@ bool tree(Art& a,V3 p,float height,float seed,bool fruit,SceneryLayer layer) {
 
 // Two intersecting, double-sided cutouts retain a silhouette from every
 // horizontal viewing angle. No per-tree draw, sort or camera-facing update.
-static void groveCards(MeshBuilder& cards,V3 root,float h,float spread,V3 lean,float phase,
+static void groveCards(PlantCards& cards,V3 root,float h,float spread,V3 lean,float phase,
                        TreeSpecies species,Color leaf) {
     const float u=.5f*float(unsigned(species)%2u),v=.5f*float(unsigned(species)/2u);
     for (unsigned i=0;i<2;++i) {
@@ -654,8 +706,16 @@ void highwayGroves(Art& art,const CityLayout& city,const Parcels& lots) {
     }
     const auto& bake=grove::sky();
     int group=0;
+    MeshBuilder bark;
+    PlantCards leaves,cards;
     for (const auto& entry:groves) {
-        MeshBuilder bark,leaves,nearLeaves,cards;
+        const auto count=entry.second.size();
+        bark.vertices.clear();
+        // 16 core sprays, 14 additional close sprays, two crossed cards.
+        leaves.reset(count*16*6,count*16*12);
+        cards.reset(count*2*4,count*2*6);
+        PlantCards nearLeaves; // The staged mesh takes ownership of this buffer.
+        nearLeaves.reset(count*30*6,count*30*12);
         for (const auto& [p,h,seed]:entry.second) {
             const float habit=random01(seed+17u);
             const auto species=habit<.26f?TreeSpecies::Birch:habit<.41f?TreeSpecies::Willow:
@@ -675,6 +735,7 @@ void highwayGroves(Art& art,const CityLayout& city,const Parcels& lots) {
             taperedWood(bark,std::array{p-V3{0,.68f,0},fork,leader},h*(narrow?.015f:.021f),.005f*h,5,tint);
             const float spread=narrow?.205f:open?.352f:.30f;
             const auto first=leaves.vertices.size(),nearFirst=nearLeaves.vertices.size();
+            const auto firstIndex=leaves.indices.size();
             leafSpray(leaves,rf::mix(fork,leader,.56f),p+up+lean,h*spread*.68f,species,seed,leaf,2);
             for (unsigned i=0;i<7;++i) {
                 const auto key=seed+193u*i;
@@ -712,7 +773,7 @@ void highwayGroves(Art& art,const CityLayout& city,const Parcels& lots) {
             };
             for (auto& vertex:core) finishLeaf(vertex);
             for (auto& vertex:std::span(nearLeaves.vertices).subspan(nearFirst)) finishLeaf(vertex);
-            nearLeaves.vertices.insert(nearLeaves.vertices.end(),core.begin(),core.end());
+            nearLeaves.append(leaves,first,firstIndex);
         }
         const auto [low,high]=Art::limits(nearLeaves.vertices);
         const auto [base,top]=Art::limits(bark.vertices);
@@ -723,13 +784,12 @@ void highwayGroves(Art& art,const CityLayout& city,const Parcels& lots) {
                          std::min({base.z,low.z,billLow.z})}-padding;
         const auto hi=V3{std::max({top.x,high.x,billHigh.x}),std::max({top.y,high.y,billHigh.y}),
                          std::max({top.z,high.z,billHigh.z})}+padding;
-        auto stems=gfx::indexTriangleSoup(bark.vertices),far=gfx::indexTriangleSoup(leaves.vertices),
-             close=gfx::indexTriangleSoup(nearLeaves.vertices),bill=gfx::indexTriangleSoup(cards.vertices);
+        const auto stems=gfx::indexTriangleSoup(bark.vertices);
         const auto handles=art.uploadToRenderer([&](auto& device) {
             return std::array{device.createIndexedMesh(stems.vertices,stems.indices),
-                device.createIndexedMesh(far.vertices,far.indices),
-                device.stageIndexedMesh(std::move(close.vertices),std::move(close.indices)),
-                device.createIndexedMesh(bill.vertices,bill.indices)};
+                device.createIndexedMesh(leaves.vertices,leaves.indices),
+                device.stageIndexedMesh(std::move(nearLeaves.vertices),std::move(nearLeaves.indices)),
+                device.createIndexedMesh(cards.vertices,cards.indices)};
         });
         auto canopy=art.finish[TreeSprays];
         canopy.castLocalShadow=false;
@@ -760,7 +820,12 @@ void highwayGroves(Art& art,const CityLayout& city,const Parcels& lots) {
     });
     art.art.preparedTextures.push_back(grass.albedoTexture);
     for (const auto& entry:drifts) {
-        MeshBuilder hedges,fringe;
+        // Recycle the two resident-mesh builders for the verge pass.
+        auto& hedges=leaves;
+        auto& fringe=cards;
+        const auto count=entry.second.size();
+        hedges.reset(count*10*6,count*10*12);
+        fringe.reset(count*28*4,count*28*6);
         for (const auto& [p,radius,seed]:entry.second) {
             const float phase=random01(seed+35u)*6.28f;
             const auto bank=radial(phase),across=radial(phase+rf::pi*.5f);
@@ -811,12 +876,11 @@ void highwayGroves(Art& art,const CityLayout& city,const Parcels& lots) {
                 }
             }
         }
-        const auto publish=[&](MeshBuilder& plants,const gfx::Material& material,float distance) {
-            if (plants.vertices.empty()) return;
+        const auto publish=[&](const PlantCards& plants,const gfx::Material& material,float distance) {
+            if (plants.indices.empty()) return;
             const auto [low,high]=Art::limits(plants.vertices);
-            const auto mesh=gfx::indexTriangleSoup(plants.vertices);
             const auto handle=art.uploadToRenderer([&](auto& device) {
-                return device.createIndexedMesh(mesh.vertices,mesh.indices);
+                return device.createIndexedMesh(plants.vertices,plants.indices);
             });
             art.art.batches.push_back({handle,material,(low+high)*.5f,(high-low)*.5f,{},distance});
         };

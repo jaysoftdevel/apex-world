@@ -266,11 +266,6 @@ void sampleRamp(std::vector<V3>& path,const HighwaySection& ramp,float from,floa
     for (unsigned i=1;i<=steps;++i) appendDeck(path,ramp.at(rf::mix(from,to,float(i)/float(steps))).at(offset));
 }
 
-float rampOffset(const HighwaySection& ramp,float lateral) {
-    if (ramp.lanes()==1u) return 0.f;
-    return std::copysign(Highway::rampLaneWidth*.5f,lateral);
-}
-
 float throatOffset(const HighwaySection& host,CarriagewayPoint point,V3 lane) {
     const auto at=host.at(point.station);
     return rf::dot(lane-at.center,at.right)*point.side;
@@ -308,11 +303,11 @@ void traceRoute(std::vector<V3>& path,const CityLayout& city,std::span<const Roa
     const auto sectionOffset=[&](std::size_t index) {
         const auto& leg=legs[index];
         const auto& ramp=motorway[leg.section];
-        if (index==0u && deck && leg.section==deck->section) return rampOffset(ramp,deck->offset);
+        if (index==0u && deck && leg.section==deck->section) return ramp.nearestLinkLane(deck->offset);
         if (!ramp.connector()) return 0.f;
-        if (ramp.regionalLink()) return -.5f*Highway::rampLaneWidth;
+        if (ramp.regionalLink()) return -ramp.outerLinkLane();
         const CarriagewayPoint source{ramp.sourceHighway,ramp.sourceMergeDistance,ramp.sourceMergeSide};
-        return rampOffset(ramp,throatOffset(motorway[source.section],source,ramp.stations.front().center)-
+        return ramp.nearestLinkLane(throatOffset(motorway[source.section],source,ramp.stations.front().center)-
             Highway::laneCenter(Highway::lanesPerDirection-1u));
     };
     if (deck && !legs.empty()) {
@@ -334,6 +329,8 @@ void traceRoute(std::vector<V3>& path,const CityLayout& city,std::span<const Roa
             if (road.regionalLink()) {
                 const bool joining=old && legs[old-1].surface==RouteSurface::Ramp;
                 const bool leaving=i<legs.size() && legs[i].surface==RouteSurface::Ramp;
+                const float through=-road.outerLinkLane();
+                const float blendDistance=54.f*std::max(1.f,std::abs(offset-through)/Highway::rampLaneWidth);
                 const auto n=std::max(1u,unsigned(std::ceil((end-first.start)/sampleSpacing)));
                 for (unsigned j=0;j<=n;++j) {
                     const float s=rf::mix(first.start,end,float(j)/float(n));
@@ -341,8 +338,8 @@ void traceRoute(std::vector<V3>& path,const CityLayout& city,std::span<const Roa
                     const float right=leaving?rf::clamp(1.f-(end-s)/180.f):0.f;
                     const float t=std::max(left,right);
                     const auto at=road.at(s);
-                    const float lane=rf::mix(rf::mix(offset,-.5f*Highway::rampLaneWidth,rf::clamp((s-first.start)/54.f)),
-                        -Highway::linkAuxiliaryCenter,t*t*(3.f-2.f*t));
+                    const float lane=rf::mix(rf::mix(offset,through,rf::clamp((s-first.start)/blendDistance)),
+                        -road.linkAuxiliaryCenter(),t*t*(3.f-2.f*t));
                     appendDeck(path,at.at(std::max(lane,road.edge(at,-1.f)+Highway::rampClearance)));
                 }
             } else {

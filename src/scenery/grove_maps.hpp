@@ -22,20 +22,25 @@ inline unsigned char byte(float value) {
 inline jsd::Image barkTrims() {
     constexpr int n=512,w=n/4;
     jsd::Image image{n,n,4,std::vector<unsigned char>(n*n*4)};
-    for (int y=0;y<n;++y) for (int x=0;x<n;++x) {
-        const unsigned species=unsigned(x/w);
-        const float u=float(std::clamp(x%w-8,0,w-16))/float(w-16);
+    // Species share ridge coordinates, including the gutter samples.
+    // Evaluate the sine waves once per row/column pair across all trims.
+    for (int y=0;y<n;++y) for (int i=0;i<w;++i) {
+        const float u=float(std::clamp(i-8,0,w-16))/float(w-16);
         const float v=float(y)/float(n);
         const float ridge=std::sin(6.2831853f*13.f*u+1.25f*std::sin(6.2831853f*(2.f*v+u)));
-        const float fibre=grain(unsigned(57.f*u)%57u,unsigned(y)/16u,species);
-        const float knot=grain(unsigned(7.f*u)%7u,unsigned(y)/3u,species);
-        const float relief=(species==1u?(knot<.11f?-.38f:.18f):.095f*ridge+.19f*(fibre-.5f));
-        const float tone=1.f+relief+.13f*(grain(unsigned(x),unsigned(y),5)-.5f);
-        const auto offset=4*(y*n+x);
-        image.rgba[offset]=byte(tone*(species==1u?203.f:species==2u?125.f:151.f));
-        image.rgba[offset+1]=byte(tone*(species==1u?196.f:species==2u?118.f:133.f));
-        image.rgba[offset+2]=byte(tone*(species==1u?173.f:species==2u?93.f:107.f));
-        image.rgba[offset+3]=255;
+        const auto fibre=unsigned(57.f*u)%57u;
+        const auto knot=grain(unsigned(7.f*u)%7u,unsigned(y)/3u,1u);
+        for (unsigned species=0;species<4;++species) {
+            const unsigned x=species*w+unsigned(i);
+            const float relief=species==1u?(knot<.11f?-.38f:.18f):
+                .095f*ridge+.19f*(grain(fibre,unsigned(y)/16u,species)-.5f);
+            const float tone=1.f+relief+.13f*(grain(x,unsigned(y),5)-.5f);
+            const auto offset=4*(y*n+x);
+            image.rgba[offset]=byte(tone*(species==1u?203.f:species==2u?125.f:151.f));
+            image.rgba[offset+1]=byte(tone*(species==1u?196.f:species==2u?118.f:133.f));
+            image.rgba[offset+2]=byte(tone*(species==1u?173.f:species==2u?93.f:107.f));
+            image.rgba[offset+3]=255;
+        }
     }
     return image;
 }
@@ -78,27 +83,14 @@ inline jsd::Image crownAtlas() {
     for (unsigned species=0;species<4;++species) {
         const bool willow=species==2u,orchard=species==3u;
         const float join=orchard?.28f:.36f;
-        const auto paint=[&](int x,int y,float r,float g,float b) {
-            if (x<5 || x>=e-5 || y<4 || y>=e) return;
+        const auto pixel=[&](int x,int y) {
             const int j=(1+int(species)/2)*e-1-y;
             const int i=x+int(species%2u)*e;
-            auto* p=image.rgba.data()+4*(j*n+i);
-            p[0]=byte(r); p[1]=byte(g); p[2]=byte(b); p[3]=255;
+            return image.rgba.data()+4*(j*n+i);
         };
-        for (int y=0;y<176;++y) {
-            const float t=float(y)/e;
-            const int width=int((species==1u?5.f:6.f)*(1.f-t));
-            for (int x=-width;x<=width;++x) paint(e/2+x,y,88.f,77.f,58.f);
-            if (t>join && t<join+.24f) {
-                const int widthAtY=int((t-join)*275.f);
-                for (int x=-2;x<=2;++x) {
-                    paint(e/2+x-widthAtY,y,79.f,70.f,53.f);
-                    paint(e/2+x+widthAtY,y,79.f,70.f,53.f);
-                }
-            }
-        }
-        // Layer lobes from shaded inner growth to small leaf clumps.
-        for (unsigned j=0;j<97;++j) {
+        // The coverage mask is binary. Traverse the original paint stack
+        // front to back so only the visible lobe needs a skylight sample.
+        for (unsigned j=97;j-- >0;) {
             const float a=2.3999632f*float(j);
             const float radius=std::sqrt(grain(j,species,9));
             const float height=(orchard?.625f:.672f)+.228f*std::sin(a)*radius;
@@ -107,14 +99,37 @@ inline jsd::Image crownAtlas() {
             const int cy=int(e*height);
             const int rx=j?int(12.f+18.f*grain(j,species,37)):39;
             const int ry=willow?rx*2:orchard?rx*4/5:rx;
-            for (int y=cy-ry;y<=cy+ry;++y) for (int x=cx-rx;x<=cx+rx;++x) {
-                const float dx=float(x-cx)/float(rx),dy=float(y-cy)/float(ry);
-                const auto f=grain(unsigned(x),unsigned(y),j+species);
-                if (dx*dx+dy*dy>.74f+.3f*f || f<.045f) continue;
-                const float skyGain=bake.sample(std::abs(float(x-e/2))/95.f,float(y)/e);
-                const float shade=skyGain*(.68f+.35f*f+.13f*dy+.12f*grain(j,9,species));
-                paint(x,y,(willow?96.f:109.f)*shade,(orchard?137.f:152.f)*shade,72.f*shade);
+            const float variation=.12f*grain(j,9,species);
+            for (int y=std::max(4,cy-ry);y<=std::min(e-1,cy+ry);++y)
+                for (int x=std::max(5,cx-rx);x<=std::min(e-6,cx+rx);++x) {
+                    auto* p=pixel(x,y);
+                    if (p[3]) continue;
+                    const float dx=float(x-cx)/float(rx),dy=float(y-cy)/float(ry);
+                    const auto f=grain(unsigned(x),unsigned(y),j+species);
+                    if (dx*dx+dy*dy>.74f+.3f*f || f<.045f) continue;
+                    const float skyGain=bake.sample(std::abs(float(x-e/2))/95.f,float(y)/e);
+                    const float shade=skyGain*(.68f+.35f*f+.13f*dy+variation);
+                    p[0]=byte((willow?96.f:109.f)*shade);
+                    p[1]=byte((orchard?137.f:152.f)*shade);
+                    p[2]=byte(72.f*shade);
+                    p[3]=255;
+                }
+        }
+        const auto stem=[&](int x,int y,unsigned char r,unsigned char g,unsigned char b) {
+            auto* p=pixel(x,y);
+            if (!p[3]) { p[0]=r; p[1]=g; p[2]=b; p[3]=255; }
+        };
+        for (int y=4;y<176;++y) {
+            const float t=float(y)/e;
+            if (t>join && t<join+.24f) {
+                const int widthAtY=int((t-join)*275.f);
+                for (int x=-2;x<=2;++x) {
+                    stem(e/2+x-widthAtY,y,79,70,53);
+                    stem(e/2+x+widthAtY,y,79,70,53);
+                }
             }
+            const int width=int((species==1u?5.f:6.f)*(1.f-t));
+            for (int x=-width;x<=width;++x) stem(e/2+x,y,88,77,58);
         }
     }
     return image;

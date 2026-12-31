@@ -2,7 +2,7 @@
 // Match the host tangent at each gore and keep the district crossing straight.
 HighwaySection stadiumExpress(const std::vector<HighwaySection>& roads,unsigned m5,bool north) {
     HighwaySection road{north?"M45 Stadium Express North":"M45 Stadium Express South",
-        {},Highway::connectorHalfWidth,north?2940.f:13220.f,north?-1.f:1.f,0u,0.f,true};
+        {},Highway::stadiumHalfWidth,north?2940.f:13220.f,north?-1.f:1.f,0u,0.f,true};
     road.interchange=north?70u:71u;
     road.sourceHighway=north?0u:m5;
     road.sourceMergeDistance=north?13500.f:1550.f;
@@ -12,7 +12,7 @@ HighwaySection stadiumExpress(const std::vector<HighwaySection>& roads,unsigned 
     const auto end=roads[road.mergeHighway].at(road.mergeDistance);
     const auto x=north?-2048.f:-1994.f;
     const V3 heading{0,0,north?1.f:-1.f};
-    V3 p=start.at(-Highway::connectorLaneCenter),v=tangent(start);
+    V3 p=start.at(-Highway::stadiumLaneCenter),v=tangent(start);
     const auto arc=[&](V3 q,V3 w,float in,float out) {
         p.y=q.y=0.f;
         const unsigned n=unsigned(std::ceil((rf::flatDistance(p,q)+in+out)/3.f));
@@ -29,7 +29,7 @@ HighwaySection stadiumExpress(const std::vector<HighwaySection>& roads,unsigned 
         arc({-1950,0,975},heading,34,32);
         arc({-2065,0,819},rf::normalized(V3{-1,0,-.38f}),49,51);
     }
-    arc(end.at(road.mergeSide*Highway::connectorLaneCenter),tangent(end,-road.mergeSide),north?160:30,north?163:30);
+    arc(end.at(road.mergeSide*Highway::stadiumLaneCenter),tangent(end,-road.mergeSide),north?160:30,north?163:30);
     return road;
 }
 

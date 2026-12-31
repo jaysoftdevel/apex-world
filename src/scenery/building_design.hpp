@@ -41,6 +41,9 @@ struct BuildingDesign {
     bool infill{};
     Quarter quarter=Quarter::Unspecified;
     bool largeWindows() const { return family==FacadeFamily::Glass || family==FacadeFamily::Concrete; }
+    bool residential() const {
+        return kind==BuildingKind::House || kind==BuildingKind::Rowhouse || kind==BuildingKind::Apartments;
+    }
     float height() const { return base+floorHeight*float(floors); }
 };
 struct BuildingFacadeAppearance {

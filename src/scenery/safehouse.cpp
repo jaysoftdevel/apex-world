@@ -164,15 +164,20 @@ void safehouseExterior(Art& art,const CityLayout& city,const GarageSite& site,bo
     art.cube(Timber,{cottageX,sill+1.06f,front+.067f},{1.06f,2.15f,.12f},trim);
     art.cube(Siding,{cottageX,sill+1.06f,front+.131f},{.88f,2.05f,.064f},{.43f,.57f,.48f,1});
     art.cube(AnodizedTrim,{cottageX+.32f,sill+.98f,front+.175f},{.11f,.061f,.081f},steel);
-    art.cube(CreamBrick,{cottageX,sill-.08f,front+.63f},{3.29f,.18f,1.48f},stone);
-    art.cube(FoundryStone,{cottageX,sill-.18f,front+1.41f},{2.56f,.21f,.47f},stone);
+    // Give the full porch a footing, including the downhill edge.
+    float footing=ground-.16f;
+    for (float dx:{-1.645f,0.f,1.645f}) for (float dz:{0.f,.67f,1.37f}) {
+        const auto corner=site.at(cottageX+dx,front+dz);
+        footing=std::min(footing,art.pavingGrid.elevation(city,corner)-site.door.y-.15f);
+    }
+    const float porchTop=sill+.01f;
+    art.cube(CreamBrick,{cottageX,(porchTop+footing)*.5f,front+.63f},{3.29f,porchTop-footing,1.48f},stone);
     for (const float offset:{-1.42f,1.42f})
         art.cube(Timber,{cottageX+offset,sill+1.18f,front+1.18f},{.17f,2.39f,.17f},trim);
     art.cube(RoofTile,{cottageX,sill+2.46f,front+.67f},{3.47f,.16f,1.66f},slate);
     art.cube(WarmDiffuser,{cottageX+.74f,sill+2.10f,front+.145f},{.16f,.21f,.13f});
     art.art.lights.push_back(stripLight({cottageX+.74f,sill+2.05f,front+.18f},{0,-1,.37f},{.07f,0,0},.05f,
         185.f,5.8f,.39f,.99f,gfx::lightColorTemperature(3000.f)));
-    surface(FoundryPaving,cottageX-.65f,cottageX+.65f,site.apron-.30f,front+1.56f,.035f,stone);
     const float backBoundary=-GarageSite::homeLotDepth+.06f;
     const auto lawnTint=Color{.86f,.91f,.80f,1.f};
     for (const float side:{-1.f,1.f}) {

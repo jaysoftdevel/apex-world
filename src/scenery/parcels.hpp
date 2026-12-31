@@ -4,6 +4,10 @@
 #include "building_design.hpp"
 #include "parcel_light.hpp"
 
+#include <cstdint>
+#include <optional>
+#include <unordered_map>
+
 namespace relay::scenery {
 
 struct Parcel {
@@ -25,7 +29,7 @@ public:
         const auto [left,right,bottom,top]=cells(parcel);
         for (int z=bottom;z<=top;++z) {
             for (int x=left;x<=right;++x) {
-                const auto found=index_.find({x,z});
+                const auto found=index_.find(key(x,z));
                 if (found==index_.end()) continue;
                 for (const auto i:found->second)
                     if (overlap(parcel,lots_[i])) return true;
@@ -40,10 +44,15 @@ public:
         lots_.push_back(parcel);
         for (int z=bottom;z<=top;++z)
             for (int x=left;x<=right;++x)
-                index_[{x,z}].push_back(i);
+                index_[key(x,z)].push_back(i);
     }
 
 private:
+    // Lookups never depend on bucket order. Preserve the original cell bounds
+    // and insertion order within each cell for deterministic lot placement.
+    static std::uint64_t key(int x,int z) {
+        return (std::uint64_t(std::uint32_t(x))<<32) | std::uint32_t(z);
+    }
     static std::array<int,4> cells(const Parcel& parcel) {
         const float x=(std::abs(parcel.right.x)*parcel.width+std::abs(parcel.front.x)*parcel.depth)*.50f+1.5f;
         const float z=(std::abs(parcel.right.z)*parcel.width+std::abs(parcel.front.z)*parcel.depth)*.50f+1.5f;
@@ -51,17 +60,19 @@ private:
         return {cell(parcel.center.x-x),cell(parcel.center.x+x),cell(parcel.center.z-z),cell(parcel.center.z+z)};
     }
     std::vector<Parcel> lots_;
-    std::map<std::pair<int,int>,std::vector<std::size_t>> index_;
+    std::unordered_map<std::uint64_t,std::vector<std::size_t>> index_;
 };
 
 struct Frontage {
     MapStreetAccess line;
     Parcel walk;
 };
-void paveStreetAccess(Art& a,const CityLayout& city,const Frontage& access,Finish surface,bool levelEntrance);
+bool fitsResidentialApproach(const CityLayout& city,const PavingGrid& grid,const Frontage& access,V3 front);
+void paveStreetAccess(Art& a,const CityLayout& city,const Frontage& access,Finish surface,bool levelEntrance,
+                      std::optional<V3> houseFront={});
 void recreationPark(Art& a,const CityLayout& city,const Parcel& plot,unsigned seed,bool urban,
                     bool visuals,bool physics);
-Parcels cityBlocks(Art& a,const CityLayout& city);
+Parcels cityBlocks(Art& a,const CityLayout& city,const LoadingProgress& progress={});
 
 void placeParcel(Art& a,const Parcel& plot,SceneryLayer layer,const auto& build,unsigned buildingLod=~0u) {
     const float yaw=std::atan2(plot.front.x,plot.front.z);

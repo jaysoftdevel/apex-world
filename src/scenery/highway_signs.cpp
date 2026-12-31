@@ -207,9 +207,11 @@ void highwayGuideSigns(Art& art,const Highway& highway) {
     // stays over the right lane on both one-way carriageways.
     const auto stadiumExit=[&](const HighwaySection& road,float station,const Exit& exit,unsigned metres) {
         const auto at=road.at(station);
-        tunnelSign(art,at,1.f,-2.24f,targetRoad(road),"CONTINUE");
+        // Centre the through panel over the left pair. The exit panel
+        // tracks the outside lane, clear of the centreline ceiling lights.
+        tunnelSign(art,at,1.f,-.5f*Highway::rampLaneWidth,targetRoad(road),"CONTINUE");
         const auto legend=metres?std::to_string(metres)+" M":"EXIT "+std::to_string(exit.interchange);
-        tunnelSign(art,at,1.f,2.24f,exit.destination,legend,true);
+        tunnelSign(art,at,1.f,road.outerLinkLane(),exit.destination,legend,true);
         mounted[exit.highway][0].push_back(station);
     };
     for (const auto& exit:exits) {
@@ -542,10 +544,10 @@ void highwayGuideSigns(Art& art,const Highway& highway) {
         const auto forward=rf::cross(at.right,up)*Highway::travelSign(side);
         auto& existing=mounted[index][side>0.f];
         if (road.stadiumBranch()) {
-            // Centre the suspended roundel between the two ceiling lights.
+            // Place the suspended roundel between adjacent rows of lights.
             // Keep the full headroom and the line of sight to exit panels.
             if (std::ranges::any_of(existing,[&](float other){ return std::abs(station-other)<66.f; })) return false;
-            const auto center=at.center+up*(tunnelSignClearance+.65f);
+            const auto center=at.at(-.5f*Highway::rampLaneWidth)+up*(tunnelSignClearance+.65f);
             const auto back=center+forward*.12f;
             for (float dx:{-.21f,.21f}) {
                 const auto p=back+at.right*dx;

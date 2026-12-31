@@ -89,6 +89,7 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
     const auto lamps=streetLampMeshes(a);
     for (unsigned i=0;i<city.streets().size();++i) {
         progress=.30f+.16f*float(i)/city.streets().size();
+        if (loading && i%32u==0u) loading(stage,progress);
         streetMesh(a,city,city.streets()[i],i);
         if (a.deferred && i%32u==31u) a.finishClusters();
     }
@@ -98,6 +99,7 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
         roundaboutGarden(a,city,islandPlants,center,radius,++garden);
         if (a.deferred && garden%24u==0u) a.finishClusters();
     }
+    setStage("Connecting motorways and waterways",.46f);
     highwayNetwork(a,city);
     waterways(a,city);
     // Release the expanded road batches before generating the building and vegetation geometry.
@@ -105,12 +107,18 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
     a.finishRoadMeshes();
     setStage("Building Glassport's neighbourhoods",.50f);
     glassportLookout(a,city);
-    auto lots=cityBlocks(a,city);
+    auto lots=cityBlocks(a,city,[&](std::string_view phase,float fraction) {
+        setStage(phase,.50f+.20f*fraction);
+    });
+    setStage("Building Southhaven harbour",.70f);
     southhaven::industry(a,city,lots);
+    setStage("Adding city destinations",.71f);
     buildCityDestinations(a,city);
     a.indexStreetWalks();
+    setStage("Fitting storefronts",.72f);
     neighborhoodStorefronts(a,city);
     a.finishClusters();
+    setStage("Preparing facades and skyline",.73f);
     a.finishBuildingLods();
     setStage("Adding street fixtures and landscaping",.77f);
     const auto releaseClusterSource=[&] {
@@ -144,12 +152,14 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
     countryTreeBelts(a,city,lots);
     civicSquare(a,city);
     releaseClusterSource();
+    setStage("Placing street fixtures",.84f);
     streetAmenities(a,city);
     releaseClusterSource();
     riverPromenade(a,city,lots);
     shorelineGuards(a,city);
     downtownTrees(a,city);
     releaseClusterSource();
+    setStage("Fitting street signs",.86f);
     sidewalkFurniture(a,city);
     streetNameSigns(a,city);
     streetTrafficSigns(a,city);
@@ -165,6 +175,7 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
     prepareNightReflectionBoxes(a,city);
     bakeNightIrradiance(a,city);
     releaseClusterSource();
+    setStage("Landscaping hills and verges",.89f);
     landscapeDetails(a,city,assets);
     southernRocks(a,city);
     glassportRidge(a,city);

@@ -331,11 +331,15 @@ void highwayNetwork(Art& art,const CityLayout& city) {
                         if (std::min(laneEdge(section,a),laneEdge(section,b))>mark+.66f)
                             ribbon(s,s+4.8f,.078f,white,[=](const HighwayStation&) { return side*mark; });
                     }
-                    if (std::min(a.auxiliary(side)*terminalBlend(section,a),b.auxiliary(side)*terminalBlend(section,b))>
-                        Highway::auxiliaryLaneWidth*1.30f) {
+                    // Draw each collector divider once its outer lane has
+                    // opened. The first stops moving at 4 m as M45 adds a third.
+                    const float available=std::min(a.auxiliary(side)*terminalBlend(section,a),
+                        b.auxiliary(side)*terminalBlend(section,b));
+                    for (unsigned lane=1;available>(float(lane)+.30f)*Highway::auxiliaryLaneWidth;++lane) {
                         const auto divider=[&](const HighwayStation& at) {
                             const float width=at.auxiliary(side);
-                            return side*(laneEdge(section,at)+(Highway::auxiliaryBuffer(width)+width*.5f)*
+                            const float pitch=std::min(Highway::auxiliaryLaneWidth,width/float(lane+1u));
+                            return side*(laneEdge(section,at)+(Highway::auxiliaryBuffer(width)+float(lane)*pitch)*
                                 terminalBlend(section,at));
                         };
                         ribbon(s,s+4.8f,.078f,white,divider);

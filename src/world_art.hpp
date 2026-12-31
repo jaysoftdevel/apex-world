@@ -144,6 +144,20 @@ struct StaticNode {
     unsigned begin, end, left{}, right{};
     bool casts:1{}, reflects:1{}, hasBuildings:1{}, hasRidge:1{}, hasStructure:1{};
     std::uint8_t distantMask{}; // One bit per batch in each eight-entry leaf.
+    std::uint8_t continuationMask{},prefetchMask{}; // Farther detail and upload-only traversal.
+    std::uint8_t casterMask{},reflectionMask{},propMask{},fineMask{};
+
+    // Both initial construction and incremental streaming merge child masks.
+    // A bit is an exact index only at a leaf. A zero rules out the whole branch.
+    void mergeMasks(const StaticNode& a,const StaticNode& b) {
+        distantMask=a.distantMask | b.distantMask;
+        continuationMask=a.continuationMask | b.continuationMask;
+        prefetchMask=a.prefetchMask | b.prefetchMask;
+        casterMask=a.casterMask | b.casterMask;
+        reflectionMask=a.reflectionMask | b.reflectionMask;
+        propMask=a.propMask | b.propMask;
+        fineMask=a.fineMask | b.fineMask;
+    }
 };
 struct MapBuildingWing {
     V3 center;

@@ -452,7 +452,8 @@ void streetElevationFront(Art& a,float w,float d,const BuildingDesign& design,un
         }
         block(FoundryStone,doorX,base+doorHeight+.134f,.236f,1.49f,.062f,.399f,stone);
         block(WeatheredMetal,doorX,base+.064f,.316f,doorWidth*.94f,.054f,.211f,aluminium);
-        block(FoundryStone,doorX,base-.049f,.471f,doorWidth+.392f,.092f,.381f,colored(stone,.83f));
+        if (!design.residential())
+            block(FoundryStone,doorX,base-.049f,.471f,doorWidth+.392f,.092f,.381f,colored(stone,.83f));
         block(AnodizedTrim,doorX,base+.96f,.239f,.204f,.041f,.034f,aluminium);
         const float x=doorX-doorWidth*.50f-.269f;
         block(WeatheredMetal,x,base+1.49f,.074f,.204f,.141f,.097f,dark);
@@ -796,7 +797,8 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
                         panel(facade,x+jamb,rightEdge,bottom,bottom+height,tint);
                         panel(facade,left,rightEdge,bottom+height,bottom+floor,tint);
                         windowRoom(a,{plane,right,normal,x,bottom,width,height},kind,roomSeed,false,false);
-                        a.cube(FoundryStone,at(x,bottom-.085f,.21f),{width+.23f,.168f,.51f},stone,heading);
+                        if (!design.residential())
+                            a.cube(FoundryStone,at(x,bottom-.085f,.21f),{width+.23f,.168f,.51f},stone,heading);
                     } else {
                         const Color anodised=seed%3u==0u?Color{.87f,.66f,.44f,1}:metal;
                         a.cube(TowerBand,at(x,bottom+transom,-.051f),{width-.046f,.086f,.102f},anodised,heading);
@@ -838,7 +840,8 @@ void building(Art& a,float w,float d,const BuildingDesign& design,unsigned seed,
                                 {width*(retrofit?.78f:.64f),retrofit?1.69f:.58f,.053f},metal,yaw);
                     } else if (!workshop) {
                         a.cube(Steel,at(x+width*.385f,base+1.01f,.220f),{.041f,.17f,.065f},metal,yaw);
-                        a.cube(FoundryStone,at(x,base-.12f,.26f),{width+.49f,.24f,.69f},stone,yaw);
+                        if (!design.residential())
+                            a.cube(FoundryStone,at(x,base-.12f,.26f),{width+.49f,.24f,.69f},stone,yaw);
                         a.cube(trim,at(x,base+height+.19f,.30f),{width+.49f,.119f,.68f},stone,yaw);
                     } else if (detailed || seed%3u==0u) {
                         constexpr Color zinc{.72f,.77f,.79f,1},seal{.52f,.56f,.59f,1};
@@ -989,8 +992,6 @@ void frontageDetail(Art& a,const Parcel& plot,const BuildingDesign& design,unsig
             a.cube(SatinGlass,{x,y,front+.686f},{span*.94f,.68f,.019f},{.51f,.72f,.73f,1});
         }
     } else if (design.kind==BuildingKind::Rowhouse && design.character==BuildingCharacter::Terrace) {
-        a.cube(FoundryStone,{doorX,BuildingDesign::base-.071f,front+.29f},
-            {doorWidth+.27f,.14f,.58f},colored(coat,.74f));
         for (float side:{-1.f,1.f})
             a.cube(FoundryStone,{doorX+side*(doorWidth*.5f+.08f),entrance,front+.11f},
                 {.139f,doorHeight,.127f},coat);

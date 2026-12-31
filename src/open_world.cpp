@@ -279,7 +279,7 @@ Waypoint OpenWorld::mapWaypoint(V3 position,float tolerance) const {
         const float margin=road.mainline()?Highway::terminalTaperLength:std::min(5.f,road.length()*.1f);
         const float s=road.ring()?at.distance:std::clamp(at.distance,margin,road.length()-margin);
         const float offset=road.mainline()?side*Highway::laneCenter(Highway::lanesPerDirection-1u):
-            road.connector()?-.5f*Highway::rampLaneWidth:0.f;
+            road.connector()?-road.outerLinkLane():0.f;
         const auto point=road.at(s).at(offset);
         pin=Waypoint{road.name,city.nearestRoad(point,true),point};
         pin->motorway=MotorwayPoint{seg.road,s,side};

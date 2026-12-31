@@ -104,20 +104,6 @@ void shopfront(Art& a,float width,float front,unsigned seed) {
             {signCenter+side*signWidth,2.65f,front+1.17f},.074f,.067f,iron);
 }
 
-void stoop(Art& a,float door,float front) {
-    for (int step=0;step<3;++step) {
-        const float depth=1.24f-.31f*float(step),height=.113f*float(step+1);
-        a.cube(RusticatedStone,{door,height*.5f,front+depth*.5f},{1.68f,height,depth},mortar);
-    }
-    for (float side:{-.80f,.80f}) {
-        const float x=door+side;
-        const V3 lower{x,.88f,front+1.14f},upper{x,1.14f,front+.16f};
-        a.beam(CastIron,lower,upper,.059f,.064f,iron);
-        a.beam(CastIron,{x,.08f,front+1.14f},lower,.053f,.057f,iron);
-        a.beam(CastIron,{x,.29f,front+.16f},upper,.053f,.057f,iron);
-    }
-}
-
 } // namespace
 
 float PalisadeLot::doorOffset(float frontageWidth) const {
@@ -150,7 +136,6 @@ void palisadeFront(Art& a,float width,float depth,const BuildingDesign& design,u
     else {
         const auto bays=facadeGrid(width,kind,seed);
         const float door=bays.bay(bays.door).center();
-        stoop(a,door,front);
         a.cube(WeatheredMetal,{door+.79f,1.27f,front+.135f},{.22f,.33f,.19f},soot);
         const auto number=std::to_string(10u+seed/89u%180u);
         lettering(a,SignWhite,number,{door+.79f,1.35f,front+.234f},{1,0,0},{0,1,0},.011f,mortar);

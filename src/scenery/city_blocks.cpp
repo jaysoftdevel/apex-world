@@ -24,7 +24,14 @@
 
 namespace relay::scenery {
 
-Parcels cityBlocks(Art& a,const CityLayout& city) {
+Parcels cityBlocks(Art& a,const CityLayout& city,const LoadingProgress& progress) {
+    // All sweeps use the full street array as their denominator, including
+    // skipped streets. Sample before filtering so sparse areas keep updating.
+    const auto sweep=[&](unsigned street,std::string_view phase,float begin,float span) {
+        if (street%16u!=0u) return;
+        if (progress) progress(phase,begin+span*(float(street)/float(city.streets().size())));
+        else if (a.loadHeartbeat) a.loadHeartbeat();
+    };
     Parcels lots;
     const auto reserve=[&](stadium::Pad site) {
         lots.insert({{(site.x0+site.x1)*.5f,site.level,(site.z0+site.z1)*.5f},
@@ -111,13 +118,14 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         if (!approach) return {};
         return finishAccess(plot,*approach);
     };
-    const auto paveAccess=[&](const Frontage& access,Finish surface=CityWalk,bool levelEntrance=true) {
+    const auto paveAccess=[&](const Frontage& access,Finish surface=CityWalk,bool levelEntrance=true,
+                              std::optional<V3> houseFront={}) {
         lots.insert(access.walk);
         if (a.deferred) {
-            a.deferred->add(access.walk.center,[&a,&city,access,surface,levelEntrance] {
-                paveStreetAccess(a,city,access,surface,levelEntrance);
+            a.deferred->add(access.walk.center,[&a,&city,access,surface,levelEntrance,houseFront] {
+                paveStreetAccess(a,city,access,surface,levelEntrance,houseFront);
             });
-        } else paveStreetAccess(a,city,access,surface,levelEntrance);
+        } else paveStreetAccess(a,city,access,surface,levelEntrance,houseFront);
     };
     const auto place=[&](const Parcel& plot,SceneryLayer layer,const auto& build,unsigned buildingLod=~0u) {
         placeParcel(a,plot,layer,build,buildingLod);
@@ -163,12 +171,12 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
     };
     const auto recordBuilding=[&](const Parcel& lot,const ParcelLayout& layout,const BuildingDesign& design,
                                   const Frontage& access,unsigned seed,unsigned street,unsigned buildingLod,
-                                  bool dressBusiness=false) {
+                                  bool dressBusiness=false,bool palisade=false) {
         const auto& plot=layout.main;
         // Claim the apron before later buildings, gardens or side streets
         // take this land. Taper the width on skewed and short frontages.
         auto entrance=access;
-        if (design.innerCityMajor && street<city.streets().size()) {
+        if (!design.residential() && design.innerCityMajor && street<city.streets().size()) {
             const float dx=rf::dot(access.line.door-plot.center,plot.right);
             const float half=std::min(14.f,plot.width*.49f-std::abs(dx));
             for (float fraction:{1.f,.7f,.44f,.24f}) {
@@ -194,7 +202,9 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         recorded.tower=design.kind==BuildingKind::Tower;
         recorded.roofHeight=design.height();
         const bool ridgeHome=design.kind==BuildingKind::House && southern::inHills(plot.center.x,plot.center.z);
-        paveAccess(entrance,design.innerCityMajor?PlazaTerrazzo:ridgeHome?YardPavers:CityWalk);
+        if (design.residential())
+            paveAccess(entrance,palisade?RusticatedStone:ridgeHome?YardPavers:CityWalk,true,plot.front);
+        else paveAccess(entrance,design.innerCityMajor?PlazaTerrazzo:CityWalk);
         if (layout.rearWing) {
             const auto& wing=*layout.rearWing;
             a.art.mapBuildings.back().rearWing=MapBuildingWing{wing.center,wing.width*.5f,wing.depth*.5f};
@@ -271,11 +281,22 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         ++a.art.buildings;
         if (garage.residence()) {
             const auto& road=city.streets()[garage.approach.street];
-            const auto entry=garage.at(GarageSite::cottageX,GarageSite::cottageZ+GarageSite::cottageHalfDepth+1.7f);
+            const auto cottage=garage.at(GarageSite::cottageX,GarageSite::cottageZ);
+            // The covered porch already extends 1.37 m from the wall.
+            auto entry=garage.at(GarageSite::cottageX,GarageSite::cottageZ+GarageSite::cottageHalfDepth+1.37f+.07f);
+            entry.y=city.elevation(cottage.x,cottage.z)+.30f;
             const RoadPoint frontage{garage.approach.street,road.project(entry).along};
             mapBuilding({garage.at(GarageSite::cottageX,GarageSite::cottageZ),garage.outward,garage.right,
                 2.f*GarageSite::cottageHalfWidth,2.f*GarageSite::cottageHalfDepth},true,frontage.street);
-            a.art.mapBuildings.back().streetAccess=serviceAccess(entry,frontage,garage.streetSide);
+            const auto line=serviceAccess(entry,frontage,garage.streetSide);
+            a.art.mapBuildings.back().streetAccess=line;
+            auto delta=line.sidewalk-entry;
+            delta.y=0.f;
+            if (rf::length(delta)>.30f && rf::dot(delta,garage.outward)>0.f) {
+                const auto forward=rf::normalized(delta);
+                const Parcel walk{(entry+line.sidewalk)*.5f,forward,rf::cross(V3{0,1,0},forward),1.3f,rf::length(delta)};
+                paveStreetAccess(a,city,Frontage{line,walk},FoundryPaving,true,garage.outward);
+            }
             ++a.art.buildings;
         }
     }
@@ -507,7 +528,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
             if (city.landUse(plot.center)!=LandUse::City || !fits(plot) || !prepareFoundation(plot,lot.design))
                 continue;
             const auto access=accessFor(plot,road,lot.doorOffset(width));
-            if (!access) continue;
+            if (!access || (lot.design.residential() && !fitsResidentialApproach(city,a.pavingGrid,*access,plot.front))) continue;
             elevations.assign(lot.design,lot.seed,true,true);
             const bool shop=lot.design.kind==BuildingKind::Shop;
             const float distance=rf::flatDistance(plot.center,palisadeHub);
@@ -529,7 +550,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
             };
             if (a.deferred) a.deferred->add(plot.center,details);
             else details();
-            recordBuilding(plot,{plot,{}},lot.design,*access,lot.seed,street,buildingLod,true);
+            recordBuilding(plot,{plot,{}},lot.design,*access,lot.seed,street,buildingLod,true,true);
             a.art.mapBuildings.back().palisadeRow=true;
             ++a.art.refinedFronts;
         }
@@ -692,7 +713,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
     for (int pass=0;pass<3;++pass) {
         for (unsigned i=0;i<city.streets().size();++i) {
             const auto& road=city.streets()[i];
-            if (a.loadHeartbeat && i%16u==0u) a.loadHeartbeat();
+            sweep(i,"Placing city buildings",.06f+float(pass)*.10f,.10f);
             if (a.deferred && i%32u==0u) a.finishClusters();
             if (road.plannedNeighborhood || road.kind==StreetKind::Bridge || road.rampDirection ||
                 (road.outskirts && pass>=2)) continue;
@@ -791,8 +812,17 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                     // The shared neighbourhood models all use the same odd
                     // prototype door side, regardless of the exterior palette.
                     const float door=compact?-.18f*width:facade.bay(facade.door).center();
-                    const auto access=accessFor(body,road,door);
+                    auto access=accessFor(body,road,door);
                     if (!access) continue;
+                    if (design.residential()) {
+                        if (compact) {
+                            // Match the vertical transform of the instanced doorstep.
+                            auto& sill=access->line.door;
+                            const float scale=design.height()/(BuildingDesign::base+infillFloor*float(design.floors));
+                            sill.y=std::max(city.elevation(sill.x,sill.z)+.032f,body.center.y+BuildingDesign::base*scale);
+                        }
+                        if (!fitsResidentialApproach(city,a.pavingGrid,*access,body.front)) continue;
+                    }
                     design.roof=planRoof(kind,width,depth,seed,rural);
                     if (kind==BuildingKind::Tower)
                         design.towerStyle=std::array{TowerStyle::Standard,TowerStyle::Finned,TowerStyle::Standard,
@@ -928,7 +958,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
     for (unsigned pass=0;pass<2u;++pass) {
         for (unsigned i=0;i<city.streets().size();++i) {
             const auto& road=city.streets()[i];
-            if (a.loadHeartbeat && i%16u==0u) a.loadHeartbeat();
+            sweep(i,"Filling city blocks",.36f+float(pass)*.09f,.09f);
             if (a.deferred && i%32u==0u) a.finishClusters();
             if ((pass==0u && !road.plannedNeighborhood) || road.outskirts || road.rampDirection ||
                 road.kind==StreetKind::Bridge || road.kind==StreetKind::Drag || road.circuit!=CircuitSection::None)
@@ -971,7 +1001,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                 const auto layout=planFootprint(plot,choice.kind,false,seed);
                 const auto& body=layout.main;
                 const auto access=accessFor(body,road,body.width*(seed%2u==0u?.18f:-.18f));
-                if (!access) continue;
+                if (!access || (design.residential() && !fitsResidentialApproach(city,a.pavingGrid,*access,body.front))) continue;
                 design.roof=planRoof(choice.kind,body.width,body.depth,seed,false);
                 elevations.assign(design,seed,true);
                 const auto buildingLod=a.buildingTile(body.center);
@@ -1036,7 +1066,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         design.character=district.character;
         if (!prepareFoundation(plot,design)) return false;
         const auto access=accessFor(plot,road,width*(seed%2u==0u?.18f:-.18f));
-        if (!access) return false;
+        if (!access || (design.residential() && !fitsResidentialApproach(city,a.pavingGrid,*access,plot.front))) return false;
         design.roof=planRoof(kind,width,depth,seed,!ridge);
         if (ridge) {
             // Reserve enough run for the street stair and a level doorstep.
@@ -1066,9 +1096,9 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
     for (const bool pocket:{false,true}) {
         for (unsigned i=0;i<city.streets().size();++i) {
             const auto& road=city.streets()[i];
+            sweep(i,"Placing suburban homes",pocket?.62f:.54f,.08f);
             if (!road.outskirts || road.rampDirection || road.kind==StreetKind::Bridge ||
                 road.kind==StreetKind::Drag || road.circuit!=CircuitSection::None) continue;
-            if (a.loadHeartbeat && i%16u==0u) a.loadHeartbeat();
             if (a.deferred && i%32u==0u) a.finishClusters();
             const float first=city.junctions()[road.junctions[0]].radius+(pocket?5.8f:7.8f);
             const float last=road.length-city.junctions()[road.junctions[1]].radius-(pocket?6.2f:8.2f);
@@ -1120,6 +1150,20 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         return !road.rampDirection && road.kind!=StreetKind::Bridge && road.kind!=StreetKind::Drag &&
             road.circuit==CircuitSection::None;
     };
+    // Each street station tries multiple depths and setbacks. Reuse its
+    // tangent frame, keeping the circle-specific radius calculation in at().
+    const auto parkRow=[](const CityStreet& road,float distance,float side) {
+        const auto axis=road.lateral(distance);
+        const auto center=road.at(distance);
+        const auto front=axis*(-side);
+        const auto right=rf::cross({0,1,0},front);
+        const float verge=road.halfWidth+road.vergeWidth(distance,side);
+        return [=,&road](float width,float depth,float setback) {
+            const float offset=side*(verge+setback+depth*.5f);
+            const auto point=road.circleRadius>0.f?road.at(distance,offset):center+axis*offset;
+            return Parcel{point,front,right,width,depth};
+        };
+    };
     // Infill tests millions of candidates along already developed streets.
     // Reject occupied footprints in the horizontal parcel index before sampling
     // terrain. Reject blocked paths before surveying nine points and four corners.
@@ -1138,7 +1182,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
     };
     for (unsigned i=0;i<city.streets().size();++i) {
         const auto& road=city.streets()[i];
-        if (a.loadHeartbeat && i%16u==0u) a.loadHeartbeat();
+        sweep(i,"Laying out parks",.70f,.06f);
         if (!recreationStreet(road)) continue;
         const float first=city.junctions()[road.junctions[0]].radius+6.f;
         const float last=road.length-city.junctions()[road.junctions[1]].radius-6.f;
@@ -1175,7 +1219,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
     };
     for (unsigned i=0;i<city.streets().size();++i) {
         const auto& road=city.streets()[i];
-        if (a.loadHeartbeat && i%16u==0u) a.loadHeartbeat();
+        sweep(i,"Fitting neighbourhood parks",.76f,.11f);
         if (!recreationStreet(road)) continue;
         const float first=city.junctions()[road.junctions[0]].radius+4.f;
         const float last=road.length-city.junctions()[road.junctions[1]].radius-4.f;
@@ -1186,9 +1230,10 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                 if ((use!=LandUse::City && use!=LandUse::Meadow) || city.waterDistance(curb.x,curb.z)<8.f)
                     continue;
                 const auto pocket=[&]() -> std::optional<std::pair<Parcel,Frontage>> {
+                    const auto candidate=parkRow(road,station,side);
                     for (const float setback:{1.86f,8.7f,15.2f,22.3f}) {
                         for (const auto& size:pocketSizes) {
-                            auto plot=streetFootprint(road,station,side,size[0],size[1],setback);
+                            auto plot=candidate(size[0],size[1],setback);
                             if (const auto access=parkAccess(plot,use,road,24.f,.72f))
                                 return std::pair{plot,*access};
                         }
@@ -1219,7 +1264,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         occupyFront(park.sourceStreet,park.center+park.front*park.halfDepth,park.right,park.halfWidth*2.f);
     for (unsigned i=0;i<city.streets().size();++i) {
         const auto& road=city.streets()[i];
-        if (a.loadHeartbeat && i%16u==0u) a.loadHeartbeat();
+        sweep(i,"Finishing street frontages",.87f,.12f);
         if (!recreationStreet(road)) continue;
         const float first=city.junctions()[road.junctions[0]].radius+5.f;
         const float last=road.length-city.junctions()[road.junctions[1]].radius-5.f;
@@ -1234,11 +1279,13 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
                 if ((use!=LandUse::City && use!=LandUse::Meadow) || city.waterDistance(curb.x,curb.z)<8.f)
                     continue;
                 const auto pocket=[&]() -> std::optional<std::pair<Parcel,Frontage>> {
-                    for (const float shift:{0.f,-2.1f,2.1f}) for (const float setback:{2.2f,9.1f,14.4f,22.3f}) {
-                        const float along=std::clamp(station+shift,first,last);
-                        auto plot=streetFootprint(road,along,side,5.7f,7.2f,setback);
-                        if (const auto access=parkAccess(plot,use,road,24.f,.72f))
-                            return std::pair{plot,*access};
+                    for (const float shift:{0.f,-2.1f,2.1f}) {
+                        const auto candidate=parkRow(road,std::clamp(station+shift,first,last),side);
+                        for (const float setback:{2.2f,9.1f,14.4f,22.3f}) {
+                            auto plot=candidate(5.7f,7.2f,setback);
+                            if (const auto access=parkAccess(plot,use,road,24.f,.72f))
+                                return std::pair{plot,*access};
+                        }
                     }
                     return {};
                 }();
@@ -1251,6 +1298,7 @@ Parcels cityBlocks(Art& a,const CityLayout& city) {
         }
     }
 
+    if (progress) progress("Adding rooftop signs and trees",.99f);
     std::vector<V3> screens;
     const auto separated=[&](V3 point,float spacing) {
         return std::none_of(screens.begin(),screens.end(),[&](V3 other) {

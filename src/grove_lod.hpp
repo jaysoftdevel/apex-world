@@ -13,6 +13,23 @@ inline float switchDistance(unsigned quality,float projectionScale) {
     return distances[std::min(3u,quality)]*std::clamp(projectionScale,.85f,1.8f);
 }
 
+struct Lod {
+    float impostorDistance;
+    float canopyScale;
+};
+
+// Keep the cards in the distance even at the widest FOV. The distance is
+// measured to the tile's nearest edge, so trees beside the car always retain
+// their branches. Leave the geometry slider alone for custom presets.
+inline Lod lod(unsigned quality,float projectionScale,bool minimal,bool performance,float pressure) {
+    const float full=switchDistance(quality,projectionScale);
+    if (!minimal && !performance) return {full,1.f};
+    const float load=std::clamp(pressure,0.f,1.f);
+    const float reach=minimal?std::lerp(.72f,.60f,load):std::lerp(.85f,.73f,load);
+    const float canopy=minimal?std::lerp(.73f,.56f,load):std::lerp(.88f,.75f,load);
+    return {std::max(205.f,full*reach),canopy};
+}
+
 inline bool useImpostor(bool previous,float distance,float threshold,bool masked) {
     return masked && distance>threshold*(previous?.91f:1.04f);
 }

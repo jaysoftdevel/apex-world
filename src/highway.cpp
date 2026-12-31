@@ -238,7 +238,7 @@ void buildDirectionalTurn(HighwaySection& road,V3 start,V3 end,V3 incoming,V3 ou
 void buildLocalRamp(HighwaySection& ramp,const HighwaySection& trunk,V3 foot,V3 approach) {
     foot.y=0.f;
     const auto at=trunk.at(ramp.mergeDistance);
-    const auto join=at.at(ramp.mergeSide*(trunk.regionalLink()?Highway::linkAuxiliaryCenter:Highway::auxiliaryLaneCenter));
+    const auto join=at.at(ramp.mergeSide*(trunk.regionalLink()?trunk.linkAuxiliaryCenter():Highway::auxiliaryLaneCenter));
     const auto direction=tangent(at,Highway::travelSign(ramp.mergeSide)*(ramp.entrance?1.f:-1.f));
     if (ramp.interchange==70u && ramp.entrance) {
         const V3 middle{-2209,0,2382},axis=rf::normalized(V3{.41f,0,1});
@@ -333,7 +333,20 @@ float HighwaySection::laneHalfWidth() const {
 }
 
 unsigned HighwaySection::lanes() const {
-    return mainline()?Highway::lanesPerDirection:connector()?2u:1u;
+    return mainline()?Highway::lanesPerDirection:!connector()?1u:stadiumBranch()?Highway::stadiumLanes:2u;
+}
+
+float HighwaySection::outerLinkLane() const {
+    return laneHalfWidth()-Highway::rampLaneWidth*.5f;
+}
+
+float HighwaySection::linkAuxiliaryCenter() const {
+    return laneHalfWidth()+Highway::auxiliaryBufferWidth+Highway::auxiliaryLaneWidth*.5f;
+}
+
+float HighwaySection::nearestLinkLane(float offset) const {
+    if (lanes()==1u || (lanes()==3u && std::abs(offset)<Highway::rampLaneWidth*.5f)) return 0.f;
+    return std::copysign(outerLinkLane(),offset);
 }
 
 float HighwaySection::station(float distance) const {
@@ -603,7 +616,7 @@ void Highway::build(const CityLayout& city,bool reserveOnly) {
         float fullLength=minimum;
         if (!road.ring()) {
             const float direction=travelSign(side)*(entrance?1.f:-1.f);
-            const float lateral=side*(outerLaneEdge+auxiliaryBufferWidth+float(lanes)*auxiliaryLaneWidth*.5f);
+            const float lateral=side*(road.laneHalfWidth()+auxiliaryBufferWidth+float(lanes)*auxiliaryLaneWidth*.5f);
             auto previous=road.at(merge).at(lateral);
             float run=0.f;
             const float available=direction>0.f?road.length()-merge:merge;
@@ -637,12 +650,12 @@ void Highway::build(const CityLayout& city,bool reserveOnly) {
     // collision triangles and walls once, after its access roads exist.
     if (reserveOnly) return;
     std::vector<Joins> joins(sections_.size());
-    const auto resolveMouths=[&](unsigned begin) {
-        for (unsigned index=begin;index<sections_.size();++index) {
+    const auto resolveMouths=[&] {
+        for (unsigned index=trunkCount;index<sections_.size();++index) {
             auto& ramp=sections_[index];
             if (ramp.mainline()) continue;
             const unsigned count=unsigned(ramp.stations.size()-1u);
-            ramp.levelStart=count;
+            if (joins[index].merge.empty()) ramp.levelStart=count;
             const auto record=[&](unsigned crossing,unsigned trunk,std::vector<unsigned>& joined) {
                 const auto& road=sections_[trunk];
                 joined.push_back(crossing);
@@ -653,7 +666,10 @@ void Highway::build(const CityLayout& city,bool reserveOnly) {
             // Connect only the contiguous ramp mouth. A flyover can cross the same
             // highway again farther along, where it needs full vertical separation.
             const auto connectMouth=[&](unsigned trunk,bool source,std::vector<unsigned>& joined) {
-                for (unsigned offset=0;offset<count;++offset) {
+                // Collectors only widen. Resume at the first unjoined span when the
+                // M45 adds pavement alongside an existing mouth (e.g. Beacon Ridge).
+                const unsigned joinedSpans=source?ramp.sourceLevelEnd:count-ramp.levelStart;
+                for (unsigned offset=joinedSpans;offset<count;++offset) {
                     const unsigned span=source?offset:count-offset-1u;
                     const auto face=footprint(ramp,span);
                     const auto [lo,hi]=bounds(face);
@@ -679,7 +695,7 @@ void Highway::build(const CityLayout& city,bool reserveOnly) {
                 throw std::logic_error(std::string(ramp.name)+" has no merge footprint");
         }
     };
-    resolveMouths(trunkCount);
+    resolveMouths();
     gradeSections(city,joins);
 
     // Keep the baked profiles and all existing section IDs intact. The bores
@@ -690,8 +706,8 @@ void Highway::build(const CityLayout& city,bool reserveOnly) {
         const auto northstar=unsigned(m5-sections_.begin()),first=unsigned(sections_.size());
         for (const bool north:{true,false}) {
             auto connector=stadiumExpress(sections_,northstar,north);
-            addAuxiliary(connector.sourceHighway,connector.sourceMergeDistance,connector.sourceMergeSide,false,2u);
-            addAuxiliary(connector.mergeHighway,connector.mergeDistance,connector.mergeSide,true,2u);
+            addAuxiliary(connector.sourceHighway,connector.sourceMergeDistance,connector.sourceMergeSide,false,connector.lanes());
+            addAuxiliary(connector.mergeHighway,connector.mergeDistance,connector.mergeSide,true,connector.lanes());
             sections_.push_back(std::move(connector));
         }
         for (const auto& a:city.motorwayApproaches()) if (a.interchange==70u || a.interchange==71u) {
@@ -704,7 +720,7 @@ void Highway::build(const CityLayout& city,bool reserveOnly) {
         cells_.clear();
         for (unsigned i=0;i<sections_.size();++i) indexSection(i);
         joins.resize(sections_.size());
-        resolveMouths(first);
+        resolveMouths();
         for (unsigned i=first;i<sections_.size();++i) gradeStadium(sections_,sections_[i],city);
     }
     const auto findGap=[&](const HighwaySection& ramp,unsigned first,unsigned end,unsigned trunk,float side,float merge,
@@ -803,7 +819,7 @@ bool Highway::sharesDeck(unsigned ramp,unsigned segment,unsigned trunk) const {
 
 bool Highway::sharesSurface(unsigned a,unsigned spanA,unsigned b,unsigned spanB) const {
     const auto& road=sections_[b];
-    // A slip lane can now join a two-lane connector directly. Clip both
+    // A slip lane can join a multi-lane connector directly. Clip both
     // wall edges and the overlapping pavement as for an ordinary trunk.
     if (sharesDeck(a,spanA,b) || sharesDeck(b,spanB,a)) return true;
     if (road.mainline() || sections_[a].mainline()) return false;
@@ -977,7 +993,7 @@ std::optional<std::pair<V3,V3>> Highway::recovery(V3 position,V3 heading) const 
     const auto& road=sections_[hit->section];
     const auto station=road.at(hit->distance);
     if (!road.mainline()) {
-        const float lane=road.connector()?std::copysign(rampLaneWidth*.5f,hit->offset):0.f;
+        const float lane=road.nearestLinkLane(hit->offset);
         return std::pair{station.at(lane),hit->direction*(road.entrance?1.f:-1.f)};
     }
     const float side=std::abs(hit->offset)>1.f?std::copysign(1.f,hit->offset):

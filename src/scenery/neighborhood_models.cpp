@@ -290,7 +290,8 @@ void neighborhoodBuilding(Art& a,float width,float depth,const BuildingDesign& d
             a.bucket[wall].quad(at(x,base),at(x,base,-.12f),at(x,entryHeight,-.12f),at(x,entryHeight),
                 colored(coat,.86f),across*(x==left?1.f:-1.f));
         }
-        a.cube(FoundryStone,at(entryX,base*.42f,.27f),{opening+.33f,base*.86f,.69f},colored(coat,.74f));
+        if (!design.residential())
+            a.cube(FoundryStone,at(entryX,base*.42f,.27f),{opening+.33f,base*.86f,.69f},colored(coat,.74f));
         a.cube(trim,at(entryX,entryHeight+.15f,.23f),{opening+.31f,.16f,.60f},colored(coat,.97f));
         if (kind==BuildingKind::Shop || glazed)
             a.cube(InteriorWarm,at(entryX,entryHeight-.13f,-.105f),{opening*.62f,.054f,.022f});

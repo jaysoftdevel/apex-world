@@ -561,6 +561,30 @@ void Art::finishBuildingLods() {
         art.preparedTextures.push_back(art.skylineLight);
         material.emissive=skylineWindowRadiance;
     }
+    // Skyline meshes stay resident. Index on the worker, then hand the
+    // renderer a bounded group of independent surfaces in tile order.
+    struct SkylineUpload {
+        gfx::IndexedTriangles indexed;
+        StaticBatch batch;
+    };
+    constexpr std::size_t maxMeshes=16u,maxVertices=12288u;
+    std::vector<SkylineUpload> pending;
+    pending.reserve(maxMeshes);
+    std::size_t queuedVertices=0;
+    const auto flushSkyline=[&] {
+        if (pending.empty()) return;
+        if (loadHeartbeat) loadHeartbeat();
+        publishMeshes(pending.size(),[&] {
+            for (auto& entry:pending) {
+                entry.batch.mesh=uploadToRenderer([&](auto& renderer) {
+                    return renderer.createIndexedMesh(entry.indexed.vertices,entry.indexed.indices);
+                });
+                art.batches.push_back(entry.batch);
+            }
+        });
+        pending.clear();
+        queuedVertices=0;
+    };
     for (unsigned tile=0;tile<buildingSilhouettes_.size();++tile) {
         V3 lo{1.e9f,1.e9f,1.e9f},hi{-1.e9f,-1.e9f,-1.e9f};
         const auto& finishes=buildingSilhouettes_[tile];
@@ -581,20 +605,22 @@ void Art::finishBuildingLods() {
                 finish.indirectSpecular=.76f;
                 finish.probeReflectionsOnly=true;
             }
-            const auto indexed=gfx::indexTriangleSoup(vertices);
-            const auto mesh=uploadToRenderer([&](auto& renderer) {
-                return renderer.createIndexedMesh(indexed.vertices,indexed.indices);
-            });
-            art.batches.push_back({mesh,finish,(low+high)*.5f,(high-low)*.5f});
-            auto& batch=art.batches.back();
+            if (vertices.size()>maxVertices-queuedVertices) flushSkyline();
+            StaticBatch batch{{},finish,(low+high)*.5f,(high-low)*.5f};
             batch.layer=SceneryLayer::Skyline;
             batch.buildingLod=tile;
             batch.windowEmission=true;
+            pending.push_back({gfx::indexTriangleSoup(vertices),batch});
+            queuedVertices+=vertices.size();
+            // Large surfaces retain their original individual dispatch.
+            if (!renderDispatch || pending.size()==maxMeshes || queuedVertices>=maxVertices)
+                flushSkyline();
         }
         auto& lod=art.buildingLods[tile];
         lod.center=(lo+hi)*.5f;
         lod.halfExtent=(hi-lo)*.5f;
     }
+    flushSkyline();
     buildingTiles_.clear();
     buildingSilhouettes_.clear();
 }
