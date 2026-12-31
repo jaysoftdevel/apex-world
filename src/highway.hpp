@@ -50,6 +50,11 @@ struct HighwaySection {
     bool entryRamp() const { return !mainline() && entrance && !connector(); }
     unsigned lanes() const;
     float laneHalfWidth() const;
+    // One-way links have no central reservation. Distances are measured
+    // from the link centreline, with the rightmost through lane at -X.
+    float outerLinkLane() const;
+    float linkAuxiliaryCenter() const;
+    float nearestLinkLane(float offset) const;
     float length() const { return stations.back().distance; }
     float station(float distance) const;
     float edge(const HighwayStation& station,float side) const;
@@ -144,7 +149,11 @@ public:
     static constexpr float rampHalfWidth=rampLaneWidth*.5f+rampClearance+.225f;
     static constexpr float rampGroundBlendLength=8.f;
     static constexpr float barrierCenterOffset=.075f;
-    // A one-way link has two moving lanes and no central reservation.
+    // The usual one-way link has two lanes. M45 carries three between
+    // the M40 and M5 collectors. Keep the same shoulder on either side.
+    static constexpr unsigned stadiumLanes=3u;
+    static constexpr float stadiumHalfWidth=stadiumLanes*rampLaneWidth*.5f+rampClearance+.225f;
+    static constexpr float stadiumLaneCenter=auxiliaryLaneCenter+(stadiumLanes-1u)*auxiliaryLaneWidth*.5f;
     static constexpr float linkAuxiliaryCenter=rampLaneWidth+auxiliaryBufferWidth+auxiliaryLaneWidth*.5f;
     static constexpr float connectorHalfWidth=rampLaneWidth+rampClearance+.225f;
     static constexpr float connectorLaneCenter=auxiliaryLaneCenter+auxiliaryLaneWidth*.5f;
@@ -158,14 +167,14 @@ public:
         return auxiliaryBufferWidth*std::min(width/auxiliaryLaneWidth,1.f);
     }
     static constexpr float laneCenter(unsigned lane) { return innerLaneEdge+(float(lane)+.5f)*laneWidth; }
-    // The pair of 3.65 m lanes on a connector opens into two 4 m collector
-    // lanes. Match the ramp exactly at the join and the painted lane centres
-    // downstream. Through terminals and single-lane links need no correction.
+    // Match the narrower link at the throat, then fan out to the 4 m
+    // collector centres. M45's outer lanes move 35 cm on either side.
     static constexpr float auxiliaryCenterAt(float throatOffset,float distanceFromRamp) {
         const float target=throatOffset<connectorLaneCenter?auxiliaryLaneCenter:
-            auxiliaryLaneCenter+auxiliaryLaneWidth;
+            throatOffset<connectorLaneCenter+auxiliaryLaneWidth?auxiliaryLaneCenter+auxiliaryLaneWidth:
+            auxiliaryLaneCenter+2.f*auxiliaryLaneWidth;
         const float delta=target-throatOffset;
-        if (delta<-.30f || delta>.30f) return throatOffset;
+        if (delta<-.36f || delta>.36f) return throatOffset;
         const float t=std::clamp(distanceFromRamp/(2.f*mouthBlendLength),0.f,1.f);
         return throatOffset+delta*(t*t*(3.f-2.f*t));
     }
