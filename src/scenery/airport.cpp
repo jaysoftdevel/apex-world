@@ -120,9 +120,50 @@ void checkpointBooth(Art& a,float x,float z,bool reception) {
     a.cube(DisplayGlass,foot+up*1.94f,{3.20f,1.47f,4.95f});
     for (float dx:{-1.6f,1.6f}) for (float dz:{-2.45f,2.45f})
         a.cube(AnodizedTrim,foot+V3{dx,1.9f,dz},{.12f,1.79f,.12f},dark);
+    // Service hatches on both long sides. The mullions and transfer trays
+    // are tucked under the existing roof and clear the traffic lanes.
+    for (float side:{-1.f,1.f}) {
+        const auto sideAt=[&](float dx,float y,float dz) { return foot+V3{dx*side,y,dz}; };
+        a.cube(PressedSteel,sideAt(1.619f,1.08f,0),{.17f,.15f,4.91f},steel);
+        for (float dz:{-1.42f,0.f,1.42f})
+            a.cube(AnodizedTrim,sideAt(1.624f,1.91f,dz),{.11f,1.62f,.078f},dark);
+        a.cube(Galvanized,sideAt(1.706f,1.13f,-.71f),{.33f,.081f,1.43f},steel);
+        a.cube(Rubber,sideAt(1.71f,1.182f,-.71f),{.23f,.043f,.62f},dark);
+        a.cube(AnodizedTrim,sideAt(1.736f,1.58f,.92f),{.12f,.58f,.29f},dark);
+        a.cube(InteriorCool,sideAt(1.814f,1.68f,.92f),{.055f,.17f,.22f},blue);
+        a.cube(White,sideAt(1.715f,.78f,0),{.07f,.18f,5.02f},blue);
+        a.cube(AnodizedTrim,foot+V3{side*.67f,1.88f,2.483f},{.085f,1.59f,.091f},dark);
+        a.cube(AnodizedTrim,foot+V3{side*.67f,1.71f,-2.483f},{.085f,1.22f,.091f},dark);
+    }
+    a.cube(AnodizedTrim,foot+up*2.69f,{3.46f,.16f,5.15f},dark);
+    a.cube(White,foot+up*3.025f,{3.79f,.075f,5.60f},reception?blue:yellow);
+    a.cube(PressedSteel,foot+V3{.32f,3.32f,1.06f},{1.37f,.55f,1.39f},steel);
+    for (int i=0;i<5;++i)
+        a.cube(Charcoal,foot+V3{.32f,3.15f+float(i)*.08f,1.762f},{1.13f,.043f,.044f},dark);
+    sign(a,reception?"SECURITY":"CHECKPOINT",foot+V3{0,2.55f,2.62f},3.30f,.50f,.054f,false);
     boxWithCollision(a,StandingSeamRoof,foot+up*2.88f,{3.76f,.27f,5.57f},steel);
     sign(a,reception?"SECURITY":"CHECKPOINT",foot+V3{0,2.55f,-2.62f},3.30f,.50f,.054f);
     downlight(a,foot+V3{0,2.72f,-2.72f},2.1f,620.f,8.f,3450.f);
+}
+
+// Housings and optics rotate with the approach, including the south pair.
+// Keep the moving arm and hinge path independent of these static fittings.
+void checkpointReader(Art& a,const airport::Barrier& gate) {
+    const auto face=gate.approach*-1.f;
+    const auto yaw=std::atan2(face.x,face.z);
+    const auto front=gate.hinge+face*(std::abs(face.z)>.5f?.31f:.28f);
+    a.cube(AnodizedTrim,front-up*.12f,{.38f,.76f,.092f},dark,yaw);
+    a.cube(InteriorCool,front+face*.058f+up*.102f,{.28f,.142f,.047f},blue,yaw);
+    for (float y:{-.09f,-.22f,-.35f})
+        a.cube(Galvanized,front+face*.061f+up*y,{.28f,.045f,.055f},steel,yaw);
+    a.cube(White,front-up*.66f,{.42f,.115f,.067f},white,yaw);
+    a.cube(AnodizedTrim,front-up*.80f,{.42f,.154f,.067f},dark,yaw);
+    // Camera looks back along the lane, outside the raised arm's sweep.
+    const auto joint=gate.hinge+face*1.41f-gate.arm*.33f;
+    a.cube(BridgeSteel,joint+up*.072f,{.139f,1.37f,.139f},steel,yaw);
+    a.cube(AnodizedTrim,joint+up*.82f,{.34f,.31f,.53f},dark,yaw);
+    a.cube(Glass,joint+up*.82f+face*.276f,{.21f,.18f,.053f},blue,yaw);
+    a.cube(PressedSteel,joint+up*.99f+face*.079f,{.387f,.071f,.71f},white,yaw);
 }
 
 void checkpoint(Art& a) {
@@ -156,12 +197,15 @@ void checkpoint(Art& a) {
     }
     const auto barriers=airport::localEntryBarriers();
     for (const auto& gate:std::span(barriers).first(2)) {
+        checkpointReader(a,gate);
         a.rounded(Vermilion,gate.hinge-up*.41f,{.52f,1.30f,.59f},yellow);
         a.cube(AnodizedTrim,gate.hinge-up*.10f-gate.approach*.24f,{.11f,.30f,.29f},dark);
         a.obstacle(gate.hinge-up*.42f,{.53f,1.25f,.59f});
         stripe(a,gate.hinge.x-gate.approach.x*2.f,control+gate.arm.z*3.95f,.38f,5.65f,white,airport::grade+.095f);
     }
 
+    a.cube(AnodizedTrim,point(x+4.66f,control,clear+.53f),{.21f,1.04f,26.8f},dark);
+    lettering(a,NeutralDiffuser,"PARKWAY   /   CITY",point(x+4.8f,control,clear+.53f),north*-1.f,up,.108f,white);
     MeshBuilder boom;
     for (unsigned section=0;section<9;++section)
         boom.box(a.box,{0,0,(float(section)+.5f)/9.f-.5f},{1,1,1.f/9.f},
@@ -190,6 +234,7 @@ void southCheckpoint(Art& a) {
     sign(a,"M40 RING ROAD  /  M3 PARKWAY",point(x,z+4.70f,clear+.56f),25.1f,1.01f,.121f,false);
     const auto barriers=airport::localEntryBarriers();
     for (const auto& gate:std::span(barriers).last(2)) {
+        checkpointReader(a,gate);
         a.rounded(Vermilion,gate.hinge-up*.41f,{.53f,1.31f,.59f},yellow);
         a.obstacle(gate.hinge-up*.40f,{.54f,1.30f,.59f});
         stripe(a,x+gate.arm.x*3.93f,gate.hinge.z-gate.approach.z*2.5f,5.64f,.35f,white,airport::grade+.098f);

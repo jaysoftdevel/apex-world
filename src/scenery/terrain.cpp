@@ -1,3 +1,4 @@
+#include "city/salvage_sites.hpp"
 #include "city/stadium.hpp"
 #include "city/port.hpp"
 #include "northstar.hpp"
@@ -149,9 +150,9 @@ void terrain(Art& art,const CityLayout& city) {
             const auto p=center(x,static_cast<int>(row));
             const auto g=city.paving(p.x,p.z);
             const auto cell=row*std::size_t(nx)+x;
-            if (stadium::reserved(p,diagonal+2.f) ||
+            if (stadium::reserved(p,diagonal+2.f) || salvage_sites::reserved(p,diagonal+2.f) ||
                 city.highway().cutDistance({p.x,g.elevation+diagonal,p.z})<diagonal+4.f) {
-                // Both terrain tiers follow the same paved boundary at all stadium entrances.
+                // Both terrain tiers follow the same paved boundary at the stadium and salvage yards.
                 resolution[cell]=finest;
                 samples->lockedRim[cell]=1;
             } else if (northstar::reserved(p,diagonal) && northstar::pavementEdge(p)<diagonal+6.f) {

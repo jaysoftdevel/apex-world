@@ -1,6 +1,7 @@
 #include "art.hpp"
 #include "city/stadium.hpp"
 #include "mesh_lettering.hpp"
+#include "venue_detail.hpp"
 #include <array>
 #include <cmath>
 
@@ -422,11 +423,52 @@ void entries(Art& a) {
             wash(a,at(bay,3.15f,10.88f),at(bay,.15f,12.f),along*3.2f,1140.f,9.f,1.18f,warm);
         }
         a.flush();
+
+        // Each transfer bay gets an individually identified checkpoint.
+        // Leave the validator islands and the clear lane between them intact.
+        constexpr std::array lanes{"1","2","3","4","5","6"};
+        for (int j=-3;j<=3;++j) {
+            const float leg=6.f*j;
+            for (float s:{-1.f,1.f})
+                a.beam(AnodizedTrim,at(leg,5.32f,10),at(leg+1.53f*s,6.69f,10),.19f,.24f,steel);
+            a.cube(AnodizedTrim,at(leg,.18f,10),{.71f,.34f,.71f},ink,angle);
+            if (j==3) continue;
+            const float x=leg+3.f;
+            const auto sign=at(x,5.65f,10);
+            a.cube(AnodizedTrim,sign,{1.44f,1.12f,.18f},ink,angle);
+            for (float dx:{-.49f,.49f})
+                a.cube(AnodizedTrim,at(x+dx,6.44f,10),{.074f,.53f,.09f},steel,angle);
+            label(a,sign+face*.106f,face,lanes[j+3],.85f,.74f,accent);
+            for (float dx:{-2.1f,-.7f,.7f,2.1f}) {
+                venue::reader({a,at(x+dx,.86f,4.395f),face});
+                a.cube(AnodizedTrim,at(x+dx,.13f,3.64f),{.30f,.19f,1.52f},ink,angle);
+            }
+        }
+        for (float side:{-1.f,1.f}) {
+            const float bay=side*36.f;
+            // Each booth has a shutter, lower counter grille and a locked
+            // staff return. The camera looks out over the queue.
+            venue::camera({a,at(bay-side*4.99f,2.82f,9.40f),face});
+            venue::serviceDoor({a,at(bay+side*5.7f,0,7.f),along*side},accent);
+            a.cube(AnodizedTrim,at(bay,2.79f,9.53f),{10.84f,.22f,.33f},steel,angle);
+            a.cube(White,at(bay,.31f,9.405f),{10.85f,.107f,.037f},accent,angle);
+            for (float dx:{-3.6f,0.f,3.6f}) {
+                const float x=bay+dx;
+                venue::transaction({a,at(x-.32f,1.075f,9.45f),face});
+                for (float end:{-1.f,1.f})
+                    a.cube(AnodizedTrim,at(x+end*1.63f,1.87f,9.49f),{.081f,1.7f,.125f},steel,angle);
+                a.cube(AnodizedTrim,at(x,2.27f,9.486f),{3.24f,.078f,.105f},ink,angle);
+                a.cube(AnodizedTrim,at(x+.83f,1.116f,9.53f),{.124f,.13f,.106f},ink,angle);
+                for (float end:{-1.f,1.f})
+                    a.beam(AnodizedTrim,at(x+end*1.19f,.58f,9.4f),at(x+end*1.19f,.96f,9.89f),.087f,.087f,steel);
+            }
+        }
+        a.flush(SceneryLayer::ArchitectureDetail);
     }
 }
 
-void parkingGate(Art& a,V3 foot,V3 arrival,std::string_view name,Color band) {
-    const auto face=arrival*-1.f,along=rf::cross(up,face);
+void parkingGate(Art& a,const stadium::Drive& road,std::string_view name,Color band) {
+    const auto foot=road.gate,face=road.out,along=rf::cross(up,face);
     const auto angle=yaw(face);
     const auto at=[&](float x,float y,float z){return foot+along*x+up*y+face*z;};
     ++a.art.stadiumParkingGates;
@@ -448,9 +490,42 @@ void parkingGate(Art& a,V3 foot,V3 arrival,std::string_view name,Color band) {
     }
     a.cube(BridgeSteel,at(0,5.68f,0),{15.8f,.48f,1.15f},steel,angle);
     panel(a,at(0,6.51f,.46f),face,name,13.7f,1.94f,band);
-    panel(a,at(0,6.51f,-.46f),arrival,"EXIT",13.7f,1.94f,teal);
+    panel(a,at(0,6.51f,-.46f),face*-1.f,road.highway=="M40"?"EXIT  M40":"EXIT  M45",13.7f,1.94f,teal);
     wash(a,at(0,5.29f,0),at(0,.15f,1),along*3.1f,6900.f,22.f,1.24f,warm);
     a.flush();
+
+    // Mirror both service islands in the local driveway frame. Hardware
+    // stays behind the existing raised arms, including at the skew gates.
+    for (float side:{-1.f,1.f}) {
+        const float x=side*6.86f;
+        const venue::Face window{a,at(x,0,2.58f),face};
+        for (float s:{-1.f,1.f}) {
+            window.box(AnodizedTrim,s*.82f,2.38f,.016f,{.082f,.87f,.069f},pearl);
+            window.plate(White,s*.41f,2.38f,.012f,.724f,.69f,{.18f,.34f,.42f,1});
+            window.box(White,s*.66f,.49f,-.009f,{.196f,.36f,.076f},gold);
+        }
+        window.box(White,0,1.86f,.029f,{1.72f,.125f,.23f},band);
+        window.box(NeutralDiffuser,0,2.825f,.115f,{1.32f,.048f,.07f},warm);
+        venue::reader({a,at(x-side*.46f,1.32f,2.56f),face});
+        venue::louvres({a,at(x+side*.26f,1.09f,2.56f),face},.69f,.75f);
+        // Hinge and protective housing on the lane edge of each kiosk.
+        a.cube(AnodizedTrim,at(x-side*.89f,1.21f,2.15f),{.235f,.51f,.46f},ink,angle);
+        a.cube(White,at(x-side*.89f,1.21f,2.401f),{.196f,.29f,.055f},gold,angle);
+        a.cube(AnodizedTrim,at(x-side*.89f,1.21f,2.447f),{.102f,.112f,.062f},steel,angle);
+        // The returning driver sees a glazed rear window and steel service panel.
+        const venue::Face back{a,at(x,0,.72f),face*-1.f};
+        back.plate(White,0,2.38f,.009f,1.54f,.69f,{.13f,.27f,.32f,1});
+        back.box(AnodizedTrim,0,1.92f,0,{1.79f,.081f,.18f},pearl);
+        back.box(AnodizedTrim,0,1.16f,-.003f,{1.51f,1.14f,.065f},ink);
+        back.plate(White,0,1.16f,.037f,1.38f,1.01f,steel);
+        back.plate(White,side*.54f,1.17f,.046f,.075f,.33f,ink);
+        venue::camera({a,at(x,4.26f,.424f),face});
+        venue::camera({a,at(x,4.26f,-.424f),face*-1.f});
+        a.beam(AnodizedTrim,at(x,4.07f,0),at(side*5.35f,5.51f,0),.171f,.196f,steel);
+        for (float y:{.68f,1.06f,1.44f})
+            a.cube(White,at(x,y,0),{.66f,.17f,.87f},gold,angle);
+    }
+    a.flush(SceneryLayer::ArchitectureDetail);
 }
 
 void parking(Art& a,const CityLayout& city) {
@@ -497,23 +572,28 @@ void parking(Art& a,const CityLayout& city) {
     constexpr std::array names{"P1  SOUTH","P2  WEST","P3  NORTH","P4  DROP OFF","P5  BLUE",
         "P6  CLUB","P7  GOLD","P8  NORTH","P9  EAST","P10  SOUTH"};
     constexpr std::array zones{"P1","P2","P3","P4","P5","P6","P7","P8","P9","P10"};
-    constexpr std::array<unsigned,10> pads{2,4,3,5,7,8,9,10,11,12};
     for (unsigned k=0;k<stadium::drives.size();++k) {
         const auto& road=stadium::drives[k];
-        const auto& lot=stadium::lots[pads[k]];
-        const float x=(road.x0+road.x1)*.5f;
+        const auto& lot=stadium::lots[road.lot];
         const Color band=k%2?coral:teal;
-        if (k==1 || k==3) {
-            const float z=(road.z0+road.z1)*.5f;
-            const float gx=k==1?road.x0+5.f:road.x1-12.f;
-            parkingGate(a,{gx,city.elevation(gx,z),z},east*(k==1?-1.f:1.f),names[k],band);
-            continue;
-        }
-        const float dir=road.z0<lot.z0?1.f:-1.f;
+        parkingGate(a,road,names[k],band);
+        // Follow the grade down to the kerb, stopping short of traffic lanes.
+        const auto paint=[&](float d,float side) {
+            auto p=road.gate+road.out*d+rf::cross(up,road.out)*side;
+            p.y=city.elevation(p.x,p.z)+.043f;
+            return p;
+        };
+        for (float d=1.f;d<road.length-12.f;d+=4.f)
+            a.bucket[RoadPaint].quad(paint(d,-.07f),paint(d+1.82f,-.07f),
+                paint(d+1.82f,.07f),paint(d,.07f),gold,up);
+        a.flush(SceneryLayer::Infrastructure);
+        if (k==1 || k==3) continue; // transfer and drop-off plazas
+        const float x=road.gate.x;
+        const float dir=road.out.z<0.f?1.f:-1.f;
         const float entry=dir>0.f?lot.z0:lot.z1;
         const float depth=k==0?71.f:k==2?35.f:lot.z1-lot.z0;
-        parkingGate(a,{x,lot.level,entry+dir*4.f},north*dir,names[k],band);
-        for (float d=9.f;d<depth-6.f;d+=4.f)
+        // Leave the turn from the skewed gates into the central aisle clear.
+        for (float d=15.f;d<depth-6.f;d+=4.f)
             mark({x,lot.level,entry+dir*d},.14f,1.82f,gold);
         // 5.24 m stalls, at least 7 m cross aisles. Both arms have a
         // return lane at the far end, including the two short main lots.
@@ -546,13 +626,13 @@ void directions(Art& a,const CityLayout& city) {
         }
         wash(a,base+up*5.7f+face*.65f,base+face*4.f,along*2.5f,5400.f,13.f,1.f,accent);
     };
-    totem(-2002,1667,north*-1.f,"P1   SOUTH",teal);
-    totem(-1948,1671,north*-1.f,"P1   SOUTH",teal);
-    totem(-1898,1777,east,"P2   WEST",coral);
-    totem(-2044,2069,north,"P3   NORTH",teal);
-    totem(-2179,1916,east*-1.f,"P4   EAST",coral);
+    totem(-2002,1667,stadium::drives[0].out,"P1   SOUTH",teal);
+    totem(-1948,1671,stadium::drives[0].out,"P1   SOUTH",teal);
+    totem(-1898,1787,stadium::drives[1].out,"P2   WEST",coral);
+    totem(-2044,2069,stadium::drives[2].out,"P3   NORTH",teal);
+    totem(-2179,1916,stadium::drives[3].out,"P4   EAST",coral);
     totem(-1924,1711,east,"P1   SOUTH",teal);
-    totem(-1882,1810,north,"GATES   B C",teal);
+    totem(-1882,1819,north,"GATES   B C",teal);
     a.flush();
 }
 } // namespace

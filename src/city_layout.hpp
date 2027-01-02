@@ -81,6 +81,11 @@ struct CityStreet {
     }
 
     float laneWidth() const {
+        // Two-way local streets have a centre stripe and no edge line or
+        // parking strip. Each usable lane runs all the way to its kerb.
+        // Share this spacing with navigation, turn arcs and passing checks.
+        if (kind==StreetKind::Local && !travelDirection()) return halfWidth;
+        if (kind==StreetKind::Drag) return 3.56f; // See streetLaneMarkings.
         return rampDirection?Highway::rampLaneWidth:std::min(3.65f,(halfWidth-2.7f)/float(lanesPerDirection()));
     }
     // Positive offsets are screen-right for travel from junctions[0] to junctions[1].
@@ -132,7 +137,7 @@ struct RoadPoint {
 
 enum class DestinationKind {
     MemorialArch, FoundersColumn, BeaconTower, TreatyPavilion, Hotel, Mall, Airport,
-    Observatory, Windmill, RailViaduct, WaterTower, RailStation, MotorPark, RidgeSign, Store, Supermarket, Port, Stadium
+    Observatory, Windmill, RailViaduct, WaterTower, RailStation, MotorPark, RidgeSign, Store, Supermarket, Port, Stadium, Salvage
 };
 constexpr bool outerLandmark(DestinationKind kind) {
     return kind>=DestinationKind::Observatory && kind<=DestinationKind::WaterTower;

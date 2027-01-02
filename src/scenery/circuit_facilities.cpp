@@ -2,6 +2,7 @@
 #include "roads.hpp"
 #include "props.hpp"
 #include "architecture.hpp"
+#include "venue_detail.hpp"
 
 #include <cstdio>
 
@@ -14,19 +15,51 @@ void orchardPitBuilding(Art& a,float width,float depth,bool detail) {
     if (detail) {
         for (unsigned bay=0;bay<bays;++bay) {
             const float x=(float(bay)+.5f)*spacing-width*.5f;
-            for (int slat=0;slat<10;++slat) {
-                const float y=.47f+.242f*float(slat);
-                a.cube(CorrugatedMetal,{x,y,front-.13f},{spacing-.83f,.041f,.045f},steel);
+            // The roller face is 31 mm beyond the facade datum. Keep
+            // the individual seams, inspection panes and latches in front.
+            const venue::Face shutter{a,{x,.165f,front+.031f},{0,0,1}};
+            for (int slat=0;slat<10;++slat)
+                shutter.plate(White,0,.305f+.242f*float(slat),.006f,spacing-.93f,.029f,{.25f,.31f,.32f,1});
+            venue::shutter(shutter,spacing-.88f,{1.f,.72f,.13f,1});
+            for (float dx:{-2.25f,-.75f,.75f,2.25f}) {
+                shutter.box(AnodizedTrim,dx,1.53f,.026f,{1.27f,.52f,.073f},venue::dark);
+                shutter.plate(White,dx,1.53f,.071f,1.16f,.414f,{.19f,.32f,.38f,1});
+                shutter.plate(White,dx,1.67f,.077f,1.16f,.051f,steel);
             }
+            const float edge=x-spacing*.5f;
+            venue::reader({a,{edge,1.27f,front+.365f},{0,0,1}});
+            for (float y:{.29f,.58f,.87f})
+                a.cube(White,{edge,y,front+.06f},{.43f,.144f,.64f},jade);
             const char number=char('1'+bay);
             lettering(a,White,std::string_view(&number,1),{x,3.27f,front+.255f},{1,0,0},{0,1,0},.10f,cream);
             a.cube(NeutralDiffuser,{x,3.05f,front+.32f},{2.40f,.068f,.177f},cream);
         }
+        a.cube(Stucco,{width*.50f,1.60f,front+.06f},{.41f,3.26f,.61f},cream);
         for (float x=-width*.22f;x<width*.22f;x+=2.84f)
             a.cube(AnodizedTrim,{x,5.32f,front-1.15f},{.085f,1.56f,.11f},steel);
-        for (float x:{-width*.40f,width*.40f}) {
-            a.cube(BridgeSteel,{x,1.8f,front+.33f},{1.03f,.87f,.18f},jade);
-            a.cube(White,{x,1.8f,front+.428f},{.66f,.10f,.012f},cream);
+        // The end shutters stay unobstructed. Wall-mounted service
+        // controls and inspection lamps belong on the piers.
+        for (float side:{-1.f,1.f}) {
+            const float x=side*width*.5f;
+            venue::serviceDoor({a,{x,0,front-2.f},{side,0,0}},jade);
+            venue::louvres({a,{x,1.84f,-1.96f},{side,0,0}},3.59f,1.32f);
+            venue::camera({a,{side*width*.22f,5.61f,front-1.30f},{0,0,1}});
+            // Side-band intakes, raised cores and protective fan guards.
+            const float fan=side*width*.155f;
+            a.cube(CorrugatedMetal,{fan,6.94f,0},{3.26f,.89f,2.44f},cream);
+            venue::louvres({a,{fan,6.95f,1.22f},{0,0,1}},2.98f,.7f);
+            a.cyl(Charcoal,{fan,7.39f,0},{1.92f,.124f,1.92f});
+            for (float angle:{0.f,1.0472f,2.0944f})
+                a.cube(AnodizedTrim,{fan,7.47f,0},{2.04f,.072f,.08f},steel,angle);
+            venue::serviceDoor({a,{side*width*.465f,0,-front-.04f},{0,0,-1}},jade);
+        }
+        for (int bay=-2;bay<=2;++bay) {
+            const venue::Face loading{a,{float(bay)*width*.177f,0,-front-.04f},{0,0,-1}};
+            loading.box(AnodizedTrim,0,1.56f,.034f,{8.54f,3.13f,.106f},venue::dark);
+            loading.box(CorrugatedMetal,0,1.52f,.102f,{8.18f,2.91f,.079f},steel);
+            venue::shutter({a,loading.at(0,.067f,.144f),loading.out},8.18f,jade);
+            loading.box(White,0,3.20f,.164f,{8.58f,.176f,.46f},jade);
+            loading.plate(NeutralDiffuser,0,3.20f,.401f,2.73f,.109f,cream);
         }
         return;
     }
@@ -73,6 +106,24 @@ void orchardGrandstand(Art& a,float width,float depth,bool detail) {
                 const float y=.51f+.88f*float(rail),z=front-.34f-1.72f*float(rail);
                 a.beam(WeatheredMetal,{x,y,z},{x,y+.89f,z},.053f,.054f,zinc);
             }
+        }
+        for (int i=-2;i<=2;++i) {
+            const float support=i*width*.235f;
+            a.beam(AnodizedTrim,{support,4.13f,-front+.42f},
+                   {support,5.61f,-front+2.35f},.116f,.116f,zinc);
+        }
+        // Seating sector tabs face the circuit, utility grilles the rear.
+        for (int i=0;i<4;++i) {
+            const float x=(i-1.5f)*bay;
+            const auto tint=i==1 || i==2?teal:ochre;
+            for (float s:{-1.f,1.f})
+                a.cube(AnodizedTrim,{x+s*.70f,5.30f,front+.56f},{.063f,.52f,.084f},zinc);
+            a.cube(White,{x,4.81f,front+.56f},{1.79f,.65f,.116f},venue::dark);
+            const char sector=char('A'+i);
+            lettering(a,NeutralDiffuser,std::string_view(&sector,1),{x,4.81f,front+.633f},
+                      {1,0,0},{0,1,0},.073f,tint);
+            // The top tread terminates 6.91 m back from the front edge.
+            venue::louvres({a,{x,3.40f,front-6.919f},{0,0,-1}},bay*.61f,.63f);
         }
         return;
     }
@@ -229,6 +280,26 @@ void orchardCircuit(Art& a,const CityLayout& city,const Track& track) {
         }
         a.flush();
         if (paddock) {
+            // Centre the two-sided spectator gateway over the break in the
+            // catch fence. Both jambs sit on the wall outside the 1.62 m gap.
+            const float offset=-street->halfWidth-5.63f;
+            const auto normal=street->lateral(orchardGrandstandAccess);
+            const auto centerline=point(orchardGrandstandAccess,offset);
+            const venue::Face entrance{a,centerline,normal};
+            for (float s:{-1.f,1.f}) {
+                entrance.box(AnodizedTrim,s*.966f,1.98f,0,{.213f,2.52f,.255f},zinc);
+                entrance.box(White,s*.966f,1.29f,0,{.262f,1.09f,.305f},teal);
+                venue::reader({a,entrance.at(s*.966f,1.28f,.153f),normal});
+                entrance.box(White,s*.966f,2.36f,0,{.24f,.178f,.296f},sand);
+                entrance.box(AnodizedTrim,s*.966f,2.79f,0,{.285f,.134f,.38f},zinc);
+            }
+            entrance.box(White,0,3.21f,0,{3.42f,.748f,.29f},venue::dark);
+            entrance.box(White,0,3.62f,0,{3.49f,.142f,.395f},teal);
+            entrance.box(NeutralDiffuser,0,2.81f,0,{1.57f,.071f,.207f},chalk);
+            lettering(a,NeutralDiffuser,"STANDS",entrance.at(0,3.22f,.157f),entrance.right,up,.077f,chalk);
+            lettering(a,NeutralDiffuser,"EXIT",entrance.at(0,3.22f,-.157f),entrance.right*-1.f,up,.077f,chalk);
+            a.flush(SceneryLayer::ArchitectureDetail);
+
             const auto direction=street->heading(finish,true)*-1.f;
             const auto right=rf::cross(up,direction);
             const float yaw=std::atan2(direction.x,direction.z);
@@ -252,8 +323,13 @@ void orchardCircuit(Art& a,const CityLayout& city,const Track& track) {
             const V3 center=(left+rightEnd)*.5f;
             a.cube(BridgeSteel,center+up*.155f,{span*.61f,.743f,.249f},teal,yaw);
             lettering(a,White,"ORCHARD RUN",center+up*.18f+direction*.149f,right,up,.090f,chalk);
-            for (float lamp:{-1.46f,-.73f,0.f,.73f,1.46f})
-                a.cube(SignHousing,center-up*.39f+right*lamp,{.42f,.31f,.29f},{.36f,.38f,.36f,1},yaw);
+            for (float lamp:{-1.46f,-.73f,0.f,.73f,1.46f}) {
+                const venue::Face pod{a,center-up*.39f+right*lamp,direction};
+                pod.box(SignHousing,0,0,0,{.42f,.31f,.29f},{.36f,.38f,.36f,1});
+                pod.box(AnodizedTrim,0,.135f,.214f,{.41f,.045f,.243f},venue::dark);
+                // Unlit timing lenses. Avoid suggesting a live red or green signal.
+                pod.plate(White,0,-.019f,.151f,.217f,.201f,{.19f,.016f,.013f,1});
+            }
 
             const auto brakeBoards=[&](float s,std::string_view number) {
                 const float offset=-street->halfWidth-6.12f;

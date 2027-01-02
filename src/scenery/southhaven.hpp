@@ -371,8 +371,25 @@ inline void depot(Art& a,float x,float z,float length,std::string_view name,Colo
         b.box(a,PressedSteel,{-21.19f,3.46f,u},{.09f,5.55f,4.78f},chalk);
         b.box(a,Glass,{-21.26f,3.68f,u},{.09f,.74f,4.58f},chalk);
         b.box(a,White,{-21.65f,6.45f,u},{2.5f,.33f,5.27f},trim);
+        // Numbered truck docks with split shutters and a sheltered call box.
+        const auto label=std::to_string(i+1);
+        b.box(a,White,{-22.912f,6.45f,u},{.084f,.57f,1.31f},navy);
+        nameplate(a,b.at(-22.966f,6.45f,u),north,label,1.03f,.42f);
+        for (float r:{-1.11f,0.f,1.11f})
+            b.box(a,BridgeSteel,{-21.315f,3.68f,u+r},{.05f,.78f,.062f},ink);
+        for (float y:{1.23f,1.98f,2.73f,4.52f,5.27f})
+            b.box(a,Galvanized,{-21.25f,y,u},{.063f,.061f,4.72f},ink);
+        b.box(a,Rubber,{-21.30f,.58f,u},{.34f,.23f,5.23f},ink);
+        b.box(a,BridgeSteel,{-21.24f,1.55f,u+3.45f},{.49f,.95f,.48f},navy);
+        b.box(a,AmberLamp,{-21.51f,1.79f,u+3.45f},{.093f,.22f,.33f},ochre);
+        for (float t:{-1.f,1.f}) {
+            b.box(a,Rubber,{-21.32f,1.18f,u+2.32f*t},{.36f,.79f,.34f},ink);
+            a.beam(BridgeSteel,b.at(-21.05f,5.25f,u+2.45f*t),
+                b.at(-22.53f,6.27f,u+2.45f*t),.103f,.15f,chalk);
+        }
         for (float side:{-2.8f,2.8f}) {
             b.box(a,White,{-22.8f,.55f,u+side},{.41f,1.1f,.41f},ochre,true);
+            b.box(a,Rubber,{-22.8f,.78f,u+side},{.431f,.178f,.431f},ink);
             b.box(a,RoadPaint,{-30,.042f,u+side},{15,.014f,.115f},chalk);
         }
         if (i%2==0) yardLight(a,b.at(-22.3f,6.13f,u),{-.47f,-1,0},15.f);

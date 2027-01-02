@@ -1,5 +1,6 @@
 #include "facilities.hpp"
 #include "roads.hpp"
+#include "service_detail.hpp"
 #include "props.hpp"
 #include "storefronts.hpp"
 #include "sign_atlas.hpp"
@@ -97,6 +98,58 @@ void showroomBackdrop(Art& a,const GarageSite& site,float width,float depth,floa
     }
     }
 }
+
+void dealerEntrance(Art& a,const GarageSite& site,float ceiling,Color trim,Color wall) {
+    constexpr float opening=GarageSite::doorHalfWidth;
+    const unsigned tier=unsigned(site.tier());
+    const bool luxury=tier>=2;
+    const float w=site.buildingHalfWidth(),d=site.buildingDepth(),frontage=w-opening;
+    const float header=ceiling-1.30f,edge=luxury?1.20f:.735f;
+    const auto diffuser=luxury?WarmDiffuser:NeutralDiffuser;
+    // A lit surround on fixed returns, entirely outside the test-drive lane.
+    for (float side:{-1.f,1.f}) {
+        const float x=side*(opening+.151f);
+        a.cube(luxury?HonedConcrete:PressedSteel,{x,header*.50f,.042f},{.292f,header,.234f},wall);
+        a.cube(AnodizedTrim,{x,.205f,.071f},{.299f,.395f,.26f},trim);
+        a.cube(Charcoal,{x,header*.5f+.18f,.161f},{.223f,header-.50f,.046f});
+        a.cube(diffuser,{x-side*.068f,header*.5f+.18f,.189f},{.021f,header-.63f,.017f},trim);
+        a.cube(AnodizedTrim,{x,header-.166f,.16f},{.293f,.135f,.106f},trim);
+
+        for (float y:{1.23f,1.33f}) {
+            const float length=frontage-.43f;
+            a.cube(SatinGlass,{side*(opening+.32f+length*.50f),y,-.104f},
+                {length,y<1.30f?.05f:.018f,.012f},trim);
+        }
+        // Break up the long blind side walls with folded pilasters and a
+        // recessed-looking plinth. The brass tiers get paired blades.
+        a.cube(BuildingPlinth,{side*(w+.014f),.267f,-d*.50f},{.074f,.53f,d-.16f},wall);
+        a.cube(AnodizedTrim,{side*(w+.038f),header,-d*.50f},{.115f,.135f,d-.1f},trim);
+        const int bays=3+int(tier);
+        for (int bay=0;bay<=bays;++bay) {
+            const float z=-.37f-(d-.74f)*float(bay)/float(bays);
+            a.cube(luxury?AnodizedTrim:PressedSteel,{side*(w+.08f),ceiling*.50f,z},
+                {.173f,ceiling-.09f,.164f},trim);
+            if (luxury)
+                a.cube(AnodizedTrim,{side*(w+.063f),ceiling*.50f,z-.21f},{.14f,ceiling-.09f,.046f},trim);
+        }
+        if (luxury) {
+            for (float t:{.34f,.67f,1.f}) {
+                const float column=side*(opening+t*frontage);
+                a.cube(AnodizedTrim,{column,header*.5f,.007f},{.086f,header,.238f},trim);
+                a.cube(WarmDiffuser,{column,header*.5f,.132f},{.024f,header-.32f,.015f},trim);
+            }
+        } else {
+            const float ventZ=-d+.37f+.5f*(d-.74f)/float(bays);
+            service_detail::intake(a,side,{side*w,1.58f,ventZ},1.95f,trim);
+        }
+        a.cube(diffuser,{side*(opening+frontage*.5f),header-.097f,edge-.16f},
+            {frontage-.46f,.036f,.065f},trim);
+    }
+    a.cube(AnodizedTrim,{0,header+.01f,edge+.014f},{2.f*w+.39f,.112f,.042f},trim);
+    a.cube(diffuser,{0,header+.01f,edge+.039f},{5.f,.047f,.02f},trim);
+    service_detail::entryPanel(a,{opening+.184f,1.26f,.18f},trim);
+    service_detail::camera(a,{-opening-.15f,header-.51f,.18f},trim);
+}
 } // namespace
 
 void dealerShowroom(Art& a,const GarageSite& site,bool detail,bool preview) {
@@ -165,6 +218,7 @@ void dealerShowroom(Art& a,const GarageSite& site,bool detail,bool preview) {
         return;
     }
 
+    if (!preview) dealerEntrance(a,site,ceiling,trim,wall);
     const V3 counter=at(w-1.46f,.53f,-d+2.35f);
     solid(luxury?Timber:WeatheredMetal,counter,{1.27f,1.06f,tier==0?1.96f:3.34f},trim);
     a.rounded(luxury?AnodizedTrim:Paving,counter+V3{0,.56f,0},{1.37f,.14f,tier==0?2.08f:3.46f},wall);

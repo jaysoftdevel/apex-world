@@ -3,6 +3,7 @@
 #include "art.hpp"
 #include "northstar.hpp"
 #include "track_lighting.hpp"
+#include "venue_detail.hpp"
 #include <array>
 #include <string>
 
@@ -236,6 +237,37 @@ inline void concourse(Art& a) {
         a.cube(Fence,p(side*83.3f,1.57f,333),{.04f,2.3f,27});
     }
     a.flush();
+
+    // Separate scan points, tripod hubs and overhead lane indicators
+    // sit inside the north gate's existing blocked footprint.
+    constexpr V3 out{0,0,1};
+    for (int gate=-2;gate<=2;++gate) {
+        const float x=2.19f*float(gate);
+        venue::reader({a,p(x,.804f,344.7f),out});
+        a.cube(White,p(x,.169f,344),{.477f,.193f,1.42f},navy);
+        if (gate==2) break;
+        a.cube(AnodizedTrim,p(x+.269f,.96f,344),{.18f,.255f,.292f},navy);
+        for (float s:{-1.f,1.f})
+            a.beam(AnodizedTrim,p(x+.29f,.96f,344),p(x+.59f,.27f,344+s*.55f),.065f,.066f,ice);
+        a.cube(White,p(x+1.09f,2.77f,344),{1.46f,.34f,.18f},navy);
+        a.cube(NeutralDiffuser,p(x+1.09f,2.76f,344.105f),{.97f,.11f,.039f},aqua);
+    }
+    for (float side:{-1.f,1.f}) venue::camera({a,p(side*4.38f,2.24f,344.18f),out});
+    for (float x:positions) {
+        const bool ticket=std::abs(x)<12.f;
+        const float z=ticket?344.f:322.f;
+        venue::serviceDoor({a,p(x,0,z-2.175f),out*-1.f},ticket?yellow:aqua);
+        for (float side:{-1.f,1.f}) {
+            venue::louvres({a,p(x+side*2.83f,1.82f,z-2.175f),out*-1.f},1.42f,1.13f);
+            a.beam(AnodizedTrim,p(x+4.28f*side,2.23f,z+2.17f),
+                   p(x+4.28f*side,3.15f,z+3.76f),.092f,.094f,ice);
+        }
+        a.cube(AnodizedTrim,p(x,2.59f,z+2.27f),{8.18f,.21f,.31f},navy);
+        a.cube(White,p(x,.67f,z+2.19f),{8.46f,.153f,.07f},ticket?yellow:aqua);
+        if (ticket) for (float dx:{-2.7f,0.f,2.7f})
+            venue::transaction({a,p(x+dx-.28f,1.09f,z+2.265f),out});
+    }
+    a.flush(SceneryLayer::ArchitectureDetail);
 }
 
 inline void repairBay(Art& a,float x) {
@@ -370,6 +402,56 @@ inline void pits(Art& a) {
         lettering(a,SignBlack,std::to_string(place),p(x,5.42f+h*.5f,220.55f),{1,0,0},up,.075f);
     }
     a.flush();
+
+    // Small fittings stay on the building side of the pit lane. Split
+    // front and freight facades so the near meshes can cull independently.
+    for (unsigned bay=0;bay<14;++bay) {
+        const float x=-65.f+10.f*float(bay);
+        constexpr V3 out{0,0,1};
+        if (bay!=7) {
+            venue::shutter({a,p(x-.67f,.116f,220.72f),out},7.57f,yellow);
+            for (float y:{1.73f,2.31f})
+                a.cube(AnodizedTrim,p(x-.67f,y,220.752f),{5.29f,.064f,.059f},navy);
+        }
+        const venue::Face door{a,p(x+3.82f,0,220.72f),out};
+        door.box(AnodizedTrim,.32f,1.02f,.049f,{.31f,.066f,.104f},ice);
+        door.plate(White,0,.24f,.013f,1.03f,.32f,ice);
+        // Fire point and recessed call station on each pair of bays.
+        if (bay%2u==0u) {
+            const venue::Face pier{a,p(x+5.f,0,221.02f),out};
+            pier.box(White,0,1.15f,.047f,{.46f,.89f,.119f},orange);
+            pier.plate(White,0,1.17f,.113f,.34f,.66f,navy);
+            pier.plate(White,0,1.13f,.119f,.16f,.41f,orange);
+            pier.plate(White,0,1.38f,.119f,.18f,.071f,cream);
+            venue::reader({a,p(x+5.f,1.96f,221.02f),out});
+        }
+        if (bay==6 || bay==13) a.flush(SceneryLayer::ArchitectureDetail);
+    }
+
+    for (float side:{-1.f,1.f}) {
+        const float x=side*37.f;
+        const V3 out{0,0,-1};
+        for (int i=-2;i<=2;++i) {
+            const auto dx=x+10.f*i;
+            const venue::Face door{a,p(dx,.105f,189.555f),out};
+            venue::shutter(door,7.75f,yellow);
+            door.box(AnodizedTrim,0,4.27f,.019f,{8.04f,.193f,.37f},navy);
+            door.plate(NeutralDiffuser,0,4.27f,.211f,2.83f,.096f,cream);
+            for (int pane=-2;pane<=2;++pane) {
+                door.plate(White,pane*1.35f,2.04f,.011f,1.186f,.583f,navy);
+                door.plate(White,pane*1.35f,2.04f,.019f,1.064f,.46f,{.16f,.32f,.38f,1});
+            }
+            venue::louvres({a,p(dx,7.66f,192.f),out},6.04f,1.76f);
+            venue::louvres({a,p(dx,10.18f,196.685f),out},4.18f,.78f);
+            for (float offset:{-1.09f,1.09f})
+                for (float angle:{0.f,1.5708f})
+                    a.cube(AnodizedTrim,p(dx+offset,10.739f,198),{1.65f,.059f,.087f},ice,angle);
+        }
+        venue::serviceDoor({a,p(side*66.06f,.022f,189.755f),out},aqua);
+        for (float z:{195.f,203.f,211.f})
+            venue::louvres({a,p(side*69.90f,2.99f,z),{side,0,0}},4.18f,1.59f);
+        a.flush(SceneryLayer::ArchitectureDetail);
+    }
     for(unsigned bay=0;bay<14;++bay) {
         const float x=-65.f+10.f*float(bay);
         const auto id=(bay<9u?"0":"")+std::to_string(bay+1);
@@ -475,6 +557,16 @@ inline void startGantry(Art& a) {
         }
     }
     a.flush();
+
+    // Timing optics and access panels on the gantry towers, clear of the track.
+    for (float z:{247.f,273.f}) for (float side:{-1.f,1.f}) {
+        const V3 out{side,0,0};
+        venue::camera({a,p(56+side*1.105f,5.86f,z),out});
+        venue::louvres({a,p(56+side*1.285f,.62f,z),out},.72f,.67f);
+        for (float y:{1.28f,1.58f,1.88f})
+            a.cube(White,p(56+side*.96f,y,z),{.31f,.109f,.37f},yellow);
+    }
+    a.flush(SceneryLayer::ArchitectureDetail);
 }
 } // namespace northstar_venue
 

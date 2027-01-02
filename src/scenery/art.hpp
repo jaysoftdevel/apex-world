@@ -18,7 +18,7 @@ struct CityVisuals;
 // One photometric white point for the diffuser, road and sign lighting.
 // The ceiling circuit stays on during daylight.
 inline Color tunnelTint() {
-    static const auto tint=gfx::lightColorTemperature(3200.f);
+    static const auto tint=gfx::lightColorTemperature(3950.f);
     return tint;
 }
 
@@ -173,5 +173,31 @@ gfx::Light stripLight(V3 center,V3 direction,V3 halfSpan,float thickness,float l
                       float inner,float outer,Color color);
 gfx::Environment lighting();
 inline float smooth(float x) { x=rf::clamp(x); return x*x*(3.f-2.f*x); }
+
+// Keep every luminous strip in the ceiling mesh. A single row of wide
+// downlights models their shared diffuse output, avoiding a separate area
+// light and wet specular lobe per lane. Keep power per metre continuous
+// when adjusting the pitch to a particular tube length.
+template<class Position>
+void addTunnelPools(WorldArt& world,float run,float height,bool slip,Position position) {
+    if (run<=0.f) return;
+    const float spacing=slip?9.f:std::min(7.5f,height*1.17f);
+    const unsigned count=unsigned(std::ceil(run/spacing));
+    const float pitch=run/float(count);
+    const float flux=pitch*(slip?86.f:110.f)*height/6.61f;
+    for (unsigned index=0;index<count;++index) {
+        const float station=(float(index)+.5f)*pitch;
+        // Ease the change from street illumination at both portals. A
+        // slip lane shares the end of its run with the main bore.
+        const float edge=std::min(station,run-station);
+        const float gain=rf::mix(slip && station>run*.5f?.32f:.50f,1.f,smooth(edge/25.f));
+        auto lamp=gfx::spotLightLumens(position(station)+V3{0,height,0},{0,-1,0},
+            flux*gain,slip?12.75f:15.5f,1.05f,1.43f,tunnelTint());
+        lamp.sourceRadiusMetres=.24f;
+        lamp.contactShadowReach=lamp.fogScattering=0.f;
+        lamp.stableDirectLighting=true;
+        world.tunnelLights.push_back(lamp);
+    }
+}
 
 } // namespace relay::scenery

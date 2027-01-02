@@ -3,11 +3,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <string_view>
 
 namespace relay::stadium {
 inline constexpr V3 origin{-2021.f,38.2f,1894.f};
 inline constexpr unsigned interchange=68;
-inline constexpr V3 mainGate{-1986.f,37.f,1641.f};
 inline constexpr float shellX=135.f,shellZ=122.f,roofX=143.f,roofZ=130.f;
 inline constexpr int bays=80;
 struct Stand { float x,z,base,rise; int rows; };
@@ -38,19 +38,50 @@ inline constexpr std::array lots{
     site(128,306,209,391,36.6f),site(-181,-35,376,540,34.8f),
     site(-414,-322,139,286,36.5f),site(-318,-80,-465,-321,42.f)
 };
-inline constexpr std::array drives{
-    site(18,34,-262,-208),site(94,145,-152,-136),
-    site(-22,-6,159,208),site(-202,-157,-13,3),
-    site(-281,-265,-260,-204,43.f),site(232,248,106,162,35.6f),
-    site(209,225,155,222,36.6f),site(-116,-100,237,390,34.8f),
-    site(-376,-360,65,152,36.5f),site(-207,-191,-335,-261,42.f)
+// The Pad bounds reserve building-free land, while edge() cuts the actual
+// oblique, 16 m wide driveway into the terrain and through the public kerb.
+// Gate structures, lane paint and the route pin share these same sight lines.
+struct Drive : Pad {
+    unsigned lot;
+    V3 gate,mouth,out;
+    float length;
+    std::string_view highway;
+    static constexpr float halfWidth=8.f;
+    float edge(V3 p) const {
+        const auto d=p-gate;
+        const float u=d.x*out.x+d.z*out.z,v=d.x*out.z-d.z*out.x;
+        return std::max({std::abs(v)-halfWidth,-4.f-u,u-length-3.f});
+    }
 };
+inline Drive approach(unsigned index,float gx,float gz,float x,float z,std::string_view highway) {
+    const auto level=lots[index].level;
+    const V3 gate{gx-2012.f,level,gz+1900.f},mouth{x-2012.f,level,z+1900.f};
+    constexpr float pad=Drive::halfWidth+4.f;
+    const auto bounds=site(std::min(gx,x)-pad,std::max(gx,x)+pad,
+                           std::min(gz,z)-pad,std::max(gz,z)+pad,level);
+    return {bounds,index,gate,mouth,rf::normalized(mouth-gate),rf::distance(gate,mouth),highway};
+}
+// Meet surface streets on the interchange side. Neither the elevated ring
+// nor the buried expressway is a valid street-level driveway destination.
+inline const std::array drives{
+    approach(2,  26,-214,  48,-249,"M40"), // P1  Stadium Way towards South Exit
+    approach(4,  97,-104, 158, -87,"M40"), // P2  Stadium Drive towards North entry
+    approach(3, -14, 165,   7, 193,"M45"), // P3  Birchwood Way towards West Exit
+    approach(5,-166,   0,-199,  -5,"M45"), // P4  Whitebarn at East Exit
+    approach(7,-267, -36,-228,   8,"M45"), // P5  face East Exit across Whitebarn
+    approach(8, 240, 112, 199, 163,"M45"), // P6  Birchwood Way towards West Exit
+    approach(9, 217, 215, 169, 166,"M45"), // P7  opposite side of the same approach
+    approach(10,-78, 382,-115, 231,"M45"), // P8  Whitebarn towards M5 express entry
+    approach(11,-368,145,-335,  56,"M45"), // P9  Fern Hill to Willow Valley
+    approach(12,-199,-327,-156,-277,"M40") // P10 Fern Hill towards Stadium Way
+};
+inline const V3 mainGate=drives.front().mouth;
 inline bool nearby(V3 p,float pad=0.f) {
     return std::abs(p.x-origin.x)<413.f+pad && std::abs(p.z-origin.z-40.f)<510.f+pad;
 }
-template<std::size_t N>
-inline const Pad& nearest(const std::array<Pad,N>& pads,V3 p) {
-    const Pad* best=&pads.front();
+template<typename Site,std::size_t N>
+inline const Site& nearest(const std::array<Site,N>& pads,V3 p) {
+    const Site* best=&pads.front();
     float distance=best->edge(p);
     for (unsigned i=1;i<N;++i) {
         const float d=pads[i].edge(p);

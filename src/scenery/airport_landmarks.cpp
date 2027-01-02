@@ -99,6 +99,20 @@ void gallery(Art& a) {
         }
         downlight(a,point(center.x+side*21.f,front+1.1f,7.55f),9.2f,2750.f,28.f,4050.f);
     }
+    // Twin framed entrance portals under the aviation gallery wing.
+    // The backs meet the existing glazed wall at the rear of the forecourt.
+    for (float x:{center.x,center.x+32.f}) {
+        const float z=front-9.49f;
+        a.cube(AnodizedTrim,point(x,z,1.75f),{4.83f,3.48f,.278f},dark);
+        for (float side:{-1.f,1.f}) {
+            const auto leaf=point(x+side*1.14f,z+.163f,1.69f);
+            a.cube(DisplayGlass,leaf,{2.17f,3.05f,.078f},blue);
+            a.cube(White,leaf+north*.057f-up*.27f,{2.17f,.08f,.048f},silver);
+            a.cube(Galvanized,leaf+V3{-.9f*side,-.44f,.14f},{.073f,.82f,.18f},silver);
+            a.cube(WarmDiffuser,point(x+side*2.362f,z+.151f,1.83f),{.059f,3.12f,.064f},ivory);
+        }
+        sign(a,x==center.x?"GALLERY":"RACE DESK",point(x,z+.20f,3.68f),4.98f,.65f,.071f,false);
+    }
     const auto roof=[&](float x,float z) {
         const float span=(x-center.x)/(area.width()*.5f);
         return point(x,z,7.65f+2.25f*span*span+(z-front)*.041f);

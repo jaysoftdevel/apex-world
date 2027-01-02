@@ -125,6 +125,18 @@ void glassWall(Art& a,V3 from,V3 to,V3 exterior,float h,bool entrance=false) {
             a.beam(Galvanized,center-jamb+up*.125f,center+jamb+up*.125f,.17f,.075f,steel);
             a.beam(AnodizedTrim,center-jamb+up*3.17f,center+jamb+up*3.17f,.17f,.14f,steel);
             a.cube(NeutralDiffuser,center+exterior*.137f+up*3.19f,{.31f,.095f,.18f},white,yaw);
+            // Sliding-door belt bands, floor guides and motion sensor.
+            for (float side:{-1.f,1.f}) {
+                const auto leaf=center+jamb*(.5f*side)+exterior*.041f;
+                a.cube(AnodizedTrim,leaf+up*.24f,{.063f,.16f,span*.33f},steel,yaw);
+                for (float y:{1.41f,1.54f})
+                    a.cube(White,leaf+up*y,{.022f,.051f,span*.33f},y>1.5f?white:blue,yaw);
+                a.cube(White,center+jamb*side+exterior*.128f+up*1.8f,{.088f,2.64f,.114f},blue,yaw);
+            }
+            const auto header=center+exterior*.15f+up*3.48f;
+            a.cube(AnodizedTrim,header,{.28f,.38f,span*.75f},dark,yaw);
+            a.cube(Galvanized,header+exterior*.168f,{.18f,.29f,.6f},steel,yaw);
+            a.cube(Glass,header+exterior*.27f-up*.041f,{.064f,.14f,.38f},blue,yaw);
             for (float dx:{-.56f,.56f})
                 a.rounded(AnodizedTrim,center+across*dx+exterior*.10f+up*1.12f,{.12f,.29f,.07f},steel,yaw);
         }
@@ -445,6 +457,18 @@ void cargoTerminal(Art& a) {
                 boxWithCollision(a,BoardConcrete,post+up*.28f,{.74f,.56f,.76f},concrete);
                 a.beam(BridgeSteel,post+up*.23f,post+up*6.27f,.32f,.38f,steel);
                 a.cube(Rubber,point(x+side*4.86f,z+direction*.22f,2.75f),{.26f,4.96f,.32f},dark);
+            }
+            // The roller door sits behind the dock seal. The glazed band
+            // and corner lamps identify the individual loading positions.
+            for (int rib=1;rib<=6;++rib)
+                a.cube(AnodizedTrim,point(x,z+direction*.126f,.71f*float(rib)),{9.4f,.052f,.05f},steel);
+            for (int pane=-2;pane<=2;++pane)
+                a.cube(Glass,point(x+pane*1.83f,z+direction*.129f,2.48f),{1.60f,.427f,.074f},blue);
+            for (float side:{-1.f,1.f}) {
+                const float end=x+side*5.36f;
+                a.cube(AmberLamp,point(end,z+direction*.29f,4.69f),{.25f,.48f,.23f},yellow);
+                for (float y:{.83f,1.34f})
+                    a.cube(White,point(end,z+direction*3.70f,y),{.46f,.19f,.46f},yellow);
             }
             a.cube(Rubber,point(x,z+direction*.22f,5.16f),{9.84f,.30f,.32f},dark);
             stripe(a,x,z+direction*7.7f,9.3f,.23f,yellow);

@@ -140,6 +140,16 @@ inline void freightHall(Art& a,const Site& site,const BuildingDesign& design,Col
                 a.cube(White,{x+side*2.18f,.39f+i*.41f,face+.3f},{.25f,.40f,.25f},i==1?ink:ochre);
             a.cube(Rubber,{x+side*1.76f,.28f,face+.19f},{.33f,.54f,.39f});
         }
+        // Only the close building tier needs the shutter rails and hardware.
+        for (float y:{1.18f,1.88f,3.76f})
+            a.cube(AnodizedTrim,{x,y,face+.389f},{3.80f,.05f,.068f},ink);
+        for (float t:{-1.f,1.f}) {
+            a.cube(BridgeSteel,{x+t*.61f,2.86f,face+.42f},{.064f,.72f,.06f},navy);
+            a.cube(Galvanized,{x+t*1.35f,1.024f,face+.445f},{.47f,.091f,.138f},ink);
+        }
+        a.cube(AnodizedTrim,{x+2.18f,1.73f,face+.245f},{.34f,.62f,.34f},ink);
+        a.cube(chilled?CoolDiffuser:AmberLamp,{x+2.18f,1.79f,face+.435f},
+            {.18f,.18f,.059f},chilled?teal:ochre);
         const auto label=std::to_string(j+1);
         a.cube(White,{x,4.47f,face+.397f},{1.08f,.75f,.05f},navy);
         nameplate(a,{x,4.47f,face+.436f},west,label,.81f,.54f);
@@ -162,6 +172,10 @@ inline void waterfrontHotel(Art& a,const Parcel& lot,const BuildingDesign& desig
             V3 pier{side*w,1.98f,z+3.45f};
             a.cyl(EastBasalt,pier,{.46f,3.9f,.46f});
             a.obstacle(pier,{.45f,3.9f,.45f});
+            for (float y:{.25f,3.63f})
+                a.cube(WestAlloy,{pier.x,y,pier.z},{.53f,.24f,.53f},trim);
+            a.cube(Galvanized,pier+north*.227f,{.24f,1.74f,.103f},ink);
+            a.cube(WarmDiffuser,pier+north*.293f,{.145f,1.56f,.051f},chalk);
         }
         yardLight(a,{0,3.73f,z+2.f},{0,-1,.28f},13.f);
     } else for (int k=2;k<design.floors;++k) {

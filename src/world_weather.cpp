@@ -280,11 +280,13 @@ float WeatherSurface::elevation(float x,float z) const {
     return deck?std::max(deck->height,base):base;
 }
 float WeatherSurface::elevationAt(V3 p) const {
+    const auto deck=highway_?highway_->contact(p):std::nullopt;
+    // The M45 deck owns its contact even below street level. Avoid sampling
+    // unrelated terrain above the bore for every wheel on every physics tick.
+    if (deck && highway_->sections()[deck->section].stadiumBranch()) return deck->height;
     float height=base_->elevation(p.x,p.z);
-    if (promenade_) if (const auto deck=promenade_->drivingTop(p)) height=std::max(height,deck->height);
-    if (highway_) if (const auto deck=highway_->contact(p))
-        height=highway_->sections()[deck->section].stadiumBranch()?deck->height:std::max(height,deck->height);
-    return height;
+    if (promenade_) if (const auto top=promenade_->drivingTop(p)) height=std::max(height,top->height);
+    return deck?std::max(height,deck->height):height;
 }
 void WeatherSurface::applyDeck(const PromenadeGround::Top& top,GroundSample& sample) {
     const auto& material=surfaceSpec(Surface::Concrete);
@@ -299,14 +301,20 @@ GroundSample WeatherSurface::ground(float x,float z,bool withNormal) const {
     return sample;
 }
 GroundSample WeatherSurface::tirePatch(V3 position,V3 forward,float radius,float tread) const {
-    auto sample=base_->tirePatch(position,forward,radius,tread);
+    const auto deck=highway_?highway_->contact(position):std::nullopt;
+    const bool stadium=deck && highway_->sections()[deck->section].stadiumBranch();
+    GroundSample sample{};
     bool sheltered=false;
-    if (promenade_) if (const auto top=promenade_->drivingTop(position); top && top->height>sample.height) {
-        sheltered=top->sheltered;
-        applyDeck(*top,sample);
+    // Only the stadium branch has unconditional priority. Ordinary bridges
+    // must still compare heights against the full footprint and promenade.
+    if (!stadium) {
+        sample=base_->tirePatch(position,forward,radius,tread);
+        if (promenade_) if (const auto top=promenade_->drivingTop(position); top && top->height>sample.height) {
+            sheltered=top->sheltered;
+            applyDeck(*top,sample);
+        }
     }
-    if (const auto deck=highway_?highway_->contact(position):std::nullopt; deck &&
-        (deck->height>=sample.height-.03f || highway_->sections()[deck->section].stadiumBranch())) {
+    if (deck && (stadium || deck->height>=sample.height-.03f)) {
         const auto& material=surfaceSpec(Surface::Asphalt);
         sample={deck->height,deck->normal,{Surface::Asphalt,material.grip,material.rolling,material.loose,
             material.peakRatio,material.peakAngle,material.slidingGrip,0.f,.09f}};

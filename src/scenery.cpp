@@ -14,6 +14,7 @@
 #include "scenery/northstar_admission.hpp"
 #include "scenery/harbor_fleet.hpp"
 #include "scenery/harbor_industry.hpp"
+#include "scenery/salvage_yard.hpp"
 #include "scenery/southern_rocks.hpp"
 #include "scenery/materials.hpp"
 #include "scenery/regional_materials.hpp"
@@ -128,6 +129,7 @@ void buildCityBase(Art& a,const OpenWorld& world,const LoadingProgress& loading)
     northstarTrack(a);
     northstarFacilities(a);
     glassportStadium(a,city);
+    salvage::build(a);
     northstar_venue::admission(a);
     southhaven::build(a);
     for (const auto& vessel:southhaven::fleet) southhaven::coastalCargo(a,vessel);

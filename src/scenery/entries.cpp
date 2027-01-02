@@ -95,6 +95,14 @@ void parkingEntry(Art& art,V3 foot,V3 normal,std::string_view label) {
     signText(art,sign,"P",-.52f,.025f,.46f);
     signText(art,sign,label,.22f,-.027f,.137f);
     art.cyl(Galvanized,foot+up*1.21f-normal*.12f,{.087f,2.42f,.087f});
+    // Post sleeve, double reflector and two rear clamps within the
+    // existing sign reservation, shared by public and private car parks.
+    const auto pole=foot-normal*.12f;
+    art.cube(AnodizedTrim,pole+up*.335f,{.137f,.67f,.128f},{},yaw);
+    for (float h:{.41f,.56f})
+        art.cube(SignWhite,pole+up*h,{.14f,.065f,.132f},{},yaw);
+    for (float h:{1.95f,2.39f})
+        art.cube(AnodizedTrim,pole+up*h,{1.28f,.054f,.097f},{},yaw);
     const auto emitter=foot+up*2.62f+normal*.23f;
     art.cube(AnodizedTrim,emitter+up*.039f,{.83f,.104f,.26f},{},yaw);
     art.cube(NeutralDiffuser,emitter-up*.019f,{.69f,.026f,.16f},{},yaw);

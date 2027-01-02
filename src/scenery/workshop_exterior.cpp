@@ -1,5 +1,6 @@
 #include "workshop_exterior.hpp"
 #include "roads.hpp"
+#include "service_detail.hpp"
 #include "workshop_interiors.hpp"
 #include "workshop_lighting.hpp"
 
@@ -7,6 +8,46 @@ namespace relay::scenery {
 namespace {
 
 constexpr float doorHeight=3.83f;
+
+void workshopEntrance(Art& a,const GarageSite& site,const WorkshopExterior& design,float receptionSide) {
+    const float w=site.buildingHalfWidth(),d=site.buildingDepth(),opening=site.entranceHalfWidth();
+    const auto trim=design.frame;
+    // The roller barrel is boxed in above the clear opening. Guide channels,
+    // photocells and marked impact guards occupy only the fixed jambs.
+    a.cube(Galvanized,{0,doorHeight+.101f,.20f},{2.f*opening+.32f,.187f,.192f},trim);
+    a.cube(Charcoal,{0,doorHeight+.052f,.298f},{2.f*opening-.045f,.043f,.018f});
+    for (float side:{-1.f,1.f}) {
+        const float x=side*(opening+.092f);
+        a.cube(PressedSteel,{x,doorHeight*.5f,.14f},{.16f,doorHeight,.053f},trim);
+        a.cube(Charcoal,{x,1.96f,.176f},{.093f,3.72f,.027f});
+        a.cube(NeutralDiffuser,{x,2.77f,.195f},{.045f,.89f,.024f},design.accent);
+        a.cube(Galvanized,{x,.736f,.186f},{.171f,1.21f,.057f},trim);
+        for (int band=0;band<5;++band) {
+            const float y=.237f+.215f*float(band);
+            const V3 left{x-.08f,y-.046f*side,.217f},right{x+.08f,y+.046f*side,.217f};
+            const V3 rise{0,.098f,0};
+            a.bucket[SignYellow].quad(left,right,right+rise,left+rise,{1,1,1,1},{0,0,1});
+        }
+        a.cube(Charcoal,{x,.37f,.238f},{.129f,.126f,.063f});
+        a.cube(CoolDiffuser,{x,.37f,.272f},{.056f,.041f,.013f},{.34f,.78f,.59f,1});
+        const float edge=side*(opening+.267f);
+        a.beam(AnodizedTrim,{edge,3.78f,.028f},{edge,4.07f,design.canopy-.17f},.081f,.077f,trim);
+        // Keep the new vents below the clerestory and the riser between its lights.
+        service_detail::intake(a,side,{side*w,2.16f,-d*.29f},d*.16f,trim);
+        service_detail::intake(a,side,{side*w,2.16f,-d*.63f},d*.16f,trim);
+    }
+    service_detail::serviceBox(a,-receptionSide,{-receptionSide*w,1.42f,-d*.46f},design.eaves,trim);
+    service_detail::camera(a,{-receptionSide*(opening+.101f),3.49f,.165f},trim);
+    service_detail::entryPanel(a,{receptionSide*(opening+.135f),1.59f,.166f},trim);
+
+    const float entry=receptionSide*(w-.83f);
+    a.cube(AnodizedTrim,{entry,.216f,.032f},{1.17f,.245f,.052f},{.68f,.70f,.69f,1});
+    a.cube(PressedSteel,{entry-receptionSide*.39f,1.045f,.025f},{.097f,.215f,.048f},trim);
+    for (float y:{1.23f,1.30f})
+        a.cube(White,{entry,y,.016f},{1.22f,.029f,.013f},design.accent);
+    a.cube(Charcoal,{entry,2.121f,.031f},{.37f,.079f,.067f});
+    a.beam(AnodizedTrim,{entry,2.12f,.064f},{entry+receptionSide*.22f,2.23f,.078f},.026f,.034f,trim);
+}
 
 template<class GroundPoint>
 void workshopEquipment(Art& a,const GarageSite& site,const WorkshopExterior& design,const GroundPoint& point) {
@@ -56,6 +97,7 @@ void driveInWorkshop(Art& a,const CityLayout& city,const GarageSite& site,bool d
     workshopFrontage(a,site,design,detail);
     if (detail) {
         workshopEquipment(a,site,design,point);
+        workshopEntrance(a,site,design,receptionSide);
         if (plan.floors) workshopOfficeFloors(a,plan,room,offices,officeWidth,officeDepth,false,true);
         return;
     }

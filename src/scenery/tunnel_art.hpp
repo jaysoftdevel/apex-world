@@ -53,6 +53,8 @@ inline void tunnelArt(Art& a,const CityLayout& city,const CityStreet& s) {
         a.flush(SceneryLayer::Infrastructure);
     }
     const float run=s.length-2.f*route.portal;
+    addTunnelPools(a.art,run,route.cut-tunnels::slab-.30f,false,
+        [&](float station) { return road(route.portal+station); });
     const unsigned spans=unsigned(std::ceil(run/11.f));
     for (unsigned i=0;i<spans;++i) {
         const float t0=route.portal+run*float(i)/spans,t1=route.portal+run*float(i+1)/spans;
@@ -96,10 +98,6 @@ inline void tunnelArt(Art& a,const CityLayout& city,const CityStreet& s) {
             const auto lamp=(u+v)*.5f+n*(s.halfWidth*.53f)-up*.16f;
             a.cube(PressedSteel,lamp+up*.07f,{.62f,.21f,4.26f},graphite,heading);
             a.cube(TunnelLed,lamp-up*.065f,{.39f,.08f,3.98f},{1,1,1,1},heading);
-            auto light=stripLight(lamp-up*.14f,up*(-1.f)-n*.12f,axis*1.95f,.16f,
-                                  4650.f,15.5f,.64f,1.12f,tunnelTint());
-            light.fogScattering=.18f;
-            a.art.tunnelLights.push_back(light);
         }
         if (i%4==3 || i+1==spans) a.flush(SceneryLayer::Infrastructure);
     }

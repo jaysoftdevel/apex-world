@@ -4,6 +4,7 @@
 #include "northstar_entry.hpp"
 #include "mesh_lettering.hpp"
 #include "road_surface.hpp"
+#include "venue_detail.hpp"
 
 namespace relay::scenery::northstar_venue {
 
@@ -80,9 +81,47 @@ inline void checkpointHouse(Art& a,float side) {
     a.cube(AnodizedTrim,ground+V3{0,1.29f,-side*1.96f},{7.06f,.096f,.49f},ice);
     a.cube(StandingSeamRoof,ground+V3{-.94f,1.65f,side*1.92f},{1.19f,2.66f,.11f},navy);
     a.cube(SatinGlass,ground+V3{-.94f,2.08f,side*1.99f},{.91f,1.14f,.05f});
-    for (float dx:{-.85f,1.28f}) {
-        a.cube(Charcoal,ground+V3{dx,1.61f,-side*1.64f},{.78f,.48f,.10f});
-        a.cube(InteriorCool,ground+V3{dx,1.62f,-side*1.705f},{.70f,.38f,.022f},aqua);
+    // The monitors stand on the lane-side counter in front of the glazing.
+    for (float dx:{-.85f,1.23f}) {
+        a.cube(Charcoal,ground+V3{dx,1.61f,-side*2.f},{.78f,.48f,.10f});
+        a.cube(InteriorCool,ground+V3{dx,1.62f,-side*2.06f},{.70f,.38f,.022f},aqua);
+    }
+}
+
+inline void checkpointFittings(Art& a,float side) {
+    const auto foot=p(401,0,70.f+side*10.35f);
+    const auto front=north*-side;
+    for (float dx:{-.85f,1.23f}) {
+        const venue::Face monitor{a,foot+V3{dx,1.62f,-side*2.071f},front};
+        monitor.box(AnodizedTrim,0,-.268f,-.076f,{.14f,.10f,.086f},graphite);
+        monitor.plate(White,-.206f,0,.005f,.18f,.28f,graphite);
+        for (int i=0;i<3;++i)
+            monitor.plate(White,.099f,.10f-.1f*i,.005f,.339f-.065f*i,.045f,graphite);
+    }
+    for (float end:{-1.f,1.f}) {
+        const venue::Face window{a,foot+V3{3.47f*end,0,0},west*end};
+        window.box(AnodizedTrim,0,1.26f,0,{3.85f,.12f,.205f},graphite);
+        window.box(White,0,.54f,.013f,{3.79f,.14f,.053f},aqua);
+        window.box(AnodizedTrim,0,2.52f,.025f,{3.81f,.058f,.084f},graphite);
+        window.box(AnodizedTrim,0,1.96f,.03f,{3.81f,.037f,.086f},ice);
+        venue::louvres({a,window.at(end*side*.92f,.943f,0),west*end},1.26f,.42f);
+        venue::reader({a,window.at(-end*side*.84f,.943f,0),west*end});
+    }
+    venue::transaction({a,foot+V3{-2.45f,1.338f,-side*1.88f},front});
+    venue::transaction({a,foot+V3{2.45f,1.338f,-side*1.88f},front});
+    const venue::Face staff{a,foot+V3{-.94f,0,side*1.975f},north*side};
+    staff.plate(White,0,.572f,.006f,1.05f,.32f,ice);
+    staff.box(AnodizedTrim,.321f,1.21f,.048f,{.34f,.067f,.106f},ice);
+    venue::reader({a,staff.at(.837f,1.42f,-.074f),north*side});
+    a.cube(AnodizedTrim,foot+V3{0,2.61f,-side*1.92f},{6.97f,.073f,.082f},graphite);
+    // Bolt plates, reflective bands and tension rods at both canopy feet.
+    const float z=70.f+side*8.46f;
+    for (float x:{397.12f,404.88f}) {
+        for (float y:{.48f,1.57f,1.82f})
+            a.cube(White,p(x,y,z),{.404f,.117f,.404f},graphite);
+        a.cube(AnodizedTrim,p(x,5.43f,z),{.74f,.22f,.75f},ice);
+        a.beam(AnodizedTrim,p(x,4.32f,z),p(x,5.48f,z-side*3.18f),.08f,.082f,ice);
+        a.cube(White,p(x,5.47f,z-side*3.18f),{.55f,.21f,1.01f},navy);
     }
 }
 
@@ -150,6 +189,20 @@ inline void checkpoint(Art& a) {
         }
     }
     a.flush();
+
+    for (float side:{-1.f,1.f}) checkpointFittings(a,side);
+    // Keep service hatches and warning stripes on the two vertical faces
+    // normal to the boom's axis of rotation. The arm sweeps in the YZ plane.
+    for (const auto& gate:northstar::entryArms) for (float end:{-1.f,1.f}) {
+        const venue::Face pedestal{a,gate.hinge+west*(end*.315f),west*end};
+        pedestal.plate(White,0,-.51f,.009f,.35f,.83f,graphite);
+        pedestal.plate(White,0,-.54f,.015f,.304f,.71f,ice);
+        for (int i=-1;i<=1;++i) pedestal.plate(White,0,-.68f+i*.067f,.021f,.23f,.025f,graphite);
+        pedestal.box(AnodizedTrim,0,.01f,.023f,{.23f,.23f,.06f},graphite);
+        pedestal.box(White,0,.01f,.062f,{.141f,.141f,.035f},ice);
+        pedestal.plate(White,0,.215f,.02f,.36f,.084f,safety);
+    }
+    a.flush(SceneryLayer::ArchitectureDetail);
 }
 
 inline void office(Art& a,float x,int sections,int floors,std::string_view name) {
@@ -192,6 +245,51 @@ inline void office(Art& a,float x,int sections,int floors,std::string_view name)
         a.cyl(Charcoal,p(x+side*2.7f,top+1.46f,95.3f),{1.7f,.12f,1.7f});
     }
     a.flush();
+
+    // Public doors have accessible push plates and a transverse band on
+    // each glass leaf. The rear elevation carries services and staff access.
+    const venue::Face entrance{a,p(x,0,87.81f),north*-1.f};
+    entrance.box(AnodizedTrim,0,2.76f,.04f,{3.33f,.081f,.096f},graphite);
+    entrance.box(AnodizedTrim,0,.164f,.064f,{3.36f,.055f,.19f},ice);
+    for (float side:{-1.f,1.f}) {
+        entrance.plate(White,side*.84f,.342f,.008f,1.51f,.289f,ice);
+        entrance.plate(White,side*.84f,1.53f,.008f,1.51f,.104f,aqua);
+        entrance.box(AnodizedTrim,side*1.58f,1.63f,.048f,{.092f,2.94f,.13f},graphite);
+        const float edge=x+side*(width*.5f-1.f);
+        a.beam(AnodizedTrim,p(edge,2.42f,85.71f),p(edge,3.54f,86.84f),.12f,.12f,ice);
+        a.cube(White,p(edge,.76f,85.71f),{.24f,.206f,.24f},aqua);
+        const float drain=x+side*(width*.5f-.25f);
+        a.cube(AnodizedTrim,p(drain,top*.5f,100.105f),{.18f,top,.218f},graphite);
+        for (float y:{.45f,top-.58f})
+            a.cube(AnodizedTrim,p(drain,y,100.119f),{.29f,.126f,.247f},ice);
+        const float hvac=x+side*2.7f;
+        venue::louvres({a,p(hvac,top+.91f,93.98f),north*-1.f},2.22f,.78f);
+        a.cube(AnodizedTrim,p(hvac,top+1.565f,95.3f),{.32f,.107f,.32f},ice);
+        for (float angle:{0.f,1.0472f,2.0944f})
+            a.cube(AnodizedTrim,p(hvac,top+1.538f,95.3f),{1.76f,.043f,.064f},ice,angle);
+        venue::serviceDoor({a,p(x+side*(width*.5f-2.f),.15f,100.f),north},aqua);
+        venue::louvres({a,p(x+side*2.89f,1.96f,100.f),north},3.41f,1.57f);
+    }
+    venue::reader({a,entrance.at(1.405f,1.21f,0),north*-1.f});
+    venue::camera({a,p(x+1.22f,2.92f,87.81f),north*-1.f});
+    for (int level=0;level<floors;++level) {
+        const float y=level*3.82f+2.01f;
+        for (int i=0;i<sections;++i) {
+            if (level==0 && i==sections/2) continue;
+            const float dx=x+3.45f*(i-.5f*float(sections-1));
+            a.cube(AnodizedTrim,p(dx,y+.65f,87.738f),{3.29f,.068f,.175f},graphite);
+            a.cube(White,p(dx,y-.36f,87.794f),{3.25f,.082f,.025f},ice);
+        }
+        if (level>0) {
+            a.cube(White,p(x,y-.94f,100.09f),{width,.29f,.23f},navy);
+            for (int i=1;i<sections-1;++i) {
+                const float dx=x+3.45f*(i-.5f*float(sections-1));
+                a.cube(AnodizedTrim,p(dx,y+.16f,100.03f),{3.07f,1.74f,.09f},graphite);
+                a.cube(SatinGlass,p(dx,y+.16f,100.089f),{2.94f,1.59f,.034f},ice);
+            }
+        }
+    }
+    a.flush(SceneryLayer::ArchitectureDetail);
 }
 
 inline void visitorLot(Art& a) {

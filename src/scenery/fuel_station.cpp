@@ -1,9 +1,48 @@
 #include "facilities.hpp"
 #include "props.hpp"
+#include "service_detail.hpp"
 
 #include <cstdio>
 
 namespace relay::scenery {
+namespace {
+
+void marketEntrance(Art& a,float front,float halfShop,float roof,Color brand,Color alloy) {
+    // Match the fixed glass leaves to their jambs without adding new collision.
+    const auto at=[&](float x,float y,float inset){return V3{x,y,front+inset};};
+    a.cube(PressedSteel,at(0,2.724f,.112f),{4.08f,.29f,.19f},brand);
+    a.cube(AnodizedTrim,at(0,2.594f,.187f),{4.10f,.057f,.132f},alloy);
+    a.cube(Charcoal,at(0,2.734f,.223f),{.205f,.13f,.073f});
+    a.cube(FuelDiffuser,at(0,2.734f,.262f),{.058f,.037f,.014f},{.42f,.79f,.66f,1});
+    a.cube(Rubber,at(0,.248f,.642f),{3.66f,.023f,.86f});
+    for (int rib=0;rib<6;++rib)
+        a.cube(PressedSteel,at(0,.262f,.31f+.133f*float(rib)),{3.53f,.012f,.026f},alloy);
+    for (float side:{-1.f,1.f}) {
+        const float x=side*1.94f;
+        a.cube(PressedSteel,at(x,1.42f,.095f),{.108f,2.34f,.117f},brand);
+        a.cube(AnodizedTrim,at(x*.5f,.39f,.091f),{1.86f,.235f,.077f},alloy);
+        a.cube(PressedSteel,at(x*.5f,1.263f,.103f),{1.65f,.036f,.021f},brand);
+        for (float y:{1.06f,1.54f})
+            a.cube(Charcoal,at(side*.14f,y,.116f),{.095f,.074f,.086f});
+        a.beam(AnodizedTrim,at(side*8.15f,2.49f,.048f),at(side*8.15f,2.903f,1.02f),.074f,.081f,alloy);
+        a.cube(FuelDiffuser,at(side*4.85f,2.862f,.79f),{3.23f,.042f,.146f});
+        service_detail::intake(a,side,{side*halfShop,1.28f,FuelSite::shopZ-.96f},1.86f,alloy);
+    }
+    service_detail::camera(a,at(8.15f,2.18f,.077f),alloy);
+    service_detail::serviceBox(a,-1.f,{-halfShop,1.32f,FuelSite::shopZ+1.55f},roof,alloy);
+    // Safety cabinet at the end of the arcade with a recessed latch and hose window.
+    constexpr Color enamel{.85f,.24f,.16f,1};
+    a.cube(PaintedCladding,at(-8.20f,1.30f,.172f),{.593f,.93f,.22f},enamel);
+    a.cube(Charcoal,at(-8.25f,1.32f,.288f),{.341f,.71f,.031f});
+    a.cyl(PressedSteel,at(-8.25f,1.286f,.274f),{.188f,.49f,.102f},enamel);
+    a.cube(AnodizedTrim,at(-8.25f,1.561f,.307f),{.205f,.057f,.069f},alloy);
+    a.cube(AnodizedTrim,at(-7.984f,1.31f,.29f),{.039f,.186f,.043f},alloy);
+    a.cube(SignHousing,at(2.91f,1.97f,.109f),{1.13f,.465f,.079f});
+    lettering(a,FuelDiffuser,"OPEN",at(2.91f,1.97f,.157f),{1,0,0},{0,1,0},.038f,{.59f,.95f,.71f,1});
+    for (float x:{2.50f,3.32f})
+        a.cube(AnodizedTrim,at(x,2.51f,.124f),{.027f,.68f,.03f},alloy);
+}
+} // namespace
 
 void fuelStation(Art& a,const CityLayout& city,const FuelSite& site) {
     constexpr Color whiteTrim{.86f,.90f,.86f,1}, alloy{.67f,.74f,.76f,1}, safety{.91f,.68f,.26f,1};
@@ -60,6 +99,10 @@ void fuelStation(Art& a,const CityLayout& city,const FuelSite& site) {
         a.rounded(RibbedConcrete,{x,.48f,lane},{.64f,.71f,.67f},pavement);
         a.cube(Galvanized,{x,2.75f,lane},{.32f,3.92f,.35f},alloy);
         a.cube(AnodizedTrim,{x+.169f,2.28f,lane},{.035f,3.75f,.092f},alloy);
+        for (float end:{-1.f,1.f}) {
+            a.beam(BridgeSteel,{x,3.53f,lane},{x,canopyHeight-.27f,lane+end*1.29f},.123f,.127f,alloy);
+            a.cube(PressedSteel,{x,3.52f,lane+end*.185f},{.37f,.29f,.038f},brand);
+        }
         a.obstacle({x,2.09f,lane},{.59f,4.18f,.60f});
     }
     for (unsigned row=0;row<2;++row) {
@@ -132,6 +175,7 @@ void fuelStation(Art& a,const CityLayout& city,const FuelSite& site) {
         }
     }
     for (float side:{-1.f,1.f}) a.cube(BattenCladding,{side*8.40f,1.607f,front},{1.26f,2.72f,.15f},brand);
+    marketEntrance(a,front,halfShop,roof,brand,alloy);
     a.obstacle({0,1.885f,shop},{2.f*halfShop,3.77f,buildingDepth});
     for (float x:{-5.9f,0.f,5.9f}) {
         a.cube(AnodizedTrim,{x,3.35f,shop},{3.85f,.145f,.297f},alloy);
@@ -251,11 +295,20 @@ void fuelStation(Art& a,const CityLayout& city,const FuelSite& site) {
     sign(rate,{0,1.92f,-.355f},.064f,{.60f,.93f,.68f,1});
     a.cube(FuelDiffuser,{-.19f,1.739f,-.353f},{.066f,.067f,.013f},{.60f,.93f,.68f,1});
     sign("PER LITRE",{0,1.37f,-.355f},.032f);
+    a.cube(AnodizedTrim,{0,3.04f,-.66f},{2.78f,.104f,.55f},alloy);
+    a.cube(Charcoal,{0,.385f,-.66f},{2.69f,.31f,.507f});
+    for (float side:{-1.f,1.f})
+        a.cube(FuelDiffuser,{side*1.273f,1.846f,-.409f},{.041f,2.17f,.039f},whiteTrim);
     a.obstacle({0,1.45f,-.66f},{2.69f,2.90f,.50f});
     for (float x:{-10.06f,10.06f}) {
         a.cube(AnodizedTrim,{x,.74f,-.54f},{.07f,1.49f,.096f},alloy);
         a.cube(SignHousing,{x,1.435f,-.54f},{1.70f,.49f,.17f});
         sign(x>0.f?"ENTRY":"EXIT",{x,1.442f,-.448f},.038f);
+        lettering(a,FuelDiffuser,x>0.f?"ENTRY":"EXIT",{x,1.442f,-.632f},{-1,0,0},{0,1,0},.038f,whiteTrim);
+        a.cube(PressedSteel,{x,1.709f,-.54f},{1.77f,.069f,.233f},brand);
+        a.cube(AnodizedTrim,{x,.129f,-.54f},{.188f,.21f,.197f},alloy);
+        for (float y:{.44f,.67f,.90f})
+            a.cube(RoadPaint,{x,y,-.54f},{.097f,.116f,.119f},safety);
         a.obstacle({x,.71f,-.54f},{.11f,1.44f,.12f});
     }
 }

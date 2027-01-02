@@ -1,3 +1,4 @@
+#include "city/salvage_sites.hpp"
 #include "city/stadium.hpp"
 #include "city/southern_ridge.hpp"
 #include "northstar_entry.hpp"
@@ -242,6 +243,13 @@ OpenWorld::OpenWorld() {
     stadiumPin.destination=DestinationKind::Stadium;
     waypoints_.push_back(stadiumPin);
     ramps(RampGroup::Stadium);
+    // Append only. Existing saved routes use waypoint indices.
+    for (const auto& yard:salvage_sites::yards) {
+        auto pin=roadWaypoint(yard.at(-yard.streetDistance,0,0));
+        pin.name=yard.harbor?"Southhaven Salvage":"Northstar Breakers";
+        pin.destination=DestinationKind::Salvage;
+        waypoints_.push_back(pin);
+    }
 }
 Waypoint OpenWorld::facilityWaypoint(Facility kind) const {
     return facilityWaypoint(cityLayout().facility(kind));

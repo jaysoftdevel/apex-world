@@ -102,6 +102,8 @@ inline void fixtures(Art& art,const CityLayout& city,const HighwaySection& road)
     if (end<=start) return;
     if (start>0.f) portal(art,city,road,start,1.f);
     if (end<road.length()) portal(art,city,road,end,-1.f);
+    addTunnelPools(art.art,end-start,ceiling-.39f,!road.connector(),
+        [&](float station) { return road.at(start+station).center; });
     const unsigned bays=unsigned(std::ceil((end-start)/12.f));
     const float pitch=(end-start)/float(bays);
     const float halfLength=std::min(2.40f,pitch*.40f);
@@ -113,11 +115,6 @@ inline void fixtures(Art& art,const CityLayout& city,const HighwaySection& road)
             const auto p=a.at(dx)+up*(ceiling-.16f),q=b.at(dx)+up*(ceiling-.16f);
             art.beam(PressedSteel,p,q,.27f,.27f,graphite);
             art.beam(TunnelLed,p-up*.15f,q-up*.15f,.14f,.14f,{1,1,1,1});
-            auto lamp=stripLight((p+q)*.5f-up*.23f,up*-1.f,(q-p)*.5f,.14f,4250.f,15.5f,.66f,1.12f,tunnelTint());
-            lamp.castShadow=false;
-            lamp.fogScattering=.13f;
-            lamp.contactShadowReach=0.f;
-            art.art.tunnelLights.push_back(lamp);
         }
         if (bay%6u==5u) art.flush(SceneryLayer::Infrastructure);
     }

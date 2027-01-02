@@ -1,3 +1,4 @@
+#include "city/salvage_sites.hpp"
 #include "northstar.hpp"
 #include <iterator>
 #include <string>
@@ -400,6 +401,7 @@ const FuelSite* CityLayout::nearbyFuel(V3 position) const {
 }
 
 bool CityLayout::occupiesService(V3 position,float margin) const {
+    if (salvage_sites::reserved(position,margin+1.f)) return true;
     if (northstar::reserved(position,margin) || airport::contains(position,margin) || airport::reservesParkway(position,margin)) return true;
     if (railway_.reserves(position,margin)) return true;
     if (std::ranges::any_of(destinations_,[&](const CityDestination& site) {

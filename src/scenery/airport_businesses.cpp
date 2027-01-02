@@ -105,6 +105,15 @@ void airportBusiness(Art& a,const airport::BusinessSite& site,unsigned index) {
         const auto glass=point(middle.x+side*1.04f,front+.16f,1.52f);
         a.rounded(AnodizedTrim,glass,{2.f,3.04f,.25f},trim.canopy);
         a.cube(DisplayGlass,glass+north*.139f,{1.84f,2.89f,.045f});
+        a.cube(AnodizedTrim,glass+V3{0,-1.23f,.182f},{1.83f,.21f,.083f},steel);
+        a.cube(White,glass+V3{0,-.045f,.177f},{1.79f,.077f,.033f},trim.canopy);
+        const auto pull=glass+V3{-.71f*side,-.30f,.265f};
+        a.cube(Galvanized,pull,{.056f,.74f,.063f},white);
+        for (float dy:{-.29f,.29f})
+            a.cube(AnodizedTrim,pull+V3{0,dy,-.062f},{.071f,.054f,.132f},dark);
+        const auto sconce=point(middle.x+side*2.47f,front+.16f,2.02f);
+        a.cube(AnodizedTrim,sconce,{.29f,1.4f,.334f},trim.canopy);
+        a.cube(WarmDiffuser,sconce+north*.167f,{.16f,1.19f,.047f},warm);
         downlight(a,point(middle.x+side*width*.26f,driveThrough?airport::hotelDriveZ:front+4.62f,canopyY-.29f),
             3.7f,1500.f,16.f,trim.lightTemperature);
     }

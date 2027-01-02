@@ -1,3 +1,4 @@
+#include "city/salvage_sites.hpp"
 #include "city/stadium.hpp"
 #include "city/port.hpp"
 #include "parcels.hpp"
@@ -33,6 +34,11 @@ Parcels cityBlocks(Art& a,const CityLayout& city,const LoadingProgress& progress
         else if (a.loadHeartbeat) a.loadHeartbeat();
     };
     Parcels lots;
+    for (const auto& yard:salvage_sites::yards) {
+        const float length=yard.streetDistance+salvage_sites::depth;
+        lots.insert({yard.at(salvage_sites::depth-length*.5f,0,0),
+            {1,0,0},{0,0,1},2.f*salvage_sites::halfLength+6.f,length+4.f});
+    }
     const auto reserve=[&](stadium::Pad site) {
         lots.insert({{(site.x0+site.x1)*.5f,site.level,(site.z0+site.z1)*.5f},
             {0,0,1},{1,0,0},site.x1-site.x0+6.f,site.z1-site.z0+6.f});

@@ -135,6 +135,10 @@ void hotelEntrance(Art& a,const CityDestination& site) {
         for (const float edge:{-.575f,.575f})
             a.rounded(AnodizedTrim,{x+edge,1.855f,doors},{.038f,3.42f,.107f},metal);
         a.rounded(AnodizedTrim,{x,1.21f,doors+.088f},{.68f,.048f,.088f},metal);
+        a.cube(AnodizedTrim,{x,.316f,doors+.043f},{1.09f,.224f,.058f},metal);
+        for (float u:{-.29f,.29f})
+            a.cube(AnodizedTrim,{x+u,1.21f,doors+.052f},{.045f,.055f,.116f},metal);
+        a.cube(AnodizedTrim,{x,3.42f,doors+.07f},{.57f,.105f,.141f},metal);
     }
     for (float y:{.16f,3.57f})
         a.rounded(AnodizedTrim,{0,y,doors},{7.36f,.076f,.127f},metal);
@@ -181,6 +185,18 @@ void retailFrontage(Art& a,const CityDestination& site) {
         }
         windowBay(a,{side*1.41f,1.86f,storeFront+.26f},2.68f,3.64f,0.f,3u,bronze);
         a.cube(WeatheredMetal,{side*.27f,1.21f,storeFront+.53f},{.08f,.82f,.11f},trim);
+        for (float y:{.86f,1.56f})
+            a.cube(WeatheredMetal,{side*.27f,y,storeFront+.428f},{.064f,.061f,.235f},trim);
+        a.cube(AnodizedTrim,{side*1.41f,.254f,storeFront+.49f},{2.67f,.265f,.075f},trim);
+        a.cube(White,{side*1.41f,1.403f,storeFront+.47f},{2.61f,.083f,.043f},trimColor);
+        a.cube(BridgeSteel,{side*1.41f,3.53f,storeFront+.485f},{2.85f,.28f,.212f},bronze);
+        a.cube(AnodizedTrim,{side*1.41f,3.53f,storeFront+.617f},{.45f,.204f,.113f},trim);
+        a.cube(Glass,{side*1.41f,3.51f,storeFront+.685f},{.28f,.111f,.064f},trim);
+        // Keep the welcome panels on the existing canopy posts.
+        const V3 tag{side*3.38f,1.58f,storeFront+2.39f};
+        a.cube(AnodizedTrim,tag,{.39f,1.14f,.133f},trimColor);
+        for (int line=0;line<4;++line)
+            a.cube(White,tag+V3{0,.17f-float(line)*.126f,.077f},{.28f,.037f,.031f},limestone);
         for (int i=0;i<6;++i) {
             const float x=side*(3.25f+3.06f*i);
             wheelLine(a,x,-10.51f,.11f,5.25f);
@@ -247,6 +263,19 @@ void cityMall(Art& a,const CityDestination& site) {
         if (rib%3u==1u) a.art.lights.push_back(stripLight({aisleX,7.49f,z},{0,-1,0},{2.6f,0,0},.08f,
             1750.f,20.f,.28f,.95f,gfx::lightColorTemperature(3860.f)));
     }
+    // Both ends of the valet arcade have recessed vertical light strips
+    // and steel corner guards mounted on the existing wing walls.
+    for (float end:{-1.f,1.f}) {
+        const float z=end>0.f?front:back;
+        for (float side:{-1.f,1.f}) {
+            const float x=aisleX+side*5.36f;
+            a.cube(AnodizedTrim,{x,3.94f,z+end*.092f},{.83f,7.88f,.30f},trim);
+            a.cube(NeutralDiffuser,{x,4.34f,z+end*.253f},{.19f,6.10f,.048f},tone);
+            for (float y:{.26f,.64f,1.02f})
+                a.cube(WeatheredMetal,{x,y,z+end*.287f},{.86f,.13f,.106f},tone);
+            a.beam(BridgeSteel,{x,6.51f,z},{aisleX+side*3.67f,8.18f,z},.21f,.31f,trim);
+        }
+    }
     nameboard(a,meridian?"MERIDIAN GALLERIA":"HARBOUR EXCHANGE",{aisleX,6.26f,front+.38f},10.8f,1.30f);
     nameboard(a,"VALET / GALLERIA",{aisleX,4.72f,front+.38f},8.3f,.61f);
     for (int i=0;i<11;++i) wheelLine(a,aisleX,front-2.1f-float(i)*4.35f,.115f,2.45f);
@@ -298,7 +327,8 @@ void buildCityDestinations(Art& a,const CityLayout& city) {
             case DestinationKind::Hotel: cityHotel(a,site); break;
             case DestinationKind::Store: case DestinationKind::Supermarket: retailFrontage(a,site); break;
             case DestinationKind::Mall: cityMall(a,site); break;
-            case DestinationKind::Airport: case DestinationKind::MotorPark: case DestinationKind::Stadium: case DestinationKind::Port: case DestinationKind::RidgeSign: case DestinationKind::RailStation: break;
+            // These sites have dedicated scenery passes.
+            case DestinationKind::Salvage: case DestinationKind::Airport: case DestinationKind::MotorPark: case DestinationKind::Stadium: case DestinationKind::Port: case DestinationKind::RidgeSign: case DestinationKind::RailStation: break;
             }
         });
         const float yaw=std::atan2(site.outward.x,site.outward.z);

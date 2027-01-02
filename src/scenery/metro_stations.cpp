@@ -253,6 +253,20 @@ void headhouse(Art& art,const CityLayout& city,const RailStation& station,bool f
             art.obstacle(post,{.22f,height,.29f},lobby.yaw);
             art.cube(ChampagneAlloy,post+toRoad*.159f,{.16f,height,.055f},ivory,lobby.yaw);
         }
+        // Live panels and intercoms are fixed to the front columns, outside
+        // the passage between the lift, steps and platform information board.
+        const float edge=flank*(half-.21f);
+        const auto help=lobby.at(edge,1.37f,front-.066f);
+        art.cube(MetroSteel,help,{.32f,.92f,.165f},accent,lobby.yaw);
+        art.cube(CoolDiffuser,help+up*.225f+toRoad*.099f,{.23f,.23f,.043f},ivory,lobby.yaw);
+        art.cube(SignYellow,help-up*.24f+toRoad*.105f,{.13f,.13f,.055f},tactile,lobby.yaw);
+        for (float y:{-.04f,.021f,.086f})
+            art.cube(Charcoal,help+up*y+toRoad*.091f,{.198f,.023f,.031f},steel,lobby.yaw);
+        art.cube(MetroSteel,lobby.at(edge,.285f,front-.31f),{.36f,.55f,.42f},accent,lobby.yaw);
+        for (float y:{.25f,.40f})
+            art.cube(ChampagneAlloy,lobby.at(edge,y,front-.089f),{.32f,.047f,.056f},ivory,lobby.yaw);
+        art.beam(MetroSteel,lobby.at(edge,2.31f,front-.31f),
+            lobby.at(edge,3.72f,front-1.75f),.137f,.15f,steel);
         art.cube(NeutralDiffuser,lobby.at(flank*2.35f,3.54f,0),{.082f,.082f,7.44f},ivory,lobby.yaw);
         lamp(art,lobby.at(flank*2.35f,3.44f,.33f),330.f,7.f,3920.f);
     }

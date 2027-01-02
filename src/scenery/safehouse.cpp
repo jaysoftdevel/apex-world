@@ -1,5 +1,6 @@
 #include "facilities.hpp"
 #include "materials.hpp"
+#include "service_detail.hpp"
 #include "studio_lighting.hpp"
 
 #include <frontier/platform.hpp>
@@ -57,6 +58,60 @@ void cottageWindow(Art& art,V3 center,float width,float height,float yaw,bool li
     art.cube(FoundryStone,at({0,-height*.5f-.09f,.082f}),{width+.27f,.10f,.26f},stone,yaw);
 }
 
+void homeEntrance(Art& art,float front,float sill) {
+    // Match the porch and its door hardware to the cottage sill on sloped lots.
+    const auto at=[&](float x,float y,float z){return V3{cottageX+x,sill+y,front+z};};
+    art.cube(Timber,at(0,1.54f,.176f),{.69f,.715f,.049f},trim);
+    art.cube(WarmWindow,at(0,1.54f,.204f),{.60f,.62f,.019f},{.80f,.68f,.53f,1});
+    art.cube(Timber,at(0,1.54f,.219f),{.031f,.65f,.033f},trim);
+    art.cube(Timber,at(0,1.54f,.219f),{.63f,.033f,.03f},trim);
+    art.cube(AnodizedTrim,at(0,.935f,.182f),{.37f,.101f,.049f},steel);
+    art.cube(Charcoal,at(0,.929f,.209f),{.31f,.031f,.019f});
+    art.cube(AnodizedTrim,at(.655f,1.27f,.043f),{.085f,.168f,.09f},steel);
+    art.cube(WarmDiffuser,at(.655f,1.27f,.087f),{.044f,.054f,.026f});
+    art.cube(Timber,at(0,2.29f,1.18f),{3.12f,.187f,.18f},cedar);
+    art.cube(Timber,at(0,2.45f,1.503f),{3.49f,.12f,.064f},trim);
+    for (float side:{-1.f,1.f}) {
+        art.cube(Timber,at(side*.177f,.47f,.176f),{.303f,.622f,.044f},trim);
+        art.cube(Siding,at(side*.177f,.47f,.196f),{.253f,.565f,.027f},{.43f,.57f,.48f,1});
+        const float x=side*1.42f;
+        art.cube(FoundryStone,at(x,.195f,1.18f),{.327f,.375f,.34f},stone);
+        art.cube(Timber,at(x,.414f,1.18f),{.35f,.078f,.36f},cedar);
+        art.cube(Timber,at(x,2.121f,1.18f),{.295f,.11f,.29f},cedar);
+        art.beam(Timber,at(x,1.68f,1.18f),at(x-side*.57f,2.24f,1.18f),.123f,.13f,cedar);
+        art.beam(Timber,at(x,1.68f,1.18f),at(x,2.39f,.48f),.105f,.122f,cedar);
+    }
+    art.cube(SignHousing,at(-.895f,1.64f,.051f),{.49f,.328f,.117f},steel);
+    lettering(art,White,"48",at(-.895f,1.64f,.115f),{1,0,0},{0,1,0},.030f,trim);
+    for (float y:{1.973f,2.227f})
+        art.cube(WeatheredMetal,at(.74f,y,.132f),{.23f,.053f,.208f},steel);
+}
+
+void garageEntrance(Art& art) {
+    service_detail::entryPanel(art,{opening+.40f,1.26f,0},steel);
+    service_detail::camera(art,{-opening-.42f,2.33f,0},steel);
+    // Gable vent, tool-room vents, jamb seals and traditional coach lights.
+    art.cube(Timber,{0,3.636f,.049f},{1.03f,.641f,.105f},trim);
+    art.cube(Charcoal,{0,3.636f,.11f},{.908f,.524f,.044f});
+    for (int i=-2;i<=2;++i)
+        art.cube(Timber,{0,3.636f+.099f*float(i),.145f},{.949f,.055f,.066f},cedar);
+    art.cube(PressedSteel,{0,2.577f,.069f},{2.f*opening+.32f,.068f,.174f},steel);
+    art.cube(Timber,{0,2.907f,.04f},{2.f*width-.04f,.16f,.13f},trim);
+    for (float side:{-1.f,1.f}) {
+        const float jamb=side*(opening+.065f),light=side*(opening+.78f);
+        art.cube(Rubber,{jamb,1.301f,.16f},{.076f,2.46f,.03f});
+        for (float y:{.25f,1.23f,2.35f})
+            art.cube(AnodizedTrim,{jamb,y,.18f},{.117f,.084f,.032f},trim);
+        art.cube(WeatheredMetal,{light,1.89f,.064f},{.144f,.366f,.158f},steel);
+        art.cube(WarmDiffuser,{light,1.89f,.186f},{.177f,.293f,.135f},{.91f,.74f,.52f,1});
+        for (float y:{1.73f,2.05f})
+            art.cube(PressedSteel,{light,y,.17f},{.242f,.053f,.235f},steel);
+        for (float offset:{-.078f,.078f})
+            art.cube(AnodizedTrim,{light+offset,1.89f,.254f},{.022f,.29f,.026f},steel);
+        service_detail::intake(art,side,{side*width,2.01f,-depth*.70f},1.42f,steel);
+    }
+}
+
 }
 
 void safehouseExterior(Art& art,const CityLayout& city,const GarageSite& site,bool detail) {
@@ -71,6 +126,8 @@ void safehouseExterior(Art& art,const CityLayout& city,const GarageSite& site,bo
         art.bucket[finish].quad(at(left,frontEdge),at(right,frontEdge),at(right,rearEdge),at(left,rearEdge),color,{0,1,0});
     };
     if (detail) {
+        homeEntrance(art,front,sill);
+        garageEntrance(art);
         const float benchZ=-depth+.80f;
         art.rounded(WeatheredMetal,{-1.58f,.46f,benchZ},{2.36f,.91f,.69f},steel);
         art.cube(InteriorOak,{-1.58f,.96f,benchZ},{2.51f,.11f,.77f},cedar);

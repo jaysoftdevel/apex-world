@@ -247,6 +247,18 @@ class GarageArt {
             a.beam(BridgeSteel,place(edge,2.1f,halfDepth+6.78f),place(edge,3.99f,halfDepth+2.1f),.21f,.31f,steel);
             a.cube(AnodizedTrim,place(edge,1.35f,halfDepth+6.78f),{.39f,1.57f,.49f},accent);
             a.cube(NeutralDiffuser,place(side*7.33f,3.89f,halfDepth+3.6f),{.105f,.068f,8.44f});
+            // Ticket readers on the outside uprights, with cameras tucked
+            // beside the lane signs. No new posts in either approach.
+            const auto reader=place(edge,1.28f,halfDepth+7.08f);
+            a.cube(AnodizedTrim,reader,{.49f,.69f,.18f},dark);
+            a.cube(InteriorCool,reader+north*.103f+up*.14f,{.39f,.21f,.055f},blue);
+            a.cube(Galvanized,reader+north*.126f-up*.105f,{.36f,.058f,.114f},steel);
+            for (float y:{.25f,.42f})
+                a.cube(White,place(edge,y,halfDepth+7.25f),{.80f,.086f,.05f},yellow);
+            const auto scanner=place(side*7.12f,3.47f,halfDepth+6.01f);
+            a.cube(BridgeSteel,scanner+up*.25f,{.078f,.49f,.10f},dark);
+            a.cube(PressedSteel,scanner,{.44f,.33f,.62f},steel);
+            a.cube(Glass,scanner+north*.323f,{.31f,.2f,.052f},blue);
             arrow(side*3.55f,foot,halfDepth+4.4f,-side);
             for (float dx:{-1.75f,1.75f})
                 a.cube(BridgeSteel,place(side*3.55f+dx,3.74f,halfDepth+6.06f),{.07f,.42f,.07f},steel);

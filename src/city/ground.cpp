@@ -1,3 +1,4 @@
+#include "city/salvage_sites.hpp"
 #include "city/tunnels.hpp"
 #include "city/stadium.hpp"
 #include "northstar.hpp"
@@ -58,6 +59,7 @@ float CityLayout::streetElevation(const CityStreet& street,float along,float off
     float curb=smooth((std::abs(offset)-street.halfWidth)/CityStreet::curbRampWidth);
     if (street.rampDirection) curb*=smooth((street.length-along)/Highway::rampGroundBlendLength);
     if (curb>0.f) {
+        curb*=smooth(salvage_sites::edge(street.at(along,offset))/1.1f);
         if (const auto* cell=serviceCell(street.at(along,offset))) {
             for (const unsigned id:cell->garages) {
                 const auto& garage=garages_[id];
@@ -242,7 +244,8 @@ CityPaving CityLayout::paving(float x,float z) const {
     // Include the full paved envelope in the road contour. This cuts the
     // kerb at each driveway without drawing a second coplanar apron.
     const float stadiumLane=stadium::nearby(p,16.f)?std::min(stadium::edge(p),stadium::access(p)):100.f;
-    const float drivingLane=std::min({fuelLaneEdge(p),destinationLaneEdge(p),northstar::parkingEdge(p),stadiumLane});
+    const float salvageLane=salvage_sites::edge(p);
+    const float drivingLane=std::min({salvageLane,fuelLaneEdge(p),destinationLaneEdge(p),northstar::parkingEdge(p),stadiumLane});
     verge=std::min(verge,drivingLane);
     const auto& square=civicSquare_;
     if (x>=square.bounds.lo.x-9.f && x<=square.bounds.hi.x+9.f &&
@@ -258,7 +261,7 @@ CityPaving CityLayout::paving(float x,float z) const {
     const float apronEdge=CityStreet::curbRampWidth*(apron/.34f-1.f);
     const float kerb=std::max({location.edge-CityStreet::curbRampWidth,apronEdge,.23f-drivingLane});
     return {std::min(location.edge,drivingLane),verge,kerb,sampleHeight(location,x,z),road?road->kind:StreetKind::Local,
-        apron>.5f || stadiumLane<0.f,road && road->circuitWeight(location.along)>.32f,road,location.junction};
+        apron>.5f || stadiumLane<0.f || salvageLane<0.f,road && road->circuitWeight(location.along)>.32f,road,location.junction};
 }
 
 V3 CityPaving::sidewalkUV(V3 position,V3 reference) const {
@@ -395,6 +398,15 @@ float CityLayout::sampleHeight(const GroundLocation& location,float x,float z) c
             height=rf::mix(height,rf::mix(edge,lane.level,t<.5f?grade:1.f-grade),smooth(1.f-ramp/3.f));
         }
     }
+    // Extend the track-side terrace to the road embankment, then taper
+    // the other three edges into the meadow. Preserve the road crown.
+    if (location.edge>0.f) if (const auto* yard=salvage_sites::nearby(position,24.f)) {
+        const float margin=yard->harbor?6.f:24.f;
+        const float gap=std::max({yard->gate.x-yard->streetDistance-x,
+            x-yard->gate.x-salvage_sites::depth,std::abs(z-yard->gate.z)-salvage_sites::halfLength});
+        const float blend=smooth(1.f-gap/margin)*smooth(location.edge/1.5f);
+        height=rf::mix(height,yard->gate.y,blend);
+    }
     const float visitor=northstar::parkingEdge(position);
     if (visitor<1.2f) height=rf::mix(northstar::origin.y,height,smooth(visitor/1.2f));
     height+=northstar::bankRise(position);
@@ -425,7 +437,8 @@ float CityLayout::poolDepth(const GroundLocation& g,float x,float z) const {
 
 SurfaceContact CityLayout::contact(const GroundLocation& g,float x,float z) const {
     const V3 position{x,0.f,z};
-    if (northstar::parkingEdge(position)<=0.f) return baseContact(Surface::Asphalt);
+    if (northstar::parkingEdge(position)<=0.f || (g.edge>0.f && salvage_sites::reserved(position,0.f)))
+        return baseContact(Surface::Asphalt);
     if (drivewayWeight(position)>.50f) {
         if (std::min(fuelLaneEdge(position),destinationLaneEdge(position))<=0.f) return baseContact(Surface::Asphalt);
         return baseContact(Surface::Concrete);

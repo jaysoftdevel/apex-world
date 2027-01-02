@@ -237,6 +237,19 @@ void districtLandmark(Art& a,float width,float depth,District district,bool deta
             a.rounded(WeatheredMetal,{side*feet*.54f,height+.105f,z+.108f},{.122f,.142f,.056f},{.64f,.66f,.61f,1});
         }
     }
+    // Central public doors under the market arcade, ferry canopy and press.
+    const float doorWidth=std::min(bay*.385f,1.21f);
+    const auto metal=east?AnodizedTrim:WeatheredMetal;
+    a.cube(metal,{0,1.49f,facade+.267f},{2.f*doorWidth+.11f,2.96f,.158f},palette);
+    for (float side:{-1.f,1.f}) {
+        const float x=doorWidth*.5f*side;
+        a.cube(DisplayGlass,{x,1.60f,facade+.359f},{doorWidth-.088f,2.54f,.061f},palette);
+        a.cube(metal,{x,.24f,facade+.36f},{doorWidth-.076f,.26f,.081f},palette);
+        a.cube(White,{x,1.43f,facade+.403f},{doorWidth-.084f,.064f,.028f},palette);
+        a.cube(Galvanized,{side*.165f,1.23f,facade+.468f},{.055f,.75f,.059f},palette);
+        for (float y:{.93f,1.53f})
+            a.cube(metal,{side*.165f,y,facade+.419f},{.052f,.071f,.117f},palette);
+    }
     const float signY=height*.786f;
     if (market || east) {
         const float w=std::min(width*.62f,8.75f),h=w*float(shopAtlas.height)/float(shopAtlas.width);

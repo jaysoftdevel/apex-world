@@ -201,6 +201,15 @@ void garageEnvelope(Art& a,const CityDestination& site) {
         lettering(a,SignWhite,side>0.f?"ENTRY":"EXIT",{x,2.79f,26.195f},{1,0,0},{0,1,0},.059f);
         a.cube(AnodizedTrim,{side*8.34f,1.6f,25.08f},{.26f,3.2f,.37f},tone);
         a.obstacle({side*8.34f,1.6f,25.08f},{.26f,3.2f,.37f});
+        // The reader and plate camera use the existing return posts.
+        const float u=side*8.34f;
+        a.cube(BridgeSteel,{u,1.26f,25.35f},{.32f,.74f,.25f},parking_design::graphite);
+        a.cube(CoolDiffuser,{u,1.405f,25.49f},{.24f,.18f,.039f},stripe);
+        a.cube(Galvanized,{u,1.155f,25.49f},{.23f,.039f,.077f},steel);
+        for (float y:{.22f,.47f,.72f}) a.cube(White,{u,y,25.08f},{.31f,.122f,.395f},amber);
+        a.beam(AnodizedTrim,{u,2.1f,25.08f},{u,3.26f,26.89f},.12f,.134f,steel);
+        a.cube(AnodizedTrim,{u,2.84f,26.35f},{.28f,.22f,.37f},steel);
+        a.cube(Glass,{u,2.83f,26.55f},{.19f,.15f,.06f},tone);
     }
 }
 
